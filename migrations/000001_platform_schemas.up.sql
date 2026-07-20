@@ -1,4 +1,4 @@
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+BEGIN;
 
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE SCHEMA IF NOT EXISTS academy;
@@ -35,3 +35,5 @@ CREATE INDEX idx_outbox_events_pending
 CREATE INDEX idx_outbox_events_failed
     ON shared.outbox_events (created_at)
     WHERE status = 'failed';
+
+COMMIT;
