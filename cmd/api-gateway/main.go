@@ -12,6 +12,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
+	platformredis "github.com/Kybern-Nexus/kybern-api/internal/platform/redis"
 )
 
 func main() {
@@ -23,6 +24,7 @@ func main() {
 
 	logger := logging.New(cfg.Environment)
 	slog.SetDefault(logger)
+	platformredis.UseLogger(logger)
 
 	startupCtx, startupCancel := context.WithTimeout(
 		context.Background(),
@@ -44,7 +46,33 @@ func main() {
 	)
 	defer stop()
 
-	server := httpapi.NewServer(cfg.HTTPPort, logger, db)
+	dependencies := []httpapi.DependencyCheck{
+		{
+			Name:     "postgresql",
+			Required: true,
+			Checker:  db,
+		},
+	}
+	if cfg.RedisURL != "" {
+		redisClient, err := platformredis.Open(cfg.RedisURL)
+		if err != nil {
+			logger.Error("Redis configuration failed", "error", err)
+			os.Exit(1)
+		}
+		defer func() {
+			if err := redisClient.Close(); err != nil {
+				logger.Warn("Redis shutdown failed", "error", err)
+			}
+		}()
+		dependencies = append(dependencies, httpapi.DependencyCheck{
+			Name:    "redis",
+			Checker: redisClient,
+		})
+	} else {
+		logger.Info("Redis disabled", "reason", "REDIS_URL is not configured")
+	}
+
+	server := httpapi.NewServer(cfg.HTTPPort, logger, dependencies...)
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil {

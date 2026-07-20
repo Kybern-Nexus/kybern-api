@@ -20,14 +20,20 @@ type ReadinessChecker interface {
 	Check(ctx context.Context) error
 }
 
+type DependencyCheck struct {
+	Name     string
+	Required bool
+	Checker  ReadinessChecker
+}
+
 func NewServer(
 	port int,
 	logger *slog.Logger,
-	readinessCheckers ...ReadinessChecker,
+	dependencies ...DependencyCheck,
 ) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health)
-	mux.HandleFunc("GET /readyz", ready(readinessCheckers...))
+	mux.HandleFunc("GET /readyz", ready(logger, dependencies...))
 
 	handler := requestID(requestLogger(logger, recoverer(logger, mux)))
 
@@ -59,29 +65,85 @@ func health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func ready(checkers ...ReadinessChecker) http.HandlerFunc {
+func ready(
+	logger *slog.Logger,
+	dependencies ...DependencyCheck,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 
-		for _, checker := range checkers {
-			if err := checker.Check(ctx); err != nil {
-				slog.Warn(
-					"readiness check failed",
-					"request_id", requestIDFromContext(r.Context()),
-					"error", err,
-				)
-				writeJSON(
-					w,
-					http.StatusServiceUnavailable,
-					map[string]string{"status": "not_ready"},
-				)
-				return
+		response := readinessResponse{
+			Status:       "ready",
+			Dependencies: make(map[string]string, len(dependencies)),
+		}
+		for _, result := range checkDependencies(ctx, dependencies) {
+			if result.err == nil {
+				response.Dependencies[result.name] = "available"
+				continue
+			}
+
+			response.Dependencies[result.name] = "unavailable"
+			logger.Warn(
+				"dependency health check failed",
+				"request_id", requestIDFromContext(r.Context()),
+				"dependency", result.name,
+				"required", result.required,
+				"error", result.err,
+			)
+			if result.required {
+				response.Status = "not_ready"
+			} else if response.Status == "ready" {
+				response.Status = "degraded"
 			}
 		}
 
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+		status := http.StatusOK
+		if response.Status == "not_ready" {
+			status = http.StatusServiceUnavailable
+		}
+		writeJSON(w, status, response)
 	}
+}
+
+type readinessResponse struct {
+	Status       string            `json:"status"`
+	Dependencies map[string]string `json:"dependencies,omitempty"`
+}
+
+type dependencyResult struct {
+	name     string
+	required bool
+	err      error
+}
+
+func checkDependencies(
+	ctx context.Context,
+	dependencies []DependencyCheck,
+) []dependencyResult {
+	results := make(chan dependencyResult, len(dependencies))
+	for _, dependency := range dependencies {
+		dependency := dependency
+		go func() {
+			var err error
+			if dependency.Checker == nil {
+				err = errors.New("dependency checker is required")
+			} else {
+				err = dependency.Checker.Check(ctx)
+			}
+			results <- dependencyResult{
+				name:     dependency.Name,
+				required: dependency.Required,
+				err:      err,
+			}
+		}()
+	}
+
+	checked := make([]dependencyResult, 0, len(dependencies))
+	for range dependencies {
+		checked = append(checked, <-results)
+	}
+	return checked
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

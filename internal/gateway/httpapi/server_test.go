@@ -54,27 +54,73 @@ func (fn readinessCheckerFunc) Check(ctx context.Context) error {
 }
 
 func TestReady(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 	tests := []struct {
-		name       string
-		checker    ReadinessChecker
-		wantStatus int
-		wantBody   string
+		name         string
+		dependencies []DependencyCheck
+		wantStatus   int
+		wantBody     string
 	}{
 		{
-			name: "ready",
-			checker: readinessCheckerFunc(func(context.Context) error {
-				return nil
-			}),
+			name: "all dependencies available",
+			dependencies: []DependencyCheck{
+				{
+					Name:     "postgresql",
+					Required: true,
+					Checker: readinessCheckerFunc(
+						func(context.Context) error { return nil },
+					),
+				},
+				{
+					Name: "redis",
+					Checker: readinessCheckerFunc(
+						func(context.Context) error { return nil },
+					),
+				},
+			},
 			wantStatus: http.StatusOK,
-			wantBody:   "{\"status\":\"ready\"}\n",
+			wantBody: "{\"status\":\"ready\",\"dependencies\":" +
+				"{\"postgresql\":\"available\",\"redis\":\"available\"}}\n",
 		},
 		{
-			name: "dependency unavailable",
-			checker: readinessCheckerFunc(func(context.Context) error {
-				return errors.New("unavailable")
-			}),
+			name: "required dependency unavailable",
+			dependencies: []DependencyCheck{
+				{
+					Name:     "postgresql",
+					Required: true,
+					Checker: readinessCheckerFunc(
+						func(context.Context) error {
+							return errors.New("unavailable")
+						},
+					),
+				},
+			},
 			wantStatus: http.StatusServiceUnavailable,
-			wantBody:   "{\"status\":\"not_ready\"}\n",
+			wantBody: "{\"status\":\"not_ready\",\"dependencies\":" +
+				"{\"postgresql\":\"unavailable\"}}\n",
+		},
+		{
+			name: "optional dependency unavailable",
+			dependencies: []DependencyCheck{
+				{
+					Name:     "postgresql",
+					Required: true,
+					Checker: readinessCheckerFunc(
+						func(context.Context) error { return nil },
+					),
+				},
+				{
+					Name: "redis",
+					Checker: readinessCheckerFunc(
+						func(context.Context) error {
+							return errors.New("unavailable")
+						},
+					),
+				},
+			},
+			wantStatus: http.StatusOK,
+			wantBody: "{\"status\":\"degraded\",\"dependencies\":" +
+				"{\"postgresql\":\"available\",\"redis\":\"unavailable\"}}\n",
 		},
 	}
 
@@ -83,7 +129,7 @@ func TestReady(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 
-			ready(tt.checker).ServeHTTP(recorder, request)
+			ready(logger, tt.dependencies...).ServeHTTP(recorder, request)
 
 			if recorder.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", recorder.Code, tt.wantStatus)
