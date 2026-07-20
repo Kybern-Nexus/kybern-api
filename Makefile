@@ -16,7 +16,7 @@ test-migrations:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -count=1 -run '^TestMigrationsAgainstPostgreSQL$$' ./internal/platform/migration
 
 test-outbox:
-	TEST_DATABASE_URL='$(OUTBOX_TEST_DATABASE_URL)' go test -count=1 -run '^TestRepositoryEnqueueIsAtomicAgainstPostgreSQL$$' ./internal/platform/outbox
+	TEST_DATABASE_URL='$(OUTBOX_TEST_DATABASE_URL)' go test -count=1 -run 'AgainstPostgreSQL$$' ./internal/platform/outbox
 
 vet:
 	go vet ./...

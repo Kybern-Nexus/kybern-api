@@ -32,7 +32,10 @@ type StoredEvent struct {
 	Status      string
 	Attempts    int
 	AvailableAt time.Time
+	LockedAt    *time.Time
+	LockedBy    *string
 	CreatedAt   time.Time
+	ProcessedAt *time.Time
 }
 
 type Repository struct {

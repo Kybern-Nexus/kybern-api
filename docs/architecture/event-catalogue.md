@@ -76,7 +76,12 @@ Consumers must be idempotent by event ID.
 - Domain adapters enqueue through the Platform outbox repository using the
   transaction supplied by `database.Pool.WithinTransaction`; the repository
   does not open or commit transactions.
-- Workers claim events using database row locking.
+- Workers claim bounded batches with `FOR UPDATE SKIP LOCKED`; each attempt is
+  owned by one worker until completion, retry, or lock expiry.
+- Failed attempts return to `pending` with a future availability time until the
+  configured maximum attempt count moves them to terminal `failed` state.
+- Expired processing locks are reclaimable so a crashed worker cannot strand an
+  event indefinitely.
 - Redis may wake workers but is not required for event discovery.
 - Handlers must tolerate duplicate delivery.
 - Failed events use bounded retries and then enter a failed state.
