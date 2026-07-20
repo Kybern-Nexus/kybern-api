@@ -30,6 +30,7 @@ type ClaimRequest struct {
 	Now         time.Time
 	LockTimeout time.Duration
 	MaxAttempts int
+	EventTypes  []string
 }
 
 type FailureRequest struct {
@@ -93,6 +94,10 @@ func (r *DeliveryRepository) ClaimBatch(
 		        OR
 		        (event.status = 'processing' AND event.locked_at <= $4)
 		      )
+		      AND (
+		        $6::text[] IS NULL
+		        OR event.event_type = ANY($6::text[])
+		      )
 		      AND NOT EXISTS (
 		        SELECT 1
 		        FROM expired
@@ -133,6 +138,7 @@ func (r *DeliveryRepository) ClaimBatch(
 		request.Now,
 		lockExpiredAt,
 		request.MaxAttempts,
+		nullableStrings(request.EventTypes),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("claim outbox events: %w", err)
@@ -283,9 +289,16 @@ func validateClaimRequest(request ClaimRequest) error {
 			"max_attempts",
 			"must be greater than zero",
 		)
-	default:
-		return nil
 	}
+	for _, eventType := range request.EventTypes {
+		if strings.TrimSpace(eventType) == "" {
+			return invalidClaimField(
+				"event_types",
+				"must not contain blank values",
+			)
+		}
+	}
+	return nil
 }
 
 func validateOwnedClaim(
@@ -333,6 +346,13 @@ func validateFailureRequest(request FailureRequest) error {
 
 func invalidClaimField(name string, reason string) error {
 	return fmt.Errorf("%w: %s %s", ErrInvalidClaim, name, reason)
+}
+
+func nullableStrings(values []string) any {
+	if len(values) == 0 {
+		return nil
+	}
+	return values
 }
 
 func claimLost(eventID string, workerID string) error {
