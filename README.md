@@ -17,8 +17,26 @@ The repository is designed to produce three executables:
 - `cmd/worker`: outbox consumers and scheduled background work
 - `cmd/migrate`: controlled database migration runner
 
-The API and worker foundations are runnable. The migration executable will be
-introduced with the PostgreSQL adapter.
+The API, worker, and migration foundations are runnable. Database migrations
+are embedded in the migration executable and are never applied during API or
+worker startup.
+
+## Database Migrations
+
+Set `DATABASE_URL`, then run the dedicated process:
+
+```sh
+go run ./cmd/migrate up
+go run ./cmd/migrate up 1
+go run ./cmd/migrate version
+go run ./cmd/migrate down 1
+```
+
+`up` without a step count applies every pending migration. Both bounded `up`
+and `down` commands accept a positive step count; `down` always requires the
+count to reduce accidental destructive rollbacks. The command takes a
+PostgreSQL advisory lock, records dirty migration state, exits successfully
+when there is nothing to apply, and logs the final version and duration.
 
 ## API Gateway
 

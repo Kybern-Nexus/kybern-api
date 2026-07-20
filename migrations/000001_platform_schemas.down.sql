@@ -1,3 +1,5 @@
+BEGIN;
+
 DROP TABLE IF EXISTS shared.outbox_events;
 
 DROP SCHEMA IF EXISTS shared;
@@ -7,3 +9,5 @@ DROP SCHEMA IF EXISTS consulting;
 DROP SCHEMA IF EXISTS billing;
 DROP SCHEMA IF EXISTS academy;
 DROP SCHEMA IF EXISTS auth;
+
+COMMIT;
