@@ -38,6 +38,18 @@ count to reduce accidental destructive rollbacks. The command takes a
 PostgreSQL advisory lock, records dirty migration state, exits successfully
 when there is nothing to apply, and logs the final version and duration.
 
+With the local Compose PostgreSQL service running, validate the complete
+migration lifecycle against an isolated temporary database:
+
+```sh
+make test-migrations
+```
+
+The validation applies the embedded migrations, inspects the resulting schemas
+and outbox table, checks database-enforced defaults and constraints, rolls all
+migrations back, and applies them again. The temporary database is removed when
+the test finishes.
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:

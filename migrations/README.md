@@ -18,3 +18,12 @@ Rules:
 - Destructive changes require an expand-and-contract rollout.
 - CI must apply all up migrations to an empty database.
 - Migration rehearsals must also run against production-shaped V1 snapshots.
+
+## PostgreSQL validation
+
+Run `make test-migrations` while the repository's Compose PostgreSQL service is
+available on port 5435. The integration test creates a uniquely named temporary
+database, validates the complete up/down/up lifecycle and the resulting schema,
+and removes that database after the test. Override
+`MIGRATION_TEST_DATABASE_URL` when validating against another PostgreSQL
+instance.
