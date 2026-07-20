@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/httpapi"
+	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
@@ -53,6 +54,7 @@ func main() {
 			Checker:  db,
 		},
 	}
+	serverOptions := []httpapi.Option{}
 	if cfg.RedisURL != "" {
 		redisClient, err := platformredis.Open(cfg.RedisURL)
 		if err != nil {
@@ -68,11 +70,30 @@ func main() {
 			Name:    "redis",
 			Checker: redisClient,
 		})
+		serverOptions = append(
+			serverOptions,
+			httpapi.WithRateLimiter(
+				ratelimit.NewRedisLimiter(redisClient),
+				ratelimit.Policy{
+					Name:        "public",
+					Limit:       cfg.RateLimitRequests,
+					Window:      cfg.RateLimitWindow,
+					FailureMode: ratelimit.FailOpen,
+				},
+			),
+		)
 	} else {
-		logger.Info("Redis disabled", "reason", "REDIS_URL is not configured")
+		logger.Warn(
+			"Redis and distributed rate limiting disabled",
+			"reason", "REDIS_URL is not configured",
+		)
 	}
 
-	server := httpapi.NewServer(cfg.HTTPPort, logger, dependencies...)
+	serverOptions = append(
+		serverOptions,
+		httpapi.WithDependencies(dependencies...),
+	)
+	server := httpapi.NewServer(cfg.HTTPPort, logger, serverOptions...)
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil {

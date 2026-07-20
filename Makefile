@@ -24,7 +24,7 @@ test-worker:
 	TEST_DATABASE_URL='$(WORKER_TEST_DATABASE_URL)' go test -count=1 -run 'AgainstPostgreSQL$$' ./internal/platform/worker
 
 test-redis:
-	TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -count=1 -run 'AgainstRedis$$' ./internal/platform/redis ./internal/gateway/httpapi
+	TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -count=1 -run 'AgainstRedis$$' ./internal/platform/redis ./internal/gateway/ratelimit ./internal/gateway/httpapi
 
 vet:
 	go vet ./...

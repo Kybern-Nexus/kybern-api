@@ -78,6 +78,31 @@ func (client *Client) Check(ctx context.Context) error {
 	return nil
 }
 
+func (client *Client) RunScript(
+	ctx context.Context,
+	script string,
+	keys []string,
+	arguments ...any,
+) ([]any, error) {
+	if ctx == nil {
+		return nil, errors.New("Redis script context is required")
+	}
+	if client == nil || client.client == nil {
+		return nil, ErrClientUnavailable
+	}
+	if strings.TrimSpace(script) == "" {
+		return nil, errors.New("Redis script is required")
+	}
+
+	result, err := goredis.NewScript(script).
+		Run(ctx, client.client, keys, arguments...).
+		Slice()
+	if err != nil {
+		return nil, fmt.Errorf("run Redis script: %w", err)
+	}
+	return result, nil
+}
+
 type slogAdapter struct {
 	logger *slog.Logger
 }

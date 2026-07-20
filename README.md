@@ -119,6 +119,28 @@ real server:
 make test-redis
 ```
 
+## Distributed Rate Limiting
+
+When `REDIS_URL` is configured, the Gateway applies a shared fixed-window rate
+limit to all non-operational HTTP paths. The default public policy allows 120
+requests per minute and is configurable with `RATE_LIMIT_REQUESTS` and
+`RATE_LIMIT_WINDOW`. `/healthz` and `/readyz` are always exempt so infrastructure
+probes cannot exhaust public request quota.
+
+The Gateway partitions the public policy by the direct peer IP address and
+hashes that identity before using it in a Redis key. It deliberately ignores
+forwarded-address headers until a trusted-proxy policy is configured, preventing
+clients from bypassing limits with spoofed headers. All Gateway instances use
+the same atomic Redis Lua counter, so quota is enforced across the deployment
+rather than per process.
+
+Allowed responses include `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and
+`X-RateLimit-Reset`. Exhausted quota returns HTTP 429 with `Retry-After` and the
+`RATE_LIMIT_EXCEEDED` error code. The public policy fails open during an
+optional Redis outage and emits a structured error log; traffic continues while
+`/readyz` reports Redis as unavailable. If `REDIS_URL` is intentionally empty,
+distributed rate limiting is disabled and the startup log makes that explicit.
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:
