@@ -73,6 +73,9 @@ Consumers must be idempotent by event ID.
 ## Delivery Rules
 
 - Business data and outbox records commit in the same PostgreSQL transaction.
+- Domain adapters enqueue through the Platform outbox repository using the
+  transaction supplied by `database.Pool.WithinTransaction`; the repository
+  does not open or commit transactions.
 - Workers claim events using database row locking.
 - Redis may wake workers but is not required for event discovery.
 - Handlers must tolerate duplicate delivery.

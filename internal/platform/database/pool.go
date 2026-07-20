@@ -34,6 +34,19 @@ type DBTX interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// Transaction is a DBTX that is scoped to an active database transaction.
+// The marker prevents APIs that require atomic writes from accepting Pool.
+type Transaction interface {
+	DBTX
+	transactionScope()
+}
+
+type transaction struct {
+	pgx.Tx
+}
+
+func (transaction) transactionScope() {}
+
 type Pool struct {
 	pool *pgxpool.Pool
 }
@@ -105,10 +118,10 @@ func (p *Pool) QueryRow(
 // transaction back for every other return path, including panics.
 func (p *Pool) WithinTransaction(
 	ctx context.Context,
-	fn func(tx DBTX) error,
+	fn func(tx Transaction) error,
 ) error {
 	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-		return fn(tx)
+		return fn(transaction{Tx: tx})
 	})
 	if err != nil {
 		return fmt.Errorf("database transaction: %w", err)

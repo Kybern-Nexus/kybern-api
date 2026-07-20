@@ -79,7 +79,7 @@ integration testing before business features are implemented.
 | FND-002 | PostgreSQL pool, transaction helpers, and readiness checks | DONE | FND-001 |
 | FND-003 | Dedicated `cmd/migrate` executable | DONE | FND-002 |
 | FND-004 | Validate schema migrations against a real PostgreSQL instance | DONE | FND-003 |
-| FND-005 | Transactional outbox repository and atomic enqueue API | TODO | FND-002 |
+| FND-005 | Transactional outbox repository and atomic enqueue API | DONE | FND-002 |
 | FND-006 | Concurrent-safe outbox claiming with bounded retries | TODO | FND-005 |
 | FND-007 | Worker registration, shutdown, and failed-event handling | TODO | FND-006 |
 | FND-008 | Redis adapter with optional-dependency health behaviour | TODO | FND-002 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 1 — Platform Foundation**
 
-Current task: **None — FND-004 complete**
+Current task: **None — FND-005 complete**
 
-Next queued task: **FND-005 — Transactional outbox repository and atomic enqueue API**
+Next queued task: **FND-006 — Concurrent-safe outbox claiming with bounded retries**
