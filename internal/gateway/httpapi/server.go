@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
 )
 
 type Server struct {
@@ -26,16 +28,59 @@ type DependencyCheck struct {
 	Checker  ReadinessChecker
 }
 
+type Option func(*serverConfig)
+
+type serverConfig struct {
+	dependencies    []DependencyCheck
+	rateLimiter     ratelimit.Limiter
+	rateLimitPolicy ratelimit.Policy
+}
+
+func WithDependencies(dependencies ...DependencyCheck) Option {
+	return func(config *serverConfig) {
+		config.dependencies = append(
+			[]DependencyCheck(nil),
+			dependencies...,
+		)
+	}
+}
+
+func WithRateLimiter(
+	limiter ratelimit.Limiter,
+	policy ratelimit.Policy,
+) Option {
+	return func(config *serverConfig) {
+		config.rateLimiter = limiter
+		config.rateLimitPolicy = policy
+	}
+}
+
 func NewServer(
 	port int,
 	logger *slog.Logger,
-	dependencies ...DependencyCheck,
+	options ...Option,
 ) *Server {
+	config := serverConfig{}
+	for _, option := range options {
+		option(&config)
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health)
-	mux.HandleFunc("GET /readyz", ready(logger, dependencies...))
+	mux.HandleFunc("GET /readyz", ready(logger, config.dependencies...))
 
-	handler := requestID(requestLogger(logger, recoverer(logger, mux)))
+	var gatewayHandler http.Handler = mux
+	if config.rateLimiter != nil {
+		gatewayHandler = rateLimit(
+			logger,
+			config.rateLimiter,
+			config.rateLimitPolicy,
+			gatewayHandler,
+		)
+	}
+	handler := requestID(
+		requestLogger(logger, recoverer(logger, gatewayHandler)),
+	)
 
 	return &Server{
 		httpServer: &http.Server{

@@ -67,11 +67,28 @@ func TestClientRejectsUnavailableState(t *testing.T) {
 	if err := client.Check(nil); err == nil {
 		t.Fatal("Check(nil) error = nil")
 	}
+	if _, err := client.RunScript(nil, "return {1}", nil); err == nil {
+		t.Fatal("RunScript(nil) error = nil")
+	}
+	if _, err := client.RunScript(
+		context.Background(),
+		" ",
+		nil,
+	); err == nil {
+		t.Fatal("RunScript(blank) error = nil")
+	}
 	if err := client.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
 	if err := client.Check(context.Background()); err == nil {
 		t.Fatal("Check() error = nil after close")
+	}
+	if _, err := client.RunScript(
+		context.Background(),
+		"return {1}",
+		nil,
+	); err == nil {
+		t.Fatal("RunScript() error = nil after close")
 	}
 }
 
