@@ -60,6 +60,13 @@ func TestClaimBatchValidatesRequest(t *testing.T) {
 			},
 			field: "max_attempts",
 		},
+		{
+			name: "blank event type",
+			mutate: func(request *ClaimRequest) {
+				request.EventTypes = []string{"platform.valid.v1", " "}
+			},
+			field: "event_types",
+		},
 	}
 
 	for _, test := range tests {

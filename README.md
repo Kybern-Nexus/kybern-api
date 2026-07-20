@@ -78,6 +78,26 @@ Failures are scheduled for a future retry until the configured attempt limit
 moves the event to terminal `failed`; expired locks can be reclaimed after a
 worker crash.
 
+## Worker Runtime
+
+The worker registers an exact handler for each event type it supports and only
+claims those registered types. Each claimed batch is handled concurrently.
+Handler errors, timeouts, and panics are recorded through the bounded outbox
+retry policy; terminal failures are logged for operational follow-up.
+
+Shutdown stops new claims while allowing the active batch to finish. Each
+handler receives a configured timeout context and must honor its cancellation.
+An empty handler registry is safe and makes no claims, so module handlers can
+be added incrementally.
+
+With the local Compose PostgreSQL service running, validate registration,
+dispatch, retries, terminal failure, and unregistered-event isolation against a
+fresh migrated temporary database:
+
+```sh
+make test-worker
+```
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:
