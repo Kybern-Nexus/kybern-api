@@ -71,6 +71,13 @@ and its event commit and roll back together:
 make test-outbox
 ```
 
+Workers use `outbox.DeliveryRepository` to claim bounded batches. Claims use
+row locking with `SKIP LOCKED`, carry a worker owner, and increment the attempt
+count. Completion and failure updates succeed only for the current owner.
+Failures are scheduled for a future retry until the configured attempt limit
+moves the event to terminal `failed`; expired locks can be reclaimed after a
+worker crash.
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:
