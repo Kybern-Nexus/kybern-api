@@ -82,7 +82,7 @@ integration testing before business features are implemented.
 | FND-005 | Transactional outbox repository and atomic enqueue API | DONE | FND-002 |
 | FND-006 | Concurrent-safe outbox claiming with bounded retries | DONE | FND-005 |
 | FND-007 | Worker registration, shutdown, and failed-event handling | DONE | FND-006 |
-| FND-008 | Redis adapter with optional-dependency health behaviour | TODO | FND-002 |
+| FND-008 | Redis adapter with optional-dependency health behaviour | DONE | FND-002 |
 | FND-009 | Distributed Gateway rate limiting | TODO | FND-008 |
 | FND-010 | Gateway session middleware using an Identity verification port | TODO | IDN-006 |
 | FND-011 | Standard API success/error envelopes | TODO | FND-001 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 1 — Platform Foundation**
 
-Current task: **None — FND-007 complete**
+Current task: **None — FND-008 complete**
 
-Next queued task: **FND-008 — Redis adapter with optional-dependency health behaviour**
+Next queued task: **FND-009 — Distributed Gateway rate limiting**

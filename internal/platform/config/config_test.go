@@ -9,6 +9,7 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("APP_ENV", "")
 	t.Setenv("HTTP_PORT", "")
 	t.Setenv("SHUTDOWN_TIMEOUT", "")
+	t.Setenv("REDIS_URL", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -34,6 +35,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("APP_ENV", "test")
 	t.Setenv("HTTP_PORT", "9090")
 	t.Setenv("SHUTDOWN_TIMEOUT", "3s")
+	t.Setenv("REDIS_URL", "redis://localhost:6379/1")
 
 	cfg, err := Load()
 	if err != nil {
@@ -48,6 +50,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.ShutdownTimeout != 3*time.Second {
 		t.Errorf("ShutdownTimeout = %s, want 3s", cfg.ShutdownTimeout)
+	}
+	if cfg.RedisURL != "redis://localhost:6379/1" {
+		t.Errorf("RedisURL = %q", cfg.RedisURL)
 	}
 }
 

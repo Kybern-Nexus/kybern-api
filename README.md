@@ -98,6 +98,27 @@ fresh migrated temporary database:
 make test-worker
 ```
 
+## Redis
+
+Redis is optional infrastructure for caching, rate limiting, and worker wake-up
+signals. It must never hold the only durable copy of business state. The shared
+adapter validates `REDIS_URL` without requiring Redis to be reachable during
+process startup and applies bounded connection and command timeouts.
+
+The API Gateway reports PostgreSQL and Redis availability through `/readyz`.
+PostgreSQL is required: its failure returns HTTP 503 with `not_ready`. Redis is
+optional: its failure returns HTTP 200 with `degraded`, keeping the process
+ready while making the outage visible in both the response and structured logs.
+If `REDIS_URL` is empty, Redis is disabled and omitted from the dependency
+report.
+
+With the local Compose Redis service running, validate the adapter against the
+real server:
+
+```sh
+make test-redis
+```
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:
