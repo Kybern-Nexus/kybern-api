@@ -50,6 +50,27 @@ and outbox table, checks database-enforced defaults and constraints, rolls all
 migrations back, and applies them again. The temporary database is removed when
 the test finishes.
 
+## Transactional Outbox
+
+Domain modules enqueue events through `internal/platform/outbox` inside
+`database.Pool.WithinTransaction`. The repository constructor requires the
+transaction-scoped interface, so a connection pool cannot be passed by mistake:
+
+```go
+err := pool.WithinTransaction(ctx, func(tx database.Transaction) error {
+    // Persist the business change through tx first.
+    _, err := outbox.NewRepository(tx).Enqueue(ctx, event)
+    return err
+})
+```
+
+With the local Compose PostgreSQL service running, verify that business state
+and its event commit and roll back together:
+
+```sh
+make test-outbox
+```
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:
