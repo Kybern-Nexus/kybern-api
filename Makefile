@@ -1,4 +1,6 @@
-.PHONY: build test test-race vet fmt-check check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
+.PHONY: build test test-race test-migrations vet fmt-check check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
+
+MIGRATION_TEST_DATABASE_URL ?= postgres://kybern:kybern_local@localhost:5435/kybern_v2?sslmode=disable
 
 build:
 	go build ./cmd/...
@@ -8,6 +10,9 @@ test:
 
 test-race:
 	go test -race ./...
+
+test-migrations:
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -count=1 -run '^TestMigrationsAgainstPostgreSQL$$' ./internal/platform/migration
 
 vet:
 	go vet ./...
