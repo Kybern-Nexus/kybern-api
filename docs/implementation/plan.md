@@ -1,0 +1,296 @@
+# Kybern Platform V2 — Implementation Plan
+
+## Purpose
+
+This is the durable implementation tracker for `kybern-api`.
+
+It must be updated whenever a task:
+
+- Starts
+- Is completed
+- Becomes blocked
+- Changes scope
+- Produces a new architecture decision
+
+## Status Legend
+
+| Status | Meaning |
+|---|---|
+| `TODO` | Ready or waiting for a dependency |
+| `IN PROGRESS` | Actively being implemented |
+| `BLOCKED` | Cannot proceed without a recorded dependency or decision |
+| `DONE` | Implemented and verified |
+| `DEFERRED` | Intentionally outside the current delivery sequence |
+
+## Scope Rules
+
+- The current portfolio repository is V1 and remains unchanged.
+- `kybern-api` is the backend platform repository.
+- Frontend applications use separate repositories.
+- All public backend traffic enters through the API Gateway.
+- CMP and Guardrail are independent products and are excluded.
+- V2 begins as a modular monolith.
+- A module is extracted only for demonstrated scaling, security, deployment, or
+  ownership needs.
+
+## Definition of Done
+
+A task is `DONE` only when:
+
+- Production code is implemented.
+- Relevant unit and integration tests pass.
+- Formatting, vetting, and builds pass.
+- Database changes have reversible migrations.
+- API changes update the OpenAPI contract.
+- Operational logs and metrics are considered.
+- Architecture documentation is updated when boundaries change.
+- No unrelated repository is modified.
+
+---
+
+# Milestone 0 — Architecture and Repository Baseline
+
+Goal: establish the approved V2 scope and a testable repository skeleton.
+
+| ID | Task | Status | Evidence |
+|---|---|---|---|
+| ARC-001 | Create separate `kybern-api` repository | DONE | Repository initialized on `main` |
+| ARC-002 | Define V2 product scope | DONE | `docs/architecture/overview.md` |
+| ARC-003 | Define domain ownership | DONE | `docs/architecture/domain-boundaries.md` |
+| ARC-004 | Define separate frontend repository strategy | DONE | `docs/architecture/repository-strategy.md` |
+| ARC-005 | Exclude CMP and Guardrail | DONE | ADR-0005 |
+| ARC-006 | Establish API Gateway boundary | DONE | ADR-0006 |
+| ARC-007 | Create initial event catalogue | DONE | `docs/architecture/event-catalogue.md` |
+| ARC-008 | Create V1 capability migration matrix | DONE | `docs/migration/v1-capability-matrix.md` |
+| ARC-009 | Enforce cross-module import rules | DONE | `internal/architecture/architecture_test.go` |
+
+Exit criteria: complete.
+
+---
+
+# Milestone 1 — Platform Foundation
+
+Goal: provide reliable persistence, migrations, edge controls, events, and
+integration testing before business features are implemented.
+
+| ID | Task | Status | Depends on |
+|---|---|---|---|
+| FND-001 | Runnable API Gateway and worker processes | DONE | ARC-006 |
+| FND-002 | PostgreSQL pool, transaction helpers, and readiness checks | DONE | FND-001 |
+| FND-003 | Dedicated `cmd/migrate` executable | IN PROGRESS | FND-002 |
+| FND-004 | Validate schema migrations against a real PostgreSQL instance | TODO | FND-003 |
+| FND-005 | Transactional outbox repository and atomic enqueue API | TODO | FND-002 |
+| FND-006 | Concurrent-safe outbox claiming with bounded retries | TODO | FND-005 |
+| FND-007 | Worker registration, shutdown, and failed-event handling | TODO | FND-006 |
+| FND-008 | Redis adapter with optional-dependency health behaviour | TODO | FND-002 |
+| FND-009 | Distributed Gateway rate limiting | TODO | FND-008 |
+| FND-010 | Gateway session middleware using an Identity verification port | TODO | IDN-006 |
+| FND-011 | Standard API success/error envelopes | TODO | FND-001 |
+| FND-012 | OpenAPI baseline and compatibility validation | TODO | FND-011 |
+| FND-013 | Integration-test harness for PostgreSQL and Redis | TODO | FND-002, FND-008 |
+| FND-014 | CI migration and integration-test jobs | TODO | FND-013 |
+| FND-015 | Metrics and trace-context foundation | TODO | FND-001 |
+
+Exit criteria:
+
+- Gateway, worker, and migration processes build.
+- Empty-database migrations succeed in CI.
+- PostgreSQL failure makes readiness fail.
+- Redis failure does not corrupt or hide durable state.
+- Outbox events survive restarts and duplicate delivery.
+- Rate limits work across multiple Gateway instances.
+
+---
+
+# Milestone 2 — Identity and Access
+
+Goal: create one identity system for administrators, students, instructors, and
+future product users.
+
+| ID | Task | Status | Depends on |
+|---|---|---|---|
+| IDN-001 | Record authentication and session ADR | TODO | FND-002 |
+| IDN-002 | Define user, role, permission, credential, and session models | TODO | IDN-001 |
+| IDN-003 | Create `auth` schema migrations | TODO | IDN-002, FND-003 |
+| IDN-004 | Implement user and credential repositories | TODO | IDN-003 |
+| IDN-005 | Implement Argon2id hashing and transitional bcrypt verification | TODO | IDN-002 |
+| IDN-006 | Implement durable session creation, verification, rotation, and revocation | TODO | IDN-004 |
+| IDN-007 | Implement login, logout, refresh, and current-user use cases | TODO | IDN-005, IDN-006 |
+| IDN-008 | Implement secure cookie policy in the Gateway | TODO | IDN-007 |
+| IDN-009 | Implement roles and permission evaluation | TODO | IDN-004 |
+| IDN-010 | Implement admin invitation and first-login password change | TODO | IDN-007, IDN-009 |
+| IDN-011 | Implement password reset and email verification | TODO | IDN-007 |
+| IDN-012 | Publish Identity OpenAPI contracts | TODO | IDN-007, FND-012 |
+| IDN-013 | Add audit events and security telemetry | TODO | IDN-007, FND-005 |
+| IDN-014 | Add API and end-to-end Identity tests | TODO | IDN-012 |
+
+Exit criteria:
+
+- Admin and student identities use one authentication system.
+- Sessions are revocable and safely rotated.
+- Credentials never appear in logs or API responses.
+- V1 bcrypt hashes can transition without forcing password resets.
+- Gateway authentication and module authorization are demonstrably separate.
+
+---
+
+# Milestone 3 — Paid Enrollment Vertical Slice
+
+Goal: validate the architecture with one complete business journey across
+Identity, Academy, Billing, Admin, events, and notifications.
+
+| ID | Task | Status | Depends on |
+|---|---|---|---|
+| ENR-001 | Define course, cohort, application, and enrollment models | TODO | Milestone 2 |
+| ENR-002 | Create initial `academy` schema migrations | TODO | ENR-001 |
+| ENR-003 | Implement course and cohort administration | TODO | ENR-002 |
+| ENR-004 | Implement Academy application and enrollment workflows | TODO | ENR-002 |
+| BIL-001 | Define payment, transaction, receipt, and allocation models | TODO | Milestone 2 |
+| BIL-002 | Create initial `billing` schema migrations | TODO | BIL-001 |
+| BIL-003 | Implement Paystack adapter and payment initialization | TODO | BIL-002 |
+| BIL-004 | Implement signed, idempotent Paystack webhook processing | TODO | BIL-003, FND-005 |
+| BIL-005 | Publish `billing.payment.received.v1` | TODO | BIL-004 |
+| ENR-005 | Activate enrollment from verified payment events | TODO | BIL-005 |
+| ENR-006 | Send enrollment notification through a Platform port | TODO | ENR-005 |
+| ENR-007 | Publish OpenAPI contracts for the vertical slice | TODO | ENR-003, ENR-006 |
+| ENR-008 | Add full integration and end-to-end tests | TODO | ENR-007 |
+
+Exit criteria:
+
+```text
+Admin creates course and cohort
+→ applicant registers
+→ Paystack payment completes
+→ Billing records the transaction
+→ outbox delivers PaymentReceived
+→ Academy activates enrollment
+→ notification is sent
+→ student can access the cohort
+```
+
+---
+
+# Milestone 4 — Academy Feature Parity
+
+Goal: migrate all implemented Academy V1 behaviour in cohesive increments.
+
+| ID | Feature group | Status |
+|---|---|---|
+| ACY-001 | Curriculum weeks and materials | TODO |
+| ACY-002 | Class sessions, recordings, and rescheduling | TODO |
+| ACY-003 | Attendance | TODO |
+| ACY-004 | Assignments, files, grading, scores, and feedback | TODO |
+| ACY-005 | Break-It Labs, submissions, review, and winners | TODO |
+| ACY-006 | Discussion threads, replies, reactions, mentions, and media | TODO |
+| ACY-007 | Notifications and preferences | TODO |
+| ACY-008 | Installments, payment locks, and manual payments | TODO |
+| ACY-009 | Disciplinary workflows | TODO |
+| ACY-010 | Capstones, graduation, and alumni | TODO |
+| ACY-011 | Academy reporting and administration projections | TODO |
+
+Every group includes migrations, application rules, Gateway routes, OpenAPI,
+unit tests, integration tests, audit events, and telemetry.
+
+---
+
+# Milestone 5 — Public Website and Consulting Support
+
+Goal: support the separate main website without absorbing independent products.
+
+| ID | Task | Status |
+|---|---|---|
+| CNT-001 | Public profile and project metadata | TODO |
+| CNT-002 | Blog metrics, comments, likes, and moderation | TODO |
+| CON-001 | Consulting lead capture | TODO |
+| CON-002 | Lead administration workflow | TODO |
+| CON-003 | Contact and notification delivery | TODO |
+| CNT-003 | Public API caching and invalidation | TODO |
+
+CMP data and Guardrail product logic remain excluded.
+
+---
+
+# Milestone 6 — V1 Data Migration
+
+Goal: prove repeatable, reconciled migration before production cutover.
+
+| ID | Task | Status |
+|---|---|---|
+| MIG-001 | Complete field-level V1-to-V2 mappings | TODO |
+| MIG-002 | Implement legacy-ID mapping storage | TODO |
+| MIG-003 | Build repeatable extract/transform/load tooling | TODO |
+| MIG-004 | Build financial reconciliation reports | TODO |
+| MIG-005 | Build media migration and validation manifest | TODO |
+| MIG-006 | Create sanitized rehearsal snapshot | TODO |
+| MIG-007 | Run first full migration rehearsal | TODO |
+| MIG-008 | Resolve discrepancies and run second rehearsal | TODO |
+| MIG-009 | Write cutover and rollback runbooks | TODO |
+| MIG-010 | Execute controlled production cutover | TODO |
+
+---
+
+# Milestone 7 — Production Platform
+
+Goal: operate V2 securely and reliably on AWS.
+
+| ID | Task | Status |
+|---|---|---|
+| OPS-001 | Terraform environment and remote-state strategy | TODO |
+| OPS-002 | Networking, security groups, and VPC endpoints | TODO |
+| OPS-003 | ECS API Gateway and worker services | TODO |
+| OPS-004 | Aurora PostgreSQL and migration task | TODO |
+| OPS-005 | ElastiCache Redis | TODO |
+| OPS-006 | S3 media storage | TODO |
+| OPS-007 | SES and notification configuration | TODO |
+| OPS-008 | ECR and deployment pipelines | TODO |
+| OPS-009 | CloudFront, WAF, Route 53, and certificates | TODO |
+| OPS-010 | CloudWatch logs, metrics, alarms, and traces | TODO |
+| OPS-011 | Backup, restore, and disaster-recovery rehearsal | TODO |
+| OPS-012 | Security and cost review | TODO |
+
+---
+
+# Separate Frontend Delivery Tracks
+
+These repositories are coordinated through OpenAPI and versioned packages but
+are not implemented inside `kybern-api`.
+
+## `kybern-ui`
+
+- Design tokens
+- Accessible primitives
+- Forms and validation presentation
+- Theme and branding
+- Package publishing and visual regression tests
+
+## `kybern-web`
+
+- Public website
+- Consulting
+- Blog
+- Projects and case studies
+- Contact and lead capture
+
+## `kybern-academy-web`
+
+- Academy public pages
+- Authentication
+- Student dashboard
+- Learning, billing, labs, discussions, and alumni
+
+## `kybern-admin-web`
+
+- Platform administration
+- Academy operations
+- Billing and migration reconciliation views
+- Monitoring, audit, and replay controls
+
+---
+
+# Current Work
+
+Current milestone: **Milestone 1 — Platform Foundation**
+
+Current task: **FND-003 — Dedicated migration executable**
+
+Next queued task: **FND-004 — Validate migrations against PostgreSQL**

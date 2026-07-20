@@ -1,0 +1,209 @@
+# Domain Boundaries
+
+## Boundary Rules
+
+Every module owns:
+
+- Domain entities and business rules
+- Application use cases
+- Ports required by those use cases
+- Database schema and migrations
+- HTTP endpoints
+- Published and consumed events
+- Cache key namespace
+- Module telemetry
+
+Modules may communicate through:
+
+- Narrow application ports for synchronous operations
+- Immutable events for asynchronous reactions
+- Stable identifiers and explicit data-transfer types
+
+Modules must not:
+
+- Query another module's tables
+- Import another module's adapters or repositories
+- Reuse another module's domain entities
+- Depend on Redis for durable state
+- Embed external-provider logic in domain code
+
+## API Gateway
+
+Public ingress: `cmd/api-gateway`
+
+Owns:
+
+- HTTP routing
+- API versioning
+- Request and trace context
+- Structured access logs
+- Panic recovery and public error policy
+- CORS and trusted-proxy policy
+- Request-size and timeout policies
+- Distributed rate limiting
+- Session-cookie extraction
+- Authentication enforcement
+- Propagation of an authenticated principal to module transports
+
+Does not own:
+
+- Users, credentials, or session records
+- Product roles and permission rules
+- Academy access decisions
+- Financial rules
+- Business workflows
+
+Identity owns sessions and exposes a verification port. The Gateway uses that
+port and may cache verification data through a replaceable adapter.
+
+The Gateway determines whether a caller is authenticated. The owning business
+module determines whether that caller is allowed to perform a domain action.
+
+## Identity
+
+Schema: `auth`
+
+Owns:
+
+- Users
+- Credentials
+- Sessions
+- Roles
+- Permissions
+- Account status
+- Password recovery
+- Email verification
+- Invitations
+
+Does not own:
+
+- Academy enrollment
+- Student progress
+- Payment status
+- Enterprise cloud accounts
+
+Identity recognizes product roles without importing product domain models.
+
+## Academy
+
+Schema: `academy`
+
+Owns:
+
+- Courses
+- Cohorts
+- Enrollments
+- Curriculum weeks and materials
+- Class sessions
+- Attendance
+- Assignments
+- Submissions, grading, scores, and feedback
+- Break-It Labs
+- Lab submissions and review
+- Discussion threads, replies, reactions, mentions, and endorsements
+- Student preferences and disciplinary state
+- Capstones
+- Graduation
+- Alumni profiles
+- Academy waitlist state
+
+Academy consumes financial outcomes from Billing. It does not process or store
+gateway transactions as its source of truth.
+
+## Billing
+
+Schema: `billing`
+
+Owns:
+
+- Payment intents
+- Transactions
+- Gateway references
+- Webhook receipts
+- Invoices
+- Installment plans
+- Payment allocation
+- Refunds
+- Manual-payment records
+- Financial reconciliation
+
+Billing is the only financial source of truth. Product modules may store
+derived access or entitlement state resulting from Billing events.
+
+## Consulting
+
+Schema: `consulting`
+
+Owns:
+
+- Consulting leads
+- Engagement enquiries
+- Lead status and assignment
+- Service enquiries
+- Future proposal and engagement workflows
+
+Does not own:
+
+- CMP organizations, cloud environments, telemetry, or provisioning
+- Guardrail licenses, policies, telemetry, or API keys
+- Marketing page content
+
+## Content
+
+Schema: `content`
+
+Owns:
+
+- Public profile
+- Projects and case studies
+- Blog engagement metrics
+- Blog comments and moderation state
+- Public content metadata
+
+MDX source files may remain in the relevant frontend repository. Content owns
+dynamic state and administrative metadata exposed through the API.
+
+## Admin
+
+Schema: `admin`
+
+Owns:
+
+- Platform configuration
+- Admin-specific saved views
+- Cross-domain reporting projections
+- Operational replay requests
+
+Admin workflows invoke owning-module use cases. Admin must not query or mutate
+another module's tables directly.
+
+## Platform Capabilities
+
+Schemas: `shared`, plus infrastructure-specific storage where documented.
+
+Provides:
+
+- Transactional outbox
+- Event delivery and retry
+- Audit infrastructure
+- Email and Telegram adapters
+- S3 media adapter
+- Logging, metrics, and tracing
+- Rate limiting
+- Clock and identifier ports
+
+Platform packages contain no product business rules.
+
+## Future Independent Products
+
+### CMP
+
+CMP remains an independent platform. A future integration may use identity
+federation, organization references, and product entitlements through versioned
+contracts.
+
+### Guardrail
+
+Guardrail remains an independent open-source CLI. V2 may expose public product
+metadata or links, but does not own its configuration, execution, policies, or
+release lifecycle.

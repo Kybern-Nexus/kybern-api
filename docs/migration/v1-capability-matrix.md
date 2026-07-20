@@ -1,0 +1,54 @@
+# V1 to V2 Capability Matrix
+
+## Purpose
+
+This document establishes initial ownership for the implemented V1 platform.
+Detailed field mappings and transformation rules will be added before migration
+code is written.
+
+| V1 capability | V2 owner | Migration note |
+|---|---|---|
+| Admin users and invitations | Identity | Convert integer IDs to UUIDs and retain a legacy mapping |
+| Students and student login | Identity + Academy | Create one identity and one Academy enrollment/profile |
+| Admin/student refresh tokens | Identity | Do not migrate active sessions; require V2 sign-in |
+| Password hashes | Identity | Accept bcrypt temporarily and rehash to Argon2id after login |
+| Cohort applications | Academy | Preserve references and application status |
+| Cohorts | Academy | Convert IDs while retaining legacy mapping |
+| Curriculum weeks and materials | Academy | Preserve cohort and week ordering |
+| Assignments and grading | Academy | Preserve files, comments, score, status, and feedback |
+| Class sessions | Academy | Preserve meeting, recording, lifecycle, and cohort ownership |
+| Attendance | Academy | Preserve session/student uniqueness |
+| Break-It Labs | Academy | Preserve public state, scenario, submissions, and winners |
+| Discussion threads and replies | Academy | Preserve authorship, media, reactions, and endorsements |
+| Notifications | Academy/Platform | Preserve unread state; delivery history requires separate review |
+| Student billing | Billing | Transform balances and installment rules |
+| Payment history | Billing | Reconcile by gateway reference, amount, currency, and status |
+| Waitlist transactions | Billing | Attach to Academy waitlist records |
+| Paystack webhook processing | Billing | Add receipt deduplication and idempotent processing |
+| Capstones and graduation | Academy | Preserve review status, feedback, and history |
+| Alumni profiles | Academy | Preserve public slugs and media references |
+| Student disciplinary state | Academy | Preserve warnings, locks, status, and reasons |
+| Contacts | Consulting | Convert to leads without losing original message data |
+| Public profile | Content | Preserve structured experience and contact fields |
+| Projects | Content | Preserve public links, tags, and presentation metadata |
+| Blog metrics and comments | Content | Preserve engagement totals and comment identity where available |
+| Audit logs | Admin/Platform | Historical import retention policy requires approval |
+| S3 media keys | Owning domain through Platform media port | Preserve object keys or create an explicit copy manifest |
+| Resend notifications | Platform adapter | Replace with selected V2 email provider adapter |
+| Telegram cohort messages | Platform adapter | Preserve cohort routing configuration |
+| GitHub project statistics | Content adapter | Public-only integration; Guardrail remains independent |
+
+## Required Migration Controls
+
+- A `legacy_id_map` recording V1 entity type, V1 ID, and V2 UUID
+- Repeatable migration scripts
+- Sanitized rehearsal snapshots
+- Row-count and relationship validation
+- Financial reconciliation reports
+- Media manifest validation
+- Explicit cutover and rollback runbooks
+- At least two full migration rehearsals
+
+## Excluded Systems
+
+CMP and Guardrail have no V1-to-V2 data migration in this platform project.
