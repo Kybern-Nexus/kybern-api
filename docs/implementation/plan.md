@@ -87,7 +87,7 @@ integration testing before business features are implemented.
 | FND-010 | Gateway session middleware using an Identity verification port | TODO | IDN-006 |
 | FND-011 | Standard API success/error envelopes | DONE | FND-001 |
 | FND-012 | OpenAPI baseline and compatibility validation | DONE | FND-011 |
-| FND-013 | Integration-test harness for PostgreSQL and Redis | IN PROGRESS | FND-002, FND-008 |
+| FND-013 | Integration-test harness for PostgreSQL and Redis | DONE | FND-002, FND-008 |
 | FND-014 | CI migration and integration-test jobs | TODO | FND-013 |
 | FND-015 | Metrics and trace-context foundation | TODO | FND-001 |
 
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 1 — Platform Foundation**
 
-Current task: **FND-013 — Integration-test harness for PostgreSQL and Redis**
+Current task: **None — FND-013 complete**
 
 Next queued task: **FND-014 — CI migration and integration-test jobs**
