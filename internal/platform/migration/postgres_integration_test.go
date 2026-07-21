@@ -3,73 +3,24 @@ package migration_test
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/url"
-	"os"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/migration"
+	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
 	"github.com/Kybern-Nexus/kybern-api/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const testDatabaseURLEnv = "TEST_DATABASE_URL"
-
 func TestMigrationsAgainstPostgreSQL(t *testing.T) {
-	if testing.Short() {
-		t.Skip("real PostgreSQL validation is disabled in short mode")
-	}
-
-	adminURL := os.Getenv(testDatabaseURLEnv)
-	if adminURL == "" {
-		t.Skipf("%s is not set", testDatabaseURLEnv)
-	}
+	testDatabase := integration.NewPostgreSQL(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	adminConfig, err := pgx.ParseConfig(adminURL)
-	if err != nil {
-		t.Fatalf("parse %s: %v", testDatabaseURLEnv, err)
-	}
-	admin, err := pgx.ConnectConfig(ctx, adminConfig)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL admin database: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = admin.Close(context.Background())
-	})
-
-	databaseName := fmt.Sprintf(
-		"kybern_migration_test_%d",
-		time.Now().UnixNano(),
-	)
-	quotedDatabaseName := pgx.Identifier{databaseName}.Sanitize()
-	if _, err := admin.Exec(
-		ctx,
-		"CREATE DATABASE "+quotedDatabaseName,
-	); err != nil {
-		t.Fatalf("create isolated migration database: %v", err)
-	}
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(
-			context.Background(),
-			10*time.Second,
-		)
-		defer cleanupCancel()
-
-		if _, err := admin.Exec(
-			cleanupCtx,
-			"DROP DATABASE IF EXISTS "+quotedDatabaseName+" WITH (FORCE)",
-		); err != nil {
-			t.Errorf("drop isolated migration database: %v", err)
-		}
-	})
-
-	testURL := temporaryDatabaseURL(t, adminURL, databaseName)
+	testURL := testDatabase.URL()
 	testConfig, err := pgx.ParseConfig(testURL)
 	if err != nil {
 		t.Fatalf("parse isolated migration database URL: %v", err)
@@ -119,28 +70,6 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	}), migration.State{Version: 1})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
-}
-
-func temporaryDatabaseURL(
-	t *testing.T,
-	adminURL string,
-	databaseName string,
-) string {
-	t.Helper()
-
-	parsed, err := url.Parse(adminURL)
-	if err != nil {
-		t.Fatalf("parse PostgreSQL URL: %v", err)
-	}
-	if parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" {
-		t.Fatalf(
-			"%s must use a postgres or postgresql URL",
-			testDatabaseURLEnv,
-		)
-	}
-	parsed.Path = "/" + databaseName
-	parsed.RawPath = ""
-	return parsed.String()
 }
 
 func runMigration(

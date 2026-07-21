@@ -5,32 +5,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/outbox"
+	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
+	"github.com/Kybern-Nexus/kybern-api/migrations"
 )
 
 func TestDeliveryClaimingIsConcurrentSafeAgainstPostgreSQL(t *testing.T) {
-	if testing.Short() {
-		t.Skip("real PostgreSQL validation is disabled in short mode")
-	}
-
-	adminURL := testDatabaseURL(t)
+	testDatabase := integration.NewPostgreSQL(
+		t,
+		integration.WithMigrations(migrations.Files),
+	)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	testURL := createTestDatabase(t, ctx, adminURL)
-	migrateTestDatabase(t, ctx, testURL)
-
-	pool, err := database.Open(ctx, testURL)
-	if err != nil {
-		t.Fatalf("open test database pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testDatabase.OpenPool(t)
 
 	enqueueDeliveryEvents(t, ctx, pool, 12)
 
@@ -292,16 +285,6 @@ type claimResult struct {
 	events   []outbox.StoredEvent
 	workerID string
 	err      error
-}
-
-func testDatabaseURL(t *testing.T) string {
-	t.Helper()
-
-	value := os.Getenv(testDatabaseURLEnv)
-	if value == "" {
-		t.Skipf("%s is not set", testDatabaseURLEnv)
-	}
-	return value
 }
 
 func enqueueDeliveryEvents(

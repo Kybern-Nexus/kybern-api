@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-migrations test-outbox test-worker test-redis vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
+.PHONY: build test test-race test-migrations test-outbox test-worker test-redis test-integration vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
 
 MIGRATION_TEST_DATABASE_URL ?= postgres://kybern:kybern_local@localhost:5435/kybern_v2?sslmode=disable
 OUTBOX_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
@@ -26,6 +26,9 @@ test-worker:
 
 test-redis:
 	TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -count=1 -run 'AgainstRedis$$' ./internal/platform/redis ./internal/gateway/ratelimit ./internal/gateway/httpapi
+
+test-integration:
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -count=1 -run 'Against(PostgreSQL|Redis)$$' ./...
 
 vet:
 	go vet ./...
