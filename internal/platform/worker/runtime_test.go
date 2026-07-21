@@ -268,6 +268,55 @@ func TestRuntimeWaitsForActiveBatchDuringShutdown(t *testing.T) {
 	}
 }
 
+func TestRuntimeCancellationDuringClaimIsGraceful(t *testing.T) {
+	t.Parallel()
+
+	registry := NewRegistry()
+	if err := registry.Register(
+		"platform.worker.shutdown.v1",
+		HandlerFunc(func(context.Context, outbox.StoredEvent) error {
+			return nil
+		}),
+	); err != nil {
+		t.Fatalf("register handler: %v", err)
+	}
+
+	claimStarted := make(chan struct{})
+	store := &fakeDeliveryStore{
+		claimFn: func(
+			ctx context.Context,
+			_ outbox.ClaimRequest,
+		) ([]outbox.StoredEvent, error) {
+			close(claimStarted)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}
+	runtime := newTestRuntime(t, store, registry, io.Discard)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- runtime.Run(ctx)
+	}()
+
+	select {
+	case <-claimStarted:
+	case <-time.After(time.Second):
+		t.Fatal("claim did not start")
+	}
+	cancel()
+
+	select {
+	case err := <-runDone:
+		if err != nil {
+			t.Fatalf("runtime shutdown: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("runtime did not stop after claim cancellation")
+	}
+}
+
 func TestRuntimeHandlerTimeoutIsRecorded(t *testing.T) {
 	t.Parallel()
 

@@ -109,6 +109,9 @@ func (r *Runtime) Run(ctx context.Context) error {
 			return nil
 		}
 		if err := r.poll(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
 			return err
 		}
 
