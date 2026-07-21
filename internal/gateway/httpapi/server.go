@@ -69,6 +69,10 @@ func NewServer(
 	mux.HandleFunc("/healthz", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("GET /readyz", ready(logger, config.dependencies...))
 	mux.HandleFunc("/readyz", methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("GET /openapi.yaml", openAPI)
+	mux.HandleFunc("/openapi.yaml", methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("GET /docs", swagger)
+	mux.HandleFunc("/docs", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("/", notFound)
 
 	var gatewayHandler http.Handler = mux

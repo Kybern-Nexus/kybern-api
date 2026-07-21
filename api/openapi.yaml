@@ -1,0 +1,294 @@
+openapi: 3.1.2
+info:
+  title: Kybern API
+  version: 0.1.0
+  description: >-
+    Authoritative HTTP contract for the Kybern Platform V2 API Gateway.
+    JSON responses use the standard success and error envelopes.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: Operational
+    description: Health and dependency readiness probes.
+  - name: Documentation
+    description: Machine-readable and interactive API documentation.
+paths:
+  /healthz:
+    get:
+      tags: [Operational]
+      operationId: getHealth
+      summary: Check process health
+      responses:
+        "200":
+          description: The Gateway process is healthy.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthSuccess"
+              example:
+                data:
+                  status: ok
+  /readyz:
+    get:
+      tags: [Operational]
+      operationId: getReadiness
+      summary: Check required and optional dependencies
+      responses:
+        "200":
+          description: >-
+            Required dependencies are available. Optional dependencies may be
+            unavailable, in which case the status is degraded.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessSuccess"
+              examples:
+                ready:
+                  value:
+                    data:
+                      status: ready
+                      dependencies:
+                        postgresql: available
+                        redis: available
+                degraded:
+                  value:
+                    data:
+                      status: degraded
+                      dependencies:
+                        postgresql: available
+                        redis: unavailable
+        "503":
+          description: At least one required dependency is unavailable.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceNotReadyError"
+              example:
+                error:
+                  code: SERVICE_NOT_READY
+                  message: Required dependencies are unavailable.
+                  details:
+                    status: not_ready
+                    dependencies:
+                      postgresql: unavailable
+  /openapi.yaml:
+    get:
+      tags: [Documentation]
+      operationId: getOpenAPIContract
+      summary: Download the authoritative OpenAPI contract
+      responses:
+        "200":
+          description: The OpenAPI contract in YAML format.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+          content:
+            application/yaml:
+              schema:
+                type: string
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+  /docs:
+    get:
+      tags: [Documentation]
+      operationId: getSwaggerUI
+      summary: Open interactive API documentation
+      responses:
+        "200":
+          description: Swagger UI configured to load the authoritative contract.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+          content:
+            text/html:
+              schema:
+                type: string
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+components:
+  headers:
+    RequestID:
+      description: Request correlation identifier generated or preserved by the Gateway.
+      schema:
+        type: string
+        minLength: 1
+    RateLimitLimit:
+      description: Maximum number of requests allowed in the active window.
+      schema:
+        type: integer
+        minimum: 1
+    RateLimitRemaining:
+      description: Requests remaining in the active window.
+      schema:
+        type: integer
+        minimum: 0
+    RateLimitReset:
+      description: Unix timestamp when the active window resets.
+      schema:
+        type: integer
+        format: int64
+    RetryAfter:
+      description: Seconds until a rate-limited client may retry.
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    NotFound:
+      description: The requested resource was not found.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: NOT_FOUND
+              message: The requested resource was not found.
+    MethodNotAllowed:
+      description: The HTTP method is not supported by this resource.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+        Allow:
+          description: HTTP methods supported by the resource.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: METHOD_NOT_ALLOWED
+              message: The request method is not allowed for this resource.
+    RateLimitExceeded:
+      description: The shared request quota has been exhausted.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/RateLimitLimit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimitRemaining"
+        X-RateLimit-Reset:
+          $ref: "#/components/headers/RateLimitReset"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: RATE_LIMIT_EXCEEDED
+              message: Too many requests. Retry later.
+  schemas:
+    HealthData:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    ReadinessData:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready, degraded]
+        dependencies:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [available, unavailable]
+    NotReadyDetails:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: not_ready
+        dependencies:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [available, unavailable]
+    HealthSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/HealthData"
+    ReadinessSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/ReadinessData"
+    APIError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]*$"
+        message:
+          type: string
+          minLength: 1
+        details: {}
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/APIError"
+    ServiceNotReadyError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              const: SERVICE_NOT_READY
+            message:
+              type: string
+              const: Required dependencies are unavailable.
+            details:
+              $ref: "#/components/schemas/NotReadyDetails"
