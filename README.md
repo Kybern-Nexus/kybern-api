@@ -21,6 +21,17 @@ The API, worker, and migration foundations are runnable. Database migrations
 are embedded in the migration executable and are never applied during API or
 worker startup.
 
+## Local Infrastructure
+
+Docker Compose exposes PostgreSQL on host port `5435` and Redis on host port
+`6380`, leaving their conventional host ports available for separately managed
+local instances. Copy `.env.example` for matching application defaults, then
+start the services with:
+
+```sh
+docker compose up -d
+```
+
 ## Database Migrations
 
 Set `DATABASE_URL`, then run the dedicated process:
@@ -179,6 +190,23 @@ unsupported methods all use these envelopes. `X-Request-ID` remains the
 correlation identifier for every response. If a handler supplies data that
 cannot be encoded as JSON, the Gateway safely falls back to an HTTP 500
 `INTERNAL_ERROR` envelope before writing the response.
+
+## OpenAPI Contract
+
+`api/openapi.yaml` is the authoritative HTTP contract. The Gateway serves the
+same embedded file at `/openapi.yaml` and interactive Swagger UI at `/docs`.
+Validate the contract locally with:
+
+```sh
+make openapi-validate
+```
+
+Pull requests also compare the contract with the target branch and fail when
+`oasdiff` identifies a breaking change. To run the same comparison locally:
+
+```sh
+OPENAPI_BASE_REF=origin/main make openapi-compat
+```
 
 ## API Gateway
 

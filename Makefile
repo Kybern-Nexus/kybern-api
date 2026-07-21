@@ -1,9 +1,10 @@
-.PHONY: build test test-race test-migrations test-outbox test-worker test-redis vet fmt-check check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
+.PHONY: build test test-race test-migrations test-outbox test-worker test-redis vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
 
 MIGRATION_TEST_DATABASE_URL ?= postgres://kybern:kybern_local@localhost:5435/kybern_v2?sslmode=disable
 OUTBOX_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
 WORKER_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
-REDIS_TEST_URL ?= redis://localhost:6379/0
+REDIS_TEST_URL ?= redis://localhost:6380/0
+OPENAPI_FORMAT ?= text
 
 build:
 	go build ./cmd/...
@@ -32,7 +33,13 @@ vet:
 fmt-check:
 	@test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
 
-check: fmt-check vet test build
+openapi-validate:
+	go tool oasdiff validate --allow-external-refs=false --fail-on ERR --format '$(OPENAPI_FORMAT)' api/openapi.yaml
+
+openapi-compat:
+	OPENAPI_FORMAT='$(OPENAPI_FORMAT)' ./scripts/check-openapi-compatibility.sh
+
+check: fmt-check vet openapi-validate test build
 
 dev-gateway:
 	go run ./cmd/api-gateway
