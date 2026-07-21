@@ -7,7 +7,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestHealth(t *testing.T) {
@@ -44,6 +47,102 @@ func TestRequestIDPreservesCallerValue(t *testing.T) {
 
 	if got := recorder.Header().Get("X-Request-ID"); got != "request-123" {
 		t.Errorf("X-Request-ID = %q, want request-123", got)
+	}
+}
+
+func TestRequestLoggerIncludesTraceContext(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, nil))
+	traceID, err := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
+	if err != nil {
+		t.Fatalf("parse trace ID: %v", err)
+	}
+	spanID, err := trace.SpanIDFromHex("00f067aa0ba902b7")
+	if err != nil {
+		t.Fatalf("parse span ID: %v", err)
+	}
+	spanContext := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: traceID,
+		SpanID:  spanID,
+	})
+	ctx := trace.ContextWithSpanContext(context.Background(), spanContext)
+	ctx = context.WithValue(ctx, requestIDKey, "request-123")
+
+	requestLogger(
+		logger,
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	).ServeHTTP(
+		httptest.NewRecorder(),
+		httptest.NewRequest(http.MethodGet, "/healthz", nil).WithContext(ctx),
+	)
+
+	for _, want := range []string{
+		"request_id=request-123",
+		"trace_id=4bf92f3577b34da6a3ce929d0e0e4736",
+		"span_id=00f067aa0ba902b7",
+	} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("request log does not contain %q: %s", want, output.String())
+		}
+	}
+}
+
+type testTelemetry struct {
+	metrics http.Handler
+}
+
+func (telemetry testTelemetry) WrapHTTPHandler(
+	_ string,
+	next http.Handler,
+) http.Handler {
+	return next
+}
+
+func (telemetry testTelemetry) MetricsHandler() http.Handler {
+	return telemetry.metrics
+}
+
+func TestServerExposesConfiguredMetrics(t *testing.T) {
+	server := NewServer(
+		8080,
+		slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		WithTelemetry(testTelemetry{metrics: http.HandlerFunc(func(
+			w http.ResponseWriter,
+			_ *http.Request,
+		) {
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte("kybern_test_metric 1\n"))
+		})}),
+	)
+
+	recorder := httptest.NewRecorder()
+	server.httpServer.Handler.ServeHTTP(
+		recorder,
+		httptest.NewRequest(http.MethodGet, "/metrics", nil),
+	)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	if recorder.Body.String() != "kybern_test_metric 1\n" {
+		t.Errorf("metrics body = %q", recorder.Body.String())
+	}
+	if recorder.Header().Get("X-Request-ID") == "" {
+		t.Error("X-Request-ID is empty")
+	}
+
+	methodRecorder := httptest.NewRecorder()
+	server.httpServer.Handler.ServeHTTP(
+		methodRecorder,
+		httptest.NewRequest(http.MethodPost, "/metrics", nil),
+	)
+	if methodRecorder.Code != http.StatusMethodNotAllowed {
+		t.Errorf(
+			"unsupported method status = %d, want %d",
+			methodRecorder.Code,
+			http.StatusMethodNotAllowed,
+		)
 	}
 }
 

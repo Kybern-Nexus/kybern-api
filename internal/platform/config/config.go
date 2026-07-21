@@ -11,6 +11,7 @@ const (
 	defaultEnvironment       = "development"
 	defaultHTTPPort          = 8080
 	defaultShutdownTimeout   = 10 * time.Second
+	defaultTelemetryService  = "kybern-api-gateway"
 	defaultRateLimitRequests = 120
 	defaultRateLimitWindow   = time.Minute
 )
@@ -21,6 +22,7 @@ type Config struct {
 	ShutdownTimeout   time.Duration
 	DatabaseURL       string
 	RedisURL          string
+	TelemetryService  string
 	RateLimitRequests int
 	RateLimitWindow   time.Duration
 }
@@ -61,6 +63,7 @@ func Load() (Config, error) {
 		ShutdownTimeout:   shutdownTimeout,
 		DatabaseURL:       os.Getenv("DATABASE_URL"),
 		RedisURL:          os.Getenv("REDIS_URL"),
+		TelemetryService:  stringFromEnv("OTEL_SERVICE_NAME", defaultTelemetryService),
 		RateLimitRequests: rateLimitRequests,
 		RateLimitWindow:   rateLimitWindow,
 	}, nil

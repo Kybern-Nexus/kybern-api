@@ -14,6 +14,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
 	platformredis "github.com/Kybern-Nexus/kybern-api/internal/platform/redis"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/telemetry"
 )
 
 func main() {
@@ -32,6 +33,15 @@ func main() {
 		10*time.Second,
 	)
 	defer startupCancel()
+	telemetryRuntime, err := telemetry.New(startupCtx, telemetry.Config{
+		ServiceName: cfg.TelemetryService,
+		Environment: cfg.Environment,
+		ServerPort:  cfg.HTTPPort,
+	})
+	if err != nil {
+		logger.Error("telemetry startup failed", "error", err)
+		os.Exit(1)
+	}
 
 	db, err := database.Open(startupCtx, cfg.DatabaseURL)
 	if err != nil {
@@ -54,7 +64,9 @@ func main() {
 			Checker:  db,
 		},
 	}
-	serverOptions := []httpapi.Option{}
+	serverOptions := []httpapi.Option{
+		httpapi.WithTelemetry(telemetryRuntime),
+	}
 	if cfg.RedisURL != "" {
 		redisClient, err := platformredis.Open(cfg.RedisURL)
 		if err != nil {
@@ -118,6 +130,10 @@ func main() {
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("API shutdown failed", "error", err)
+		os.Exit(1)
+	}
+	if err := telemetryRuntime.Shutdown(shutdownCtx); err != nil {
+		logger.Error("telemetry shutdown failed", "error", err)
 		os.Exit(1)
 	}
 

@@ -73,6 +73,20 @@ The backend repository also produces:
 11. Frontend applications never address business modules or future extracted
     services directly; public traffic enters through the API Gateway.
 
+## Observability Foundation
+
+The shared platform telemetry package owns OpenTelemetry provider and exporter
+lifecycle. The API Gateway depends on that capability through a narrow HTTP
+instrumentation interface, keeping business modules independent of the ingress
+transport and of any specific monitoring vendor.
+
+Inbound HTTP requests continue W3C Trace Context and baggage, create server
+spans, and attach trace and span identifiers to structured operational logs.
+Prometheus-compatible process, Go runtime, and HTTP server metrics are available
+through the operational `/metrics` route. Local development and CI use only the
+in-process Prometheus exporter; the later operations milestone may attach OTLP
+or CloudWatch export without changing module boundaries.
+
 ## Initial Deployment Direction
 
 - AWS ECS Fargate
