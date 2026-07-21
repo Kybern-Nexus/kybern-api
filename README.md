@@ -310,6 +310,7 @@ only through explicitly versioned contracts if required in the future.
 
 - [Platform overview](docs/architecture/overview.md)
 - [Domain boundaries](docs/architecture/domain-boundaries.md)
+- [Identity domain models](docs/architecture/identity-models.md)
 - [Repository strategy](docs/architecture/repository-strategy.md)
 - [V1 migration baseline](docs/migration/v1-capability-matrix.md)
 - [Initial event catalogue](docs/architecture/event-catalogue.md)

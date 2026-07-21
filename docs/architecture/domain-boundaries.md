@@ -83,6 +83,8 @@ Does not own:
 - Enterprise cloud accounts
 
 Identity recognizes product roles without importing product domain models.
+The executable model and persistence requirements are documented in
+[`identity-models.md`](identity-models.md) and follow ADR-0007.
 
 ## Academy
 
