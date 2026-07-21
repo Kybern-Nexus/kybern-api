@@ -27,7 +27,7 @@ func TestDeliveryClaimingIsConcurrentSafeAgainstPostgreSQL(t *testing.T) {
 
 	enqueueDeliveryEvents(t, ctx, pool, 12)
 
-	claimAt := time.Now().UTC().Add(time.Second)
+	claimAt := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
 	lockTimeout := time.Minute
 	claims := claimConcurrently(
 		t,
