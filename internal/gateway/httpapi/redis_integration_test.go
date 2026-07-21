@@ -7,33 +7,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	platformredis "github.com/Kybern-Nexus/kybern-api/internal/platform/redis"
+	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
 )
 
-const testRedisURLEnv = "TEST_REDIS_URL"
-
 func TestOptionalDependencyHealthAgainstRedis(t *testing.T) {
-	if testing.Short() {
-		t.Skip("real Redis validation is disabled in short mode")
-	}
-
-	redisURL := os.Getenv(testRedisURLEnv)
-	if redisURL == "" {
-		t.Skipf("%s is not set", testRedisURLEnv)
-	}
-
-	healthyRedis, err := platformredis.Open(redisURL)
-	if err != nil {
-		t.Fatalf("open healthy Redis client: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := healthyRedis.Close(); err != nil {
-			t.Errorf("close healthy Redis client: %v", err)
-		}
-	})
+	redis := integration.NewRedis(t)
+	healthyRedis := redis.NewClient(t)
 
 	assertRedisReadiness(
 		t,

@@ -4,43 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net/url"
-	"os"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
-	"github.com/Kybern-Nexus/kybern-api/internal/platform/migration"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/outbox"
+	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
 	"github.com/Kybern-Nexus/kybern-api/migrations"
-	"github.com/jackc/pgx/v5"
 )
 
-const testDatabaseURLEnv = "TEST_DATABASE_URL"
-
 func TestRepositoryEnqueueIsAtomicAgainstPostgreSQL(t *testing.T) {
-	if testing.Short() {
-		t.Skip("real PostgreSQL validation is disabled in short mode")
-	}
-
-	adminURL := os.Getenv(testDatabaseURLEnv)
-	if adminURL == "" {
-		t.Skipf("%s is not set", testDatabaseURLEnv)
-	}
+	testDatabase := integration.NewPostgreSQL(
+		t,
+		integration.WithMigrations(migrations.Files),
+	)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	testURL := createTestDatabase(t, ctx, adminURL)
-	migrateTestDatabase(t, ctx, testURL)
-
-	pool, err := database.Open(ctx, testURL)
-	if err != nil {
-		t.Fatalf("open test database pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testDatabase.OpenPool(t)
 
 	if _, err := pool.Exec(
 		ctx,
@@ -66,7 +49,7 @@ func TestRepositoryEnqueueIsAtomicAgainstPostgreSQL(t *testing.T) {
 	}
 
 	var stored outbox.StoredEvent
-	err = pool.WithinTransaction(
+	err := pool.WithinTransaction(
 		ctx,
 		func(tx database.Transaction) error {
 			if _, err := tx.Exec(
@@ -135,94 +118,6 @@ func TestRepositoryEnqueueIsAtomicAgainstPostgreSQL(t *testing.T) {
 	}
 
 	assertRolledBackTogether(t, ctx, pool)
-}
-
-func createTestDatabase(
-	t *testing.T,
-	ctx context.Context,
-	adminURL string,
-) string {
-	t.Helper()
-
-	adminConfig, err := pgx.ParseConfig(adminURL)
-	if err != nil {
-		t.Fatalf("parse %s: %v", testDatabaseURLEnv, err)
-	}
-	admin, err := pgx.ConnectConfig(ctx, adminConfig)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL admin database: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = admin.Close(context.Background())
-	})
-
-	databaseName := fmt.Sprintf(
-		"kybern_outbox_test_%d",
-		time.Now().UnixNano(),
-	)
-	quotedDatabaseName := pgx.Identifier{databaseName}.Sanitize()
-	if _, err := admin.Exec(
-		ctx,
-		"CREATE DATABASE "+quotedDatabaseName,
-	); err != nil {
-		t.Fatalf("create isolated outbox database: %v", err)
-	}
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(
-			context.Background(),
-			10*time.Second,
-		)
-		defer cleanupCancel()
-
-		if _, err := admin.Exec(
-			cleanupCtx,
-			"DROP DATABASE IF EXISTS "+quotedDatabaseName+" WITH (FORCE)",
-		); err != nil {
-			t.Errorf("drop isolated outbox database: %v", err)
-		}
-	})
-
-	parsed, err := url.Parse(adminURL)
-	if err != nil {
-		t.Fatalf("parse PostgreSQL URL: %v", err)
-	}
-	if parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" {
-		t.Fatalf(
-			"%s must use a postgres or postgresql URL",
-			testDatabaseURLEnv,
-		)
-	}
-	parsed.Path = "/" + databaseName
-	parsed.RawPath = ""
-	return parsed.String()
-}
-
-func migrateTestDatabase(
-	t *testing.T,
-	ctx context.Context,
-	databaseURL string,
-) {
-	t.Helper()
-
-	engine, err := migration.New(databaseURL, migrations.Files)
-	if err != nil {
-		t.Fatalf("create migration engine: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := engine.Close(); err != nil {
-			t.Errorf("close migration engine: %v", err)
-		}
-	})
-
-	state, err := engine.Run(ctx, migration.Command{
-		Direction: migration.DirectionUp,
-	})
-	if err != nil {
-		t.Fatalf("migrate isolated outbox database: %v", err)
-	}
-	if state.Version != 1 || state.Dirty || state.Empty {
-		t.Fatalf("migration state = %+v, want clean version 1", state)
-	}
 }
 
 func assertCommittedEvent(

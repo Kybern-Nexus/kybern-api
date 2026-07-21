@@ -130,6 +130,29 @@ real server:
 make test-redis
 ```
 
+## Integration Test Harness
+
+`internal/testsupport/integration` gives every infrastructure-backed test an
+isolated environment. PostgreSQL tests create a uniquely named temporary
+database, optionally apply the embedded migrations, and force-drop the database
+during test cleanup. Redis tests prefix every script key with a unique namespace
+and remove only that namespace during cleanup, so packages can run concurrently
+without flushing unrelated local data.
+
+Tests skip in short mode or when their service URL is not configured. With the
+Compose services running on PostgreSQL port `5435` and Redis port `6380`, run all
+infrastructure integration tests through the shared entry point:
+
+```sh
+make test-integration
+```
+
+New PostgreSQL integration tests use `integration.NewPostgreSQL`; pass
+`integration.WithMigrations(migrations.Files)` when the test needs the current
+schema. Redis integration tests use `integration.NewRedis` and create one or
+more namespaced clients from the returned harness. Cleanup is automatic through
+the Go test lifecycle, including when a test fails.
+
 ## Distributed Rate Limiting
 
 When `REDIS_URL` is configured, the Gateway applies a shared fixed-window rate
