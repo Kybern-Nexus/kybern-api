@@ -153,6 +153,20 @@ schema. Redis integration tests use `integration.NewRedis` and create one or
 more namespaced clients from the returned harness. Cleanup is automatic through
 the Go test lifecycle, including when a test fails.
 
+GitHub Actions runs three independent CI jobs on pull requests and pushes to
+`main`:
+
+- `backend` runs formatting, vetting, OpenAPI validation, unit/race tests, and
+  command builds without external services.
+- `migrations` starts PostgreSQL 17 and validates the full reversible migration
+  lifecycle against a temporary database.
+- `integration` starts PostgreSQL 17 and Redis 7 and runs every infrastructure
+  integration test through the shared harness under Go's race detector.
+
+The service jobs use health checks before test steps begin and have a ten-minute
+timeout. Their credentials and databases exist only inside the disposable CI
+service containers; local Compose continues using host ports `5435` and `6380`.
+
 ## Distributed Rate Limiting
 
 When `REDIS_URL` is configured, the Gateway applies a shared fixed-window rate
