@@ -38,10 +38,12 @@ func rateLimit(
 		if err != nil {
 			logger.Error(
 				"rate limit check failed",
-				"request_id", requestIDFromContext(r.Context()),
-				"policy", policy.Name,
-				"failure_mode", policy.FailureMode,
-				"error", err,
+				append(
+					requestLogAttributes(r),
+					"policy", policy.Name,
+					"failure_mode", policy.FailureMode,
+					"error", err,
+				)...,
 			)
 			if policy.FailureMode == ratelimit.FailOpen {
 				next.ServeHTTP(w, r)
@@ -68,9 +70,11 @@ func rateLimit(
 		w.Header().Set("Retry-After", strconv.FormatInt(retryAfter, 10))
 		logger.Warn(
 			"request rate limited",
-			"request_id", requestIDFromContext(r.Context()),
-			"policy", policy.Name,
-			"retry_after_seconds", retryAfter,
+			append(
+				requestLogAttributes(r),
+				"policy", policy.Name,
+				"retry_after_seconds", retryAfter,
+			)...,
 		)
 		WriteError(
 			w,
@@ -84,7 +88,7 @@ func rateLimit(
 }
 
 func isOperationalProbe(path string) bool {
-	return path == "/healthz" || path == "/readyz"
+	return path == "/healthz" || path == "/readyz" || path == "/metrics"
 }
 
 func directPeerAddress(r *http.Request) string {

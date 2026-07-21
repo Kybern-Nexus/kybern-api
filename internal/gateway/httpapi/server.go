@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Server struct {
@@ -27,12 +28,18 @@ type DependencyCheck struct {
 	Checker  ReadinessChecker
 }
 
+type Telemetry interface {
+	WrapHTTPHandler(operation string, next http.Handler) http.Handler
+	MetricsHandler() http.Handler
+}
+
 type Option func(*serverConfig)
 
 type serverConfig struct {
 	dependencies    []DependencyCheck
 	rateLimiter     ratelimit.Limiter
 	rateLimitPolicy ratelimit.Policy
+	telemetry       Telemetry
 }
 
 func WithDependencies(dependencies ...DependencyCheck) Option {
@@ -51,6 +58,12 @@ func WithRateLimiter(
 	return func(config *serverConfig) {
 		config.rateLimiter = limiter
 		config.rateLimitPolicy = policy
+	}
+}
+
+func WithTelemetry(value Telemetry) Option {
+	return func(config *serverConfig) {
+		config.telemetry = value
 	}
 }
 
@@ -73,6 +86,10 @@ func NewServer(
 	mux.HandleFunc("/openapi.yaml", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("GET /docs", swagger)
 	mux.HandleFunc("/docs", methodNotAllowed(http.MethodGet))
+	if config.telemetry != nil {
+		mux.Handle("GET /metrics", config.telemetry.MetricsHandler())
+		mux.HandleFunc("/metrics", methodNotAllowed(http.MethodGet))
+	}
 	mux.HandleFunc("/", notFound)
 
 	var gatewayHandler http.Handler = mux
@@ -84,9 +101,12 @@ func NewServer(
 			gatewayHandler,
 		)
 	}
-	handler := requestID(
+	var handler http.Handler = requestID(
 		requestLogger(logger, recoverer(logger, gatewayHandler)),
 	)
+	if config.telemetry != nil {
+		handler = config.telemetry.WrapHTTPHandler("api-gateway", handler)
+	}
 
 	return &Server{
 		httpServer: &http.Server{
@@ -137,10 +157,12 @@ func ready(
 			response.Dependencies[result.name] = "unavailable"
 			logger.Warn(
 				"dependency health check failed",
-				"request_id", requestIDFromContext(r.Context()),
-				"dependency", result.name,
-				"required", result.required,
-				"error", result.err,
+				append(
+					requestLogAttributes(r),
+					"dependency", result.name,
+					"required", result.required,
+					"error", result.err,
+				)...,
 			)
 			if result.required {
 				response.Status = "not_ready"
@@ -226,12 +248,15 @@ func requestLogger(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		startedAt := time.Now()
 		next.ServeHTTP(w, r)
-		logger.Info(
-			"HTTP request",
-			"request_id", requestIDFromContext(r.Context()),
+		attributes := append(
+			requestLogAttributes(r),
 			"method", r.Method,
 			"path", r.URL.Path,
 			"duration_ms", time.Since(startedAt).Milliseconds(),
+		)
+		logger.Info(
+			"HTTP request",
+			attributes...,
 		)
 	})
 }
@@ -242,8 +267,10 @@ func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
 			if recovered := recover(); recovered != nil {
 				logger.Error(
 					"panic recovered",
-					"request_id", requestIDFromContext(r.Context()),
-					"panic", recovered,
+					append(
+						requestLogAttributes(r),
+						"panic", recovered,
+					)...,
 				)
 				WriteError(
 					w,
@@ -262,6 +289,21 @@ func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
 func requestIDFromContext(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey).(string)
 	return id
+}
+
+func requestLogAttributes(r *http.Request) []any {
+	attributes := []any{
+		"request_id", requestIDFromContext(r.Context()),
+	}
+	spanContext := trace.SpanContextFromContext(r.Context())
+	if spanContext.IsValid() {
+		attributes = append(
+			attributes,
+			"trace_id", spanContext.TraceID().String(),
+			"span_id", spanContext.SpanID().String(),
+		)
+	}
+	return attributes
 }
 
 func newRequestID() string {

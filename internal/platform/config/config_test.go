@@ -10,6 +10,7 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("HTTP_PORT", "")
 	t.Setenv("SHUTDOWN_TIMEOUT", "")
 	t.Setenv("REDIS_URL", "")
+	t.Setenv("OTEL_SERVICE_NAME", "")
 	t.Setenv("RATE_LIMIT_REQUESTS", "")
 	t.Setenv("RATE_LIMIT_WINDOW", "")
 
@@ -29,6 +30,13 @@ func TestLoadDefaults(t *testing.T) {
 			"ShutdownTimeout = %s, want %s",
 			cfg.ShutdownTimeout,
 			defaultShutdownTimeout,
+		)
+	}
+	if cfg.TelemetryService != defaultTelemetryService {
+		t.Errorf(
+			"TelemetryService = %q, want %q",
+			cfg.TelemetryService,
+			defaultTelemetryService,
 		)
 	}
 	if cfg.RateLimitRequests != defaultRateLimitRequests {
@@ -52,6 +60,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("HTTP_PORT", "9090")
 	t.Setenv("SHUTDOWN_TIMEOUT", "3s")
 	t.Setenv("REDIS_URL", "redis://localhost:6379/1")
+	t.Setenv("OTEL_SERVICE_NAME", "kybern-test-gateway")
 	t.Setenv("RATE_LIMIT_REQUESTS", "25")
 	t.Setenv("RATE_LIMIT_WINDOW", "15s")
 
@@ -71,6 +80,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.RedisURL != "redis://localhost:6379/1" {
 		t.Errorf("RedisURL = %q", cfg.RedisURL)
+	}
+	if cfg.TelemetryService != "kybern-test-gateway" {
+		t.Errorf("TelemetryService = %q", cfg.TelemetryService)
 	}
 	if cfg.RateLimitRequests != 25 {
 		t.Errorf("RateLimitRequests = %d, want 25", cfg.RateLimitRequests)

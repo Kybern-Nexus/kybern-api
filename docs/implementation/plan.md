@@ -89,7 +89,7 @@ integration testing before business features are implemented.
 | FND-012 | OpenAPI baseline and compatibility validation | DONE | FND-011 |
 | FND-013 | Integration-test harness for PostgreSQL and Redis | DONE | FND-002, FND-008 |
 | FND-014 | CI migration and integration-test jobs | DONE | FND-013 |
-| FND-015 | Metrics and trace-context foundation | TODO | FND-001 |
+| FND-015 | Metrics and trace-context foundation | IN PROGRESS | FND-001 |
 
 Exit criteria:
 
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 1 — Platform Foundation**
 
-Current task: **None — FND-014 complete**
+Current task: **FND-015 — Metrics and trace-context foundation**
 
-Next queued task: **FND-015 — Metrics and trace-context foundation**
+Next queued task: **IDN-001 — Record authentication and session ADR**

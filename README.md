@@ -167,13 +167,35 @@ The service jobs use health checks before test steps begin and have a ten-minute
 timeout. Their credentials and databases exist only inside the disposable CI
 service containers; local Compose continues using host ports `5435` and `6380`.
 
+## Metrics and Trace Context
+
+`internal/platform/telemetry` owns the OpenTelemetry providers and their
+lifecycle. The Gateway uses W3C `traceparent`, `tracestate`, and `baggage`
+headers to continue an incoming distributed trace and creates one server span
+for every HTTP request. Structured request, recovery, readiness, and rate-limit
+logs include `trace_id` and `span_id` whenever a valid trace context is present;
+`X-Request-ID` remains the caller-visible correlation identifier.
+
+The Gateway exposes Prometheus-compatible metrics at `/metrics`, including Go
+runtime, process, and standard OpenTelemetry HTTP server metrics such as request
+duration and active requests. Health, readiness, and metrics routes are exempt
+from public rate limiting so platform probes and scrapes cannot consume a user
+quota. `OTEL_SERVICE_NAME` configures the telemetry resource name and defaults
+to `kybern-api-gateway`; `APP_ENV` supplies the deployment environment.
+
+The OpenTelemetry SDK honors its standard `OTEL_TRACES_SAMPLER` and
+`OTEL_TRACES_SAMPLER_ARG` environment variables. FND-015 intentionally does not
+configure an external trace exporter: local and CI operation require no cloud
+service, while OPS-010 can attach OTLP or CloudWatch export without changing
+Gateway handlers or business modules.
+
 ## Distributed Rate Limiting
 
 When `REDIS_URL` is configured, the Gateway applies a shared fixed-window rate
 limit to all non-operational HTTP paths. The default public policy allows 120
 requests per minute and is configurable with `RATE_LIMIT_REQUESTS` and
-`RATE_LIMIT_WINDOW`. `/healthz` and `/readyz` are always exempt so infrastructure
-probes cannot exhaust public request quota.
+`RATE_LIMIT_WINDOW`. `/healthz`, `/readyz`, and `/metrics` are always exempt so
+infrastructure probes and metric scrapes cannot exhaust public request quota.
 
 The Gateway partitions the public policy by the direct peer IP address and
 hashes that identity before using it in a Redis key. It deliberately ignores
@@ -250,7 +272,7 @@ OPENAPI_BASE_REF=origin/main make openapi-compat
 Frontend applications communicate only with the API Gateway. The gateway owns:
 
 - HTTP routing and API versioning
-- Request IDs, logging, recovery, and response policy
+- Request IDs, W3C trace context, metrics, logging, recovery, and response policy
 - CORS and trusted-proxy policy
 - Distributed rate limiting
 - Session-cookie extraction and session enforcement

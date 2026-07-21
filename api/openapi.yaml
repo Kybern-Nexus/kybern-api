@@ -10,11 +10,15 @@ servers:
     description: Local development
 tags:
   - name: Operational
-    description: Health and dependency readiness probes.
+    description: Health, dependency readiness, and metrics endpoints.
   - name: Documentation
     description: Machine-readable and interactive API documentation.
 paths:
   /healthz:
+    parameters:
+      - $ref: "#/components/parameters/TraceParent"
+      - $ref: "#/components/parameters/TraceState"
+      - $ref: "#/components/parameters/Baggage"
     get:
       tags: [Operational]
       operationId: getHealth
@@ -33,6 +37,10 @@ paths:
                 data:
                   status: ok
   /readyz:
+    parameters:
+      - $ref: "#/components/parameters/TraceParent"
+      - $ref: "#/components/parameters/TraceState"
+      - $ref: "#/components/parameters/Baggage"
     get:
       tags: [Operational]
       operationId: getReadiness
@@ -81,7 +89,30 @@ paths:
                     status: not_ready
                     dependencies:
                       postgresql: unavailable
+  /metrics:
+    parameters:
+      - $ref: "#/components/parameters/TraceParent"
+      - $ref: "#/components/parameters/TraceState"
+      - $ref: "#/components/parameters/Baggage"
+    get:
+      tags: [Operational]
+      operationId: getMetrics
+      summary: Scrape process and HTTP telemetry
+      responses:
+        "200":
+          description: Prometheus-compatible process and HTTP metrics.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            text/plain:
+              schema:
+                type: string
   /openapi.yaml:
+    parameters:
+      - $ref: "#/components/parameters/TraceParent"
+      - $ref: "#/components/parameters/TraceState"
+      - $ref: "#/components/parameters/Baggage"
     get:
       tags: [Documentation]
       operationId: getOpenAPIContract
@@ -105,6 +136,10 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
   /docs:
+    parameters:
+      - $ref: "#/components/parameters/TraceParent"
+      - $ref: "#/components/parameters/TraceState"
+      - $ref: "#/components/parameters/Baggage"
     get:
       tags: [Documentation]
       operationId: getSwaggerUI
@@ -128,6 +163,28 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
 components:
+  parameters:
+    TraceParent:
+      name: traceparent
+      in: header
+      required: false
+      description: W3C Trace Context parent for distributed trace correlation.
+      schema:
+        type: string
+    TraceState:
+      name: tracestate
+      in: header
+      required: false
+      description: Vendor-specific W3C Trace Context state associated with traceparent.
+      schema:
+        type: string
+    Baggage:
+      name: baggage
+      in: header
+      required: false
+      description: W3C baggage propagated with the request trace context.
+      schema:
+        type: string
   headers:
     RequestID:
       description: Request correlation identifier generated or preserved by the Gateway.

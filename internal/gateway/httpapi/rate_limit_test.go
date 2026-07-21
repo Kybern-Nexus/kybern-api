@@ -199,7 +199,7 @@ func TestRateLimitExemptsOperationalProbes(t *testing.T) {
 		}),
 	)
 
-	for _, path := range []string{"/healthz", "/readyz"} {
+	for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(
 			recorder,
