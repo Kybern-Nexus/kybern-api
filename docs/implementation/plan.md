@@ -109,7 +109,7 @@ future product users.
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
-| IDN-001 | Record authentication and session ADR | IN PROGRESS | FND-002 |
+| IDN-001 | Record authentication and session ADR | DONE | FND-002 |
 | IDN-002 | Define user, role, permission, credential, and session models | TODO | IDN-001 |
 | IDN-003 | Create `auth` schema migrations | TODO | IDN-002, FND-003 |
 | IDN-004 | Implement user and credential repositories | TODO | IDN-003 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 2 — Identity and Access**
 
-Current task: **IDN-001 — Record authentication and session ADR**
+Current task: **None — IDN-001 complete**
 
 Next queued task: **IDN-002 — Define user, role, permission, credential, and session models**
