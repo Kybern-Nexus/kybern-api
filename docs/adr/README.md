@@ -8,6 +8,7 @@
 | [0004](0004-transactional-outbox.md) | Transactional outbox with database polling | Accepted |
 | [0005](0005-independent-products.md) | CMP and Guardrail remain independent | Accepted |
 | [0006](0006-api-gateway.md) | All public backend traffic enters through an API Gateway | Accepted |
+| [0007](0007-authentication-and-sessions.md) | Identity-owned password authentication and opaque sessions | Accepted |
 
 ADRs are immutable after acceptance. A superseding decision receives a new ADR
 and links to the decision it replaces.
