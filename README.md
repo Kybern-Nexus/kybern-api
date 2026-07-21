@@ -141,6 +141,45 @@ optional Redis outage and emits a structured error log; traffic continues while
 `/readyz` reports Redis as unavailable. If `REDIS_URL` is intentionally empty,
 distributed rate limiting is disabled and the startup log makes that explicit.
 
+## API Response Envelopes
+
+Every JSON success response uses a top-level `data` member. Handlers that need
+pagination or other transport metadata add a top-level `meta` member. HTTP 204
+responses remain bodyless.
+
+```json
+{
+  "data": {
+    "id": "resource-123"
+  },
+  "meta": {
+    "total": 1
+  }
+}
+```
+
+Every JSON failure uses a top-level `error` member with a stable machine-readable
+`code`, a safe human-readable `message`, and optional structured `details`.
+Internal errors are logged but never copied into the public message.
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "The request is invalid.",
+    "details": {
+      "email": "is required"
+    }
+  }
+}
+```
+
+Health, readiness, rate-limit failures, panic recovery, unknown routes, and
+unsupported methods all use these envelopes. `X-Request-ID` remains the
+correlation identifier for every response. If a handler supplies data that
+cannot be encoded as JSON, the Gateway safely falls back to an HTTP 500
+`INTERNAL_ERROR` envelope before writing the response.
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:

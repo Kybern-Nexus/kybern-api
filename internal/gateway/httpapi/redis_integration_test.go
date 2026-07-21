@@ -100,10 +100,13 @@ func assertRedisReadiness(
 			recorder.Body.String(),
 		)
 	}
-	var response readinessResponse
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+	var envelope struct {
+		Data readinessResponse `json:"data"`
+	}
+	if err := json.NewDecoder(recorder.Body).Decode(&envelope); err != nil {
 		t.Fatalf("decode readiness response: %v", err)
 	}
+	response := envelope.Data
 	if response.Status != wantStatus ||
 		response.Dependencies["postgresql"] != "available" ||
 		response.Dependencies["redis"] != wantRedisStatus {

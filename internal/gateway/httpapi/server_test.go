@@ -22,7 +22,7 @@ func TestHealth(t *testing.T) {
 	if got := recorder.Header().Get("Content-Type"); got != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", got)
 	}
-	if got := recorder.Body.String(); got != "{\"status\":\"ok\"}\n" {
+	if got := recorder.Body.String(); got != "{\"data\":{\"status\":\"ok\"}}\n" {
 		t.Errorf("body = %q, want health response", got)
 	}
 }
@@ -79,8 +79,8 @@ func TestReady(t *testing.T) {
 				},
 			},
 			wantStatus: http.StatusOK,
-			wantBody: "{\"status\":\"ready\",\"dependencies\":" +
-				"{\"postgresql\":\"available\",\"redis\":\"available\"}}\n",
+			wantBody: "{\"data\":{\"status\":\"ready\",\"dependencies\":" +
+				"{\"postgresql\":\"available\",\"redis\":\"available\"}}}\n",
 		},
 		{
 			name: "required dependency unavailable",
@@ -96,8 +96,10 @@ func TestReady(t *testing.T) {
 				},
 			},
 			wantStatus: http.StatusServiceUnavailable,
-			wantBody: "{\"status\":\"not_ready\",\"dependencies\":" +
-				"{\"postgresql\":\"unavailable\"}}\n",
+			wantBody: "{\"error\":{\"code\":\"SERVICE_NOT_READY\"," +
+				"\"message\":\"Required dependencies are unavailable.\"," +
+				"\"details\":{\"status\":\"not_ready\",\"dependencies\":" +
+				"{\"postgresql\":\"unavailable\"}}}}\n",
 		},
 		{
 			name: "optional dependency unavailable",
@@ -119,8 +121,8 @@ func TestReady(t *testing.T) {
 				},
 			},
 			wantStatus: http.StatusOK,
-			wantBody: "{\"status\":\"degraded\",\"dependencies\":" +
-				"{\"postgresql\":\"available\",\"redis\":\"unavailable\"}}\n",
+			wantBody: "{\"data\":{\"status\":\"degraded\",\"dependencies\":" +
+				"{\"postgresql\":\"available\",\"redis\":\"unavailable\"}}}\n",
 		},
 	}
 
@@ -138,5 +140,77 @@ func TestReady(t *testing.T) {
 				t.Errorf("body = %q, want %q", got, tt.wantBody)
 			}
 		})
+	}
+}
+
+func TestServerReturnsStandardRoutingErrors(t *testing.T) {
+	t.Parallel()
+
+	server := NewServer(8080, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+		wantAllow  string
+		wantBody   string
+	}{
+		{
+			name:       "not found",
+			method:     http.MethodGet,
+			path:       "/v1/missing",
+			wantStatus: http.StatusNotFound,
+			wantBody:   "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"The requested resource was not found.\"}}\n",
+		},
+		{
+			name:       "method not allowed",
+			method:     http.MethodPost,
+			path:       "/healthz",
+			wantStatus: http.StatusMethodNotAllowed,
+			wantAllow:  http.MethodGet,
+			wantBody:   "{\"error\":{\"code\":\"METHOD_NOT_ALLOWED\",\"message\":\"The request method is not allowed for this resource.\"}}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			server.httpServer.Handler.ServeHTTP(
+				recorder,
+				httptest.NewRequest(tt.method, tt.path, nil),
+			)
+
+			assertJSONResponse(t, recorder, tt.wantStatus, tt.wantBody)
+			if got := recorder.Header().Get("Allow"); got != tt.wantAllow {
+				t.Errorf("Allow = %q, want %q", got, tt.wantAllow)
+			}
+		})
+	}
+}
+
+func TestRecovererReturnsStandardInternalError(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	handler := requestID(recoverer(logger, http.HandlerFunc(func(
+		http.ResponseWriter,
+		*http.Request,
+	) {
+		panic("boom")
+	})))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(
+		recorder,
+		httptest.NewRequest(http.MethodGet, "/panic", nil),
+	)
+
+	assertJSONResponse(
+		t,
+		recorder,
+		http.StatusInternalServerError,
+		"{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"An unexpected error occurred.\"}}\n",
+	)
+	if recorder.Header().Get("X-Request-ID") == "" {
+		t.Error("X-Request-ID is empty")
 	}
 }
