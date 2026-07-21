@@ -47,14 +47,12 @@ func rateLimit(
 				next.ServeHTTP(w, r)
 				return
 			}
-			writeJSON(
+			WriteError(
 				w,
 				http.StatusServiceUnavailable,
-				map[string]any{
-					"error": map[string]string{
-						"code":    "RATE_LIMIT_UNAVAILABLE",
-						"message": "Traffic policy is temporarily unavailable.",
-					},
+				APIError{
+					Code:    ErrorCodeRateLimitOffline,
+					Message: "Traffic policy is temporarily unavailable.",
 				},
 			)
 			return
@@ -74,14 +72,12 @@ func rateLimit(
 			"policy", policy.Name,
 			"retry_after_seconds", retryAfter,
 		)
-		writeJSON(
+		WriteError(
 			w,
 			http.StatusTooManyRequests,
-			map[string]any{
-				"error": map[string]string{
-					"code":    "RATE_LIMIT_EXCEEDED",
-					"message": "Too many requests. Retry later.",
-				},
+			APIError{
+				Code:    ErrorCodeRateLimitExceeded,
+				Message: "Too many requests. Retry later.",
 			},
 		)
 	})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -67,7 +66,10 @@ func NewServer(
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health)
+	mux.HandleFunc("/healthz", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("GET /readyz", ready(logger, config.dependencies...))
+	mux.HandleFunc("/readyz", methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/", notFound)
 
 	var gatewayHandler http.Handler = mux
 	if config.rateLimiter != nil {
@@ -107,7 +109,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 }
 
 func health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	WriteSuccess(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func ready(
@@ -143,11 +145,19 @@ func ready(
 			}
 		}
 
-		status := http.StatusOK
 		if response.Status == "not_ready" {
-			status = http.StatusServiceUnavailable
+			WriteError(
+				w,
+				http.StatusServiceUnavailable,
+				APIError{
+					Code:    ErrorCodeServiceNotReady,
+					Message: "Required dependencies are unavailable.",
+					Details: response,
+				},
+			)
+			return
 		}
-		writeJSON(w, status, response)
+		WriteSuccess(w, http.StatusOK, response)
 	}
 }
 
@@ -191,14 +201,6 @@ func checkDependencies(
 	return checked
 }
 
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(value); err != nil {
-		slog.Error("encode HTTP response", "error", err)
-	}
-}
-
 type contextKey string
 
 const requestIDKey contextKey = "request_id"
@@ -239,14 +241,12 @@ func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
 					"request_id", requestIDFromContext(r.Context()),
 					"panic", recovered,
 				)
-				writeJSON(
+				WriteError(
 					w,
 					http.StatusInternalServerError,
-					map[string]any{
-						"error": map[string]string{
-							"code":    "INTERNAL_ERROR",
-							"message": "An unexpected error occurred.",
-						},
+					APIError{
+						Code:    ErrorCodeInternal,
+						Message: "An unexpected error occurred.",
 					},
 				)
 			}
