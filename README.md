@@ -231,6 +231,34 @@ configure an external trace exporter: local and CI operation require no cloud
 service, while OPS-010 can attach OTLP or CloudWatch export without changing
 Gateway handlers or business modules.
 
+## Browser Session Security
+
+The Gateway owns one browser policy for session cookies, credentialed CORS,
+trusted origins, and CSRF validation. Production startup fails unless the
+session cookie is `Secure`, uses a `__Host-` name, and every trusted frontend
+origin is HTTPS. Session cookies are always host-only, `HttpOnly`, `Path=/`,
+and explicitly `SameSite=Lax` or `SameSite=Strict`; `SameSite=None` is rejected
+until a cross-site architecture and threat review approves it.
+
+Local HTTP development uses the visibly different `kybern_local_session` name
+with `Secure=false`. Configure the boundary with:
+
+- `SESSION_COOKIE_NAME`;
+- `SESSION_COOKIE_SECURE`;
+- `SESSION_COOKIE_SAME_SITE`; and
+- comma-separated `TRUSTED_FRONTEND_ORIGINS`.
+
+The local trusted-origin default is `http://localhost:3000`. Production has no
+origin default and requires an explicit allowlist. Credentialed CORS reflects
+only an exact configured origin and never emits a wildcard. Its preflight
+allowlist is limited to the API methods and headers used by Kybern clients.
+
+Session secrets are read only from the configured cookie. Unsafe browser
+requests must additionally pass exact origin validation and provide the
+session-bound CSRF secret in `X-CSRF-Token`; an explicit `Sec-Fetch-Site:
+cross-site` is rejected as defense in depth. Authentication routes will invoke
+these transport operations when they are introduced by IDN-012.
+
 ## Distributed Rate Limiting
 
 When `REDIS_URL` is configured, the Gateway applies a shared fixed-window rate
