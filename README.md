@@ -61,6 +61,17 @@ outbox and Identity tables, checks database-enforced defaults, relationships,
 secret lengths, lifecycle states, and indexes, rolls every migration back, and
 applies them again. The temporary database is removed when the test finishes.
 
+## Identity Repositories
+
+`internal/identity` provides PostgreSQL repositories for users and password
+credentials. They validate domain models before writing, map normalized-email
+and active-credential conflicts to stable errors, support pool or transactional
+use, and reject stale lifecycle updates with optimistic `updated_at` checks.
+Database errors never include credential hashes or login addresses.
+
+Run `make test-integration` with Compose PostgreSQL and Redis available to test
+the repository contract against a freshly migrated isolated database.
+
 ## Transactional Outbox
 
 Domain modules enqueue events through `internal/platform/outbox` inside

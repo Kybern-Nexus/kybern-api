@@ -131,3 +131,24 @@ not become part of the domain model unless they express a business invariant.
 These requirements are implemented by the reversible embedded migration
 `migrations/000002_identity_models`. Its real-PostgreSQL lifecycle test verifies
 the complete apply, partial rollback, full rollback, and reapply sequence.
+
+## PostgreSQL repositories
+
+`UserRepository` and `CredentialRepository` map these domain models to the
+`auth` schema. Both accept the shared `database.DBTX` contract, allowing the
+same adapter to run through the connection pool or participate in a caller-owned
+transaction. They provide create, ID lookup, lifecycle update, normalized-email
+lookup, and active-password lookup operations. Hard deletion is intentionally
+absent; account and credential lifecycle states preserve stable identities.
+
+Every write validates the complete domain model before issuing SQL. Updates use
+the previously read `updated_at` value as an optimistic concurrency token and
+reject stale writes. PostgreSQL uniqueness and foreign-key failures are mapped
+to stable Identity errors for duplicate email, duplicate active password
+credential, duplicate IDs, and missing users.
+
+Credential hashes are bound only at the database adapter boundary. Repository
+errors never contain query arguments, and PostgreSQL errors are reduced to a
+safe SQLSTATE-based failure so server diagnostics cannot leak a hash or login
+address. Use-case metrics and structured logs belong above the adapter, where an
+operation has business meaning and can be recorded without sensitive values.
