@@ -146,6 +146,35 @@ raw secrets never reach logs, metrics, traces, events, or repository errors.
 Security-event publication and outcome telemetry remain IDN-013 work so they
 can be emitted with business context rather than from the persistence adapter.
 
+## Authentication application layer
+
+`AuthenticationService` owns login, logout, refresh, authoritative session
+verification, and current-user orchestration. It depends on the narrow
+`AuthenticationStore` application port rather than SQL. The PostgreSQL adapter
+composes the existing repositories and commits a successful password
+verification timestamp, any bcrypt-to-Argon2id replacement, and the initial
+session in one transaction. An optimistic credential version prevents a login
+from racing a credential change.
+
+All missing-user, missing-credential, inactive-user, and password-mismatch
+outcomes return the same `ErrInvalidCredentials` result. Unknown identities
+still perform one verification against a process-local dummy Argon2id hash to
+avoid a fast-path timing oracle. Password verification and a required rehash
+share one bounded concurrency slot. The production default permits four
+simultaneous operations; because accepted stored profiles are capped at 64 MiB,
+this bounds worst-case password-hash working memory to roughly 256 MiB per
+process. The slot is released before database work and waiting respects request
+cancellation. Distributed and account-aware attempt throttling remains a
+Gateway and IDN-013 concern.
+
+Refresh rotates the opaque secret and preserves the family's absolute expiry.
+A superseded secret presented to refresh returns the machine-checkable replay
+error after the repository revokes its family. Logout deliberately succeeds
+for malformed, unknown, expired, or already-revoked secrets, while storage
+failures remain distinguishable internally. Session verification and
+current-user lookup map unusable durable state to `ErrInvalidSession` and never
+fall back to cached authority.
+
 ## One-time secrets
 
 `OneTimeSecret` supports invitation, password-reset, and email-verification
