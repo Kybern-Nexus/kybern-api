@@ -118,6 +118,34 @@ the replacement session, while revocation records a bounded safe reason code.
 An expired session does not require a conflicting stored status: expiry is
 derived from its server-controlled deadlines.
 
+`SessionSecret` and `CSRFSecret` each contain 256 random bits and use canonical
+unpadded base64url only at the explicit client transport boundary. Their Go
+formatters redact the value and JSON serialization fails. PostgreSQL receives
+only SHA-256 digests; because the inputs are uniformly random high-entropy
+secrets, password hashing is neither required nor appropriate for this lookup.
+
+`SessionRepository` creates the family and initial session in one transaction
+and refuses creation unless both the user and authenticating credential are
+active. Verification fails closed unless the session, family, user, and
+credential remain active and the server-side idle and absolute deadlines both
+permit the request. A transaction-backed verification variant coalesces
+last-seen writes while preserving the configured idle window and never
+extending the absolute deadline.
+
+Rotation preserves the original absolute deadline and atomically inserts the
+replacement before superseding the old session. Mutations lock the family
+before its session so rotation and revocation use one deadlock-resistant lock
+order. A superseded secret presented to rotation is treated as replay: the
+family and every still-active member are durably revoked before
+`ErrSessionReplayDetected` is returned. Ordinary verification of the same stale
+secret only returns the non-enumerating `ErrSessionNotUsable` result.
+
+Current-session logout, family revocation, and user-wide revocation are
+separate repository operations. Safe reason codes reach the use-case layer;
+raw secrets never reach logs, metrics, traces, events, or repository errors.
+Security-event publication and outcome telemetry remain IDN-013 work so they
+can be emitted with business context rather than from the persistence adapter.
+
 ## One-time secrets
 
 `OneTimeSecret` supports invitation, password-reset, and email-verification
@@ -157,12 +185,16 @@ the complete apply, partial rollback, full rollback, and reapply sequence.
 
 ## PostgreSQL repositories
 
-`UserRepository` and `CredentialRepository` map these domain models to the
-`auth` schema. Both accept the shared `database.DBTX` contract, allowing the
-same adapter to run through the connection pool or participate in a caller-owned
-transaction. They provide create, ID lookup, lifecycle update, normalized-email
-lookup, and active-password lookup operations. Hard deletion is intentionally
-absent; account and credential lifecycle states preserve stable identities.
+`UserRepository`, `CredentialRepository`, and `SessionRepository` map these
+domain models to the `auth` schema. User and credential repositories accept the
+shared `database.DBTX` contract, allowing the same adapter to run through the
+connection pool or participate in a caller-owned transaction. Session
+operations require the pool's transaction capability for atomic lineage
+mutations and additionally expose transaction-scoped creation for composition
+with login credential updates and outbox writes. The repositories provide
+create, verification and lookup, lifecycle update, rotation, and revocation
+operations. Hard deletion is intentionally absent; lifecycle states preserve
+stable identities.
 
 Every write validates the complete domain model before issuing SQL. Updates use
 the previously read `updated_at` value as an optimistic concurrency token and
@@ -170,8 +202,9 @@ reject stale writes. PostgreSQL uniqueness and foreign-key failures are mapped
 to stable Identity errors for duplicate email, duplicate active password
 credential, duplicate IDs, and missing users.
 
-Credential hashes are bound only at the database adapter boundary. Repository
-errors never contain query arguments, and PostgreSQL errors are reduced to a
-safe SQLSTATE-based failure so server diagnostics cannot leak a hash or login
-address. Use-case metrics and structured logs belong above the adapter, where an
-operation has business meaning and can be recorded without sensitive values.
+Credential hashes and session digests are bound only at the database adapter
+boundary. Repository errors never contain query arguments, and PostgreSQL
+errors are reduced to a safe SQLSTATE-based failure so server diagnostics
+cannot leak a hash, session secret, or login address. Use-case metrics and
+structured logs belong above the adapter, where an operation has business
+meaning and can be recorded without sensitive values.
