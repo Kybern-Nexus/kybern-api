@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 2 — Identity and Access**
 
-Current task: **None — IDN-008 complete**
+Current task: **FND-010 — Gateway session middleware using an Identity verification port**
 
 Next queued task: **IDN-009 — Implement roles and permission evaluation**
