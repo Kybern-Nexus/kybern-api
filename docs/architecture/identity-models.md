@@ -54,6 +54,29 @@ formatting produces `[REDACTED]`, JSON serialization fails, and a repository
 must call `Encoded` explicitly when binding the protected value to storage.
 The same protection applies to session and one-time-secret digests.
 
+`PasswordHasher` creates PHC-formatted Argon2id hashes with the current profile
+`m=19456 KiB`, `t=2`, `p=1`, a unique 16-byte cryptographic salt, and a 32-byte
+derived key. The parameters travel with every hash so a successful verification
+can identify a strictly weaker profile and request an atomic replacement.
+Stronger or mixed future profiles are never replaced by an older running binary.
+Generation profiles cannot fall below the current baseline.
+
+Verification strictly parses and bounds stored Argon2id parameters before
+allocating memory, derives the candidate, and compares it in constant time.
+The accepted historical range is deliberately wider than the generation
+profile so weaker older hashes can authenticate once and be upgraded, while
+upper bounds prevent a corrupted database value from requesting unbounded CPU
+or memory. Malformed hashes return safe errors that contain neither the hash nor
+the submitted password.
+
+Transitional bcrypt credentials are verification-only. Successful `$2a$`,
+`$2b$`, and `$2y$` verification always returns `NeedsRehash`; callers must hash
+the exact submitted value with the current Argon2id profile and replace the
+credential in the same authenticated workflow. Bcrypt costs above the bounded
+legacy range are rejected before the expensive comparison. New password policy
+and compromised-password blocklist checks remain use-case concerns and are not
+silently applied to legacy verification.
+
 IDN-003 must enforce at most one active password credential per user and must
 not copy credential hashes into audit or outbox payloads.
 

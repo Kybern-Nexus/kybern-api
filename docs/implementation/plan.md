@@ -113,7 +113,7 @@ future product users.
 | IDN-002 | Define user, role, permission, credential, and session models | DONE | IDN-001 |
 | IDN-003 | Create `auth` schema migrations | DONE | IDN-002, FND-003 |
 | IDN-004 | Implement user and credential repositories | DONE | IDN-003 |
-| IDN-005 | Implement Argon2id hashing and transitional bcrypt verification | TODO | IDN-002 |
+| IDN-005 | Implement Argon2id hashing and transitional bcrypt verification | IN PROGRESS | IDN-002 |
 | IDN-006 | Implement durable session creation, verification, rotation, and revocation | TODO | IDN-004 |
 | IDN-007 | Implement login, logout, refresh, and current-user use cases | TODO | IDN-005, IDN-006 |
 | IDN-008 | Implement secure cookie policy in the Gateway | TODO | IDN-007 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 2 — Identity and Access**
 
-Current task: **None — IDN-004 complete**
+Current task: **IDN-005 — Implement Argon2id hashing and transitional bcrypt verification**
 
-Next queued task: **IDN-005 — Implement Argon2id hashing and transitional bcrypt verification**
+Next queued task: **IDN-006 — Implement durable session creation, verification, rotation, and revocation**

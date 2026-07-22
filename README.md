@@ -72,6 +72,18 @@ Database errors never include credential hashes or login addresses.
 Run `make test-integration` with Compose PostgreSQL and Redis available to test
 the repository contract against a freshly migrated isolated database.
 
+## Password Hashing
+
+Identity creates new password credentials with PHC-formatted Argon2id using
+`m=19456 KiB`, `t=2`, `p=1`, unique 16-byte salts, and 32-byte derived keys.
+Stored parameters are strictly parsed and bounded before verification, and the
+derived values are compared in constant time.
+
+V1 bcrypt hashes are supported only for migration. Successful bcrypt
+verification returns `NeedsRehash`, allowing the login use case to replace the
+credential atomically with a current Argon2id hash. Hashing and verification
+errors never include submitted passwords or encoded hashes.
+
 ## Transactional Outbox
 
 Domain modules enqueue events through `internal/platform/outbox` inside
