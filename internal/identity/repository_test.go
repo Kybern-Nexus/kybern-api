@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -257,10 +258,19 @@ func (row repositoryRow) Scan(destinations ...any) error {
 }
 
 type repositoryDatabase struct {
-	row        pgx.Row
-	query      string
-	arguments  []any
-	queryCalls int
+	row              pgx.Row
+	query            string
+	arguments        []any
+	queryCalls       int
+	transactionCalls int
+}
+
+func (store *repositoryDatabase) WithinTransaction(
+	_ context.Context,
+	_ func(tx database.Transaction) error,
+) error {
+	store.transactionCalls++
+	return errors.New("unexpected transaction call")
 }
 
 func (*repositoryDatabase) Exec(

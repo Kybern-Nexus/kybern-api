@@ -84,6 +84,25 @@ verification returns `NeedsRehash`, allowing the login use case to replace the
 credential atomically with a current Argon2id hash. Hashing and verification
 errors never include submitted passwords or encoded hashes.
 
+## Durable Sessions
+
+Identity issues distinct 256-bit opaque session and CSRF secrets using the
+operating system CSPRNG. Only SHA-256 digests are stored in PostgreSQL; the raw
+values are represented by redacting, non-JSON-serializable Go types and must be
+explicitly encoded at the cookie or CSRF transport boundary.
+
+`SessionRepository` creates a family and its initial session atomically,
+verifies against authoritative session, family, user, credential, and expiry
+state, coalesces last-seen updates without extending absolute expiry, rotates a
+session through a single-use secret, and supports current-session, family, and
+user-wide revocation. Reuse of a superseded secret at the rotation operation
+commits family revocation and returns a machine-checkable replay error.
+
+Creation is also available through a caller-owned database transaction so the
+login use case can atomically combine a bcrypt-to-Argon2id credential upgrade,
+session creation, and later outbox writes. Real PostgreSQL tests cover rollback,
+rotation races, replay handling, revocation races, and digest-only storage.
+
 ## Transactional Outbox
 
 Domain modules enqueue events through `internal/platform/outbox` inside

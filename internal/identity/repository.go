@@ -19,6 +19,14 @@ var (
 	ErrEmailAlreadyExists             = errors.New("identity email already exists")
 	ErrActivePasswordCredentialExists = errors.New("active password credential already exists")
 	ErrConcurrentRepositoryUpdate     = errors.New("identity record changed or no longer exists")
+	ErrSessionNotFound                = errors.New("identity session not found")
+	ErrSessionFamilyNotFound          = errors.New("identity session family not found")
+	ErrSessionNotUsable               = errors.New("identity session is not usable")
+	ErrSessionReplayDetected          = errors.New("identity session refresh replay detected")
+	ErrSessionSubjectNotActive        = errors.New("identity session subject is not active")
+	ErrSessionAlreadyExists           = errors.New("identity session already exists")
+	ErrSessionFamilyAlreadyExists     = errors.New("identity session family already exists")
+	ErrSessionSecretAlreadyExists     = errors.New("identity session secret already exists")
 )
 
 func validateRepositoryUpdate(
@@ -74,6 +82,38 @@ func mapCredentialWriteError(operation string, err error) error {
 		case pgError.Code == "23503" &&
 			pgError.ConstraintName == "credentials_user_fk":
 			return fmt.Errorf("%s: %w", operation, ErrUserNotFound)
+		}
+		return sanitizedPostgreSQLError(operation, pgError)
+	}
+	return fmt.Errorf("%s: %w", operation, err)
+}
+
+func mapSessionReadError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgError *pgconn.PgError
+	if errors.As(err, &pgError) {
+		return sanitizedPostgreSQLError(operation, pgError)
+	}
+	return fmt.Errorf("%s: %w", operation, err)
+}
+
+func mapSessionWriteError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgError *pgconn.PgError
+	if errors.As(err, &pgError) {
+		if pgError.Code == "23505" {
+			switch pgError.ConstraintName {
+			case "session_families_pkey":
+				return fmt.Errorf("%s: %w", operation, ErrSessionFamilyAlreadyExists)
+			case "sessions_pkey":
+				return fmt.Errorf("%s: %w", operation, ErrSessionAlreadyExists)
+			case "sessions_secret_digest_key", "sessions_csrf_secret_digest_key":
+				return fmt.Errorf("%s: %w", operation, ErrSessionSecretAlreadyExists)
+			}
 		}
 		return sanitizedPostgreSQLError(operation, pgError)
 	}
