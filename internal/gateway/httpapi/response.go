@@ -8,12 +8,14 @@ import (
 )
 
 const (
-	ErrorCodeInternal          = "INTERNAL_ERROR"
-	ErrorCodeMethodNotAllowed  = "METHOD_NOT_ALLOWED"
-	ErrorCodeNotFound          = "NOT_FOUND"
-	ErrorCodeRateLimitExceeded = "RATE_LIMIT_EXCEEDED"
-	ErrorCodeRateLimitOffline  = "RATE_LIMIT_UNAVAILABLE"
-	ErrorCodeServiceNotReady   = "SERVICE_NOT_READY"
+	ErrorCodeInternal            = "INTERNAL_ERROR"
+	ErrorCodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
+	ErrorCodeNotFound            = "NOT_FOUND"
+	ErrorCodeRateLimitExceeded   = "RATE_LIMIT_EXCEEDED"
+	ErrorCodeRateLimitOffline    = "RATE_LIMIT_UNAVAILABLE"
+	ErrorCodeServiceNotReady     = "SERVICE_NOT_READY"
+	ErrorCodeOriginDenied        = "ORIGIN_DENIED"
+	ErrorCodeCORSPreflightDenied = "CORS_PREFLIGHT_DENIED"
 )
 
 type SuccessEnvelope struct {

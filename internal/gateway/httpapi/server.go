@@ -40,6 +40,7 @@ type serverConfig struct {
 	rateLimiter     ratelimit.Limiter
 	rateLimitPolicy ratelimit.Policy
 	telemetry       Telemetry
+	browserPolicy   *BrowserPolicy
 }
 
 func WithDependencies(dependencies ...DependencyCheck) Option {
@@ -64,6 +65,12 @@ func WithRateLimiter(
 func WithTelemetry(value Telemetry) Option {
 	return func(config *serverConfig) {
 		config.telemetry = value
+	}
+}
+
+func WithBrowserPolicy(policy *BrowserPolicy) Option {
+	return func(config *serverConfig) {
+		config.browserPolicy = policy
 	}
 }
 
@@ -100,6 +107,9 @@ func NewServer(
 			config.rateLimitPolicy,
 			gatewayHandler,
 		)
+	}
+	if config.browserPolicy != nil {
+		gatewayHandler = config.browserPolicy.CORS(gatewayHandler)
 	}
 	var handler http.Handler = requestID(
 		requestLogger(logger, recoverer(logger, gatewayHandler)),

@@ -13,6 +13,10 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("OTEL_SERVICE_NAME", "")
 	t.Setenv("RATE_LIMIT_REQUESTS", "")
 	t.Setenv("RATE_LIMIT_WINDOW", "")
+	t.Setenv("SESSION_COOKIE_NAME", "")
+	t.Setenv("SESSION_COOKIE_SECURE", "")
+	t.Setenv("SESSION_COOKIE_SAME_SITE", "")
+	t.Setenv("TRUSTED_FRONTEND_ORIGINS", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -53,6 +57,20 @@ func TestLoadDefaults(t *testing.T) {
 			defaultRateLimitWindow,
 		)
 	}
+	if cfg.SessionCookieName != defaultLocalCookieName || cfg.SessionCookieSecure {
+		t.Errorf(
+			"local session cookie = %q secure=%t",
+			cfg.SessionCookieName,
+			cfg.SessionCookieSecure,
+		)
+	}
+	if cfg.SessionCookieSameSite != defaultCookieSameSite {
+		t.Errorf("SessionCookieSameSite = %q", cfg.SessionCookieSameSite)
+	}
+	if len(cfg.TrustedFrontendOrigins) != 1 ||
+		cfg.TrustedFrontendOrigins[0] != defaultLocalOrigin {
+		t.Errorf("TrustedFrontendOrigins = %v", cfg.TrustedFrontendOrigins)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -63,6 +81,13 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("OTEL_SERVICE_NAME", "kybern-test-gateway")
 	t.Setenv("RATE_LIMIT_REQUESTS", "25")
 	t.Setenv("RATE_LIMIT_WINDOW", "15s")
+	t.Setenv("SESSION_COOKIE_NAME", "kybern_test_session")
+	t.Setenv("SESSION_COOKIE_SECURE", "true")
+	t.Setenv("SESSION_COOKIE_SAME_SITE", "Strict")
+	t.Setenv(
+		"TRUSTED_FRONTEND_ORIGINS",
+		"https://admin.example.com, https://student.example.com",
+	)
 
 	cfg, err := Load()
 	if err != nil {
@@ -90,6 +115,42 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.RateLimitWindow != 15*time.Second {
 		t.Errorf("RateLimitWindow = %s, want 15s", cfg.RateLimitWindow)
 	}
+	if cfg.SessionCookieName != "kybern_test_session" || !cfg.SessionCookieSecure ||
+		cfg.SessionCookieSameSite != "Strict" {
+		t.Errorf(
+			"session cookie configuration = %q secure=%t same_site=%q",
+			cfg.SessionCookieName,
+			cfg.SessionCookieSecure,
+			cfg.SessionCookieSameSite,
+		)
+	}
+	if len(cfg.TrustedFrontendOrigins) != 2 ||
+		cfg.TrustedFrontendOrigins[1] != "https://student.example.com" {
+		t.Errorf("TrustedFrontendOrigins = %v", cfg.TrustedFrontendOrigins)
+	}
+}
+
+func TestLoadUsesLockedProductionBrowserDefaults(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("SESSION_COOKIE_NAME", "")
+	t.Setenv("SESSION_COOKIE_SECURE", "")
+	t.Setenv("SESSION_COOKIE_SAME_SITE", "")
+	t.Setenv("TRUSTED_FRONTEND_ORIGINS", "https://admin.example.com")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.SessionCookieName != defaultProdCookieName ||
+		!cfg.SessionCookieSecure ||
+		cfg.SessionCookieSameSite != defaultCookieSameSite {
+		t.Errorf(
+			"production cookie = %q secure=%t same_site=%q",
+			cfg.SessionCookieName,
+			cfg.SessionCookieSecure,
+			cfg.SessionCookieSameSite,
+		)
+	}
 }
 
 func TestLoadRejectsInvalidValues(t *testing.T) {
@@ -106,6 +167,9 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{name: "zero rate limit", key: "RATE_LIMIT_REQUESTS", value: "0"},
 		{name: "invalid rate window", key: "RATE_LIMIT_WINDOW", value: "later"},
 		{name: "negative rate window", key: "RATE_LIMIT_WINDOW", value: "-1s"},
+		{name: "invalid cookie secure", key: "SESSION_COOKIE_SECURE", value: "sometimes"},
+		{name: "SameSite None", key: "SESSION_COOKIE_SAME_SITE", value: "None"},
+		{name: "empty trusted origin entry", key: "TRUSTED_FRONTEND_ORIGINS", value: "http://localhost:3000,"},
 	}
 
 	for _, tt := range tests {
@@ -114,10 +178,54 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 			t.Setenv("SHUTDOWN_TIMEOUT", "")
 			t.Setenv("RATE_LIMIT_REQUESTS", "")
 			t.Setenv("RATE_LIMIT_WINDOW", "")
+			t.Setenv("SESSION_COOKIE_NAME", "")
+			t.Setenv("SESSION_COOKIE_SECURE", "")
+			t.Setenv("SESSION_COOKIE_SAME_SITE", "")
+			t.Setenv("TRUSTED_FRONTEND_ORIGINS", "")
 			t.Setenv(tt.key, tt.value)
 
 			if _, err := Load(); err == nil {
 				t.Fatal("Load() error = nil, want an error")
+			}
+		})
+	}
+}
+
+func TestLoadRejectsRelaxedProductionBrowserPolicy(t *testing.T) {
+	tests := []struct {
+		name       string
+		cookieName string
+		secure     string
+		origins    string
+	}{
+		{
+			name:       "insecure cookie",
+			cookieName: defaultProdCookieName,
+			secure:     "false",
+			origins:    "https://admin.example.com",
+		},
+		{
+			name:       "cookie without Host prefix",
+			cookieName: defaultLocalCookieName,
+			secure:     "true",
+			origins:    "https://admin.example.com",
+		},
+		{
+			name:       "missing trusted origins",
+			cookieName: defaultProdCookieName,
+			secure:     "true",
+			origins:    "",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("APP_ENV", "production")
+			t.Setenv("SESSION_COOKIE_NAME", test.cookieName)
+			t.Setenv("SESSION_COOKIE_SECURE", test.secure)
+			t.Setenv("SESSION_COOKIE_SAME_SITE", "Lax")
+			t.Setenv("TRUSTED_FRONTEND_ORIGINS", test.origins)
+			if _, err := Load(); err == nil {
+				t.Fatal("Load() error = nil, want production policy rejection")
 			}
 		})
 	}

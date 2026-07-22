@@ -56,6 +56,19 @@ Does not own:
 Identity owns sessions and exposes a verification port. The Gateway uses that
 port and may cache verification data through a replaceable adapter.
 
+The Gateway's browser-security policy owns the session-cookie transport and is
+the only boundary allowed to extract a browser session secret. Production uses
+a host-only `__Host-` cookie with `Secure`, `HttpOnly`, `Path=/`, and explicit
+`SameSite=Lax` or `SameSite=Strict` attributes. Local insecure HTTP uses a
+distinct cookie name so production protections cannot be relaxed accidentally.
+
+Credentialed CORS uses an exact origin allowlist and never combines credentials
+with a wildcard. Unsafe browser requests additionally require that trusted
+origin and a constant-time comparison against the session-bound CSRF value in
+the `X-CSRF-Token` header. Fetch Metadata is an additional rejection signal,
+not a replacement for origin or token validation. Business modules do not
+parse cookies, implement CORS, or choose CSRF rules.
+
 The Gateway determines whether a caller is authenticated. The owning business
 module determines whether that caller is allowed to perform a domain action.
 

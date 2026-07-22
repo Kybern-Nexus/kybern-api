@@ -27,6 +27,17 @@ func main() {
 	logger := logging.New(cfg.Environment)
 	slog.SetDefault(logger)
 	platformredis.UseLogger(logger)
+	browserPolicy, err := httpapi.NewBrowserPolicy(httpapi.BrowserPolicyConfig{
+		Environment:    cfg.Environment,
+		SessionCookie:  cfg.SessionCookieName,
+		SecureCookie:   cfg.SessionCookieSecure,
+		SameSite:       cfg.SessionCookieSameSite,
+		TrustedOrigins: cfg.TrustedFrontendOrigins,
+	})
+	if err != nil {
+		logger.Error("browser security policy configuration failed", "error", err)
+		os.Exit(1)
+	}
 
 	startupCtx, startupCancel := context.WithTimeout(
 		context.Background(),
@@ -66,6 +77,7 @@ func main() {
 	}
 	serverOptions := []httpapi.Option{
 		httpapi.WithTelemetry(telemetryRuntime),
+		httpapi.WithBrowserPolicy(browserPolicy),
 	}
 	if cfg.RedisURL != "" {
 		redisClient, err := platformredis.Open(cfg.RedisURL)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -14,20 +15,29 @@ const (
 	defaultTelemetryService  = "kybern-api-gateway"
 	defaultRateLimitRequests = 120
 	defaultRateLimitWindow   = time.Minute
+	defaultLocalCookieName   = "kybern_local_session"
+	defaultProdCookieName    = "__Host-kybern_session"
+	defaultCookieSameSite    = "Lax"
+	defaultLocalOrigin       = "http://localhost:3000"
 )
 
 type Config struct {
-	Environment       string
-	HTTPPort          int
-	ShutdownTimeout   time.Duration
-	DatabaseURL       string
-	RedisURL          string
-	TelemetryService  string
-	RateLimitRequests int
-	RateLimitWindow   time.Duration
+	Environment            string
+	HTTPPort               int
+	ShutdownTimeout        time.Duration
+	DatabaseURL            string
+	RedisURL               string
+	TelemetryService       string
+	RateLimitRequests      int
+	RateLimitWindow        time.Duration
+	SessionCookieName      string
+	SessionCookieSecure    bool
+	SessionCookieSameSite  string
+	TrustedFrontendOrigins []string
 }
 
 func Load() (Config, error) {
+	environment := stringFromEnv("APP_ENV", defaultEnvironment)
 	httpPort, err := intFromEnv("HTTP_PORT", defaultHTTPPort)
 	if err != nil {
 		return Config{}, err
@@ -57,15 +67,56 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	defaultCookieName := defaultLocalCookieName
+	defaultCookieSecure := false
+	defaultOrigins := defaultLocalOrigin
+	if strings.EqualFold(environment, "production") {
+		defaultCookieName = defaultProdCookieName
+		defaultCookieSecure = true
+		defaultOrigins = ""
+	}
+	sessionCookieSecure, err := boolFromEnv(
+		"SESSION_COOKIE_SECURE",
+		defaultCookieSecure,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+	sessionCookieName := stringFromEnv("SESSION_COOKIE_NAME", defaultCookieName)
+	sessionCookieSameSite := stringFromEnv(
+		"SESSION_COOKIE_SAME_SITE",
+		defaultCookieSameSite,
+	)
+	trustedFrontendOrigins, err := listFromEnv(
+		"TRUSTED_FRONTEND_ORIGINS",
+		defaultOrigins,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+	if err := validateBrowserEnvironment(
+		environment,
+		sessionCookieName,
+		sessionCookieSecure,
+		sessionCookieSameSite,
+		trustedFrontendOrigins,
+	); err != nil {
+		return Config{}, err
+	}
+
 	return Config{
-		Environment:       stringFromEnv("APP_ENV", defaultEnvironment),
-		HTTPPort:          httpPort,
-		ShutdownTimeout:   shutdownTimeout,
-		DatabaseURL:       os.Getenv("DATABASE_URL"),
-		RedisURL:          os.Getenv("REDIS_URL"),
-		TelemetryService:  stringFromEnv("OTEL_SERVICE_NAME", defaultTelemetryService),
-		RateLimitRequests: rateLimitRequests,
-		RateLimitWindow:   rateLimitWindow,
+		Environment:            environment,
+		HTTPPort:               httpPort,
+		ShutdownTimeout:        shutdownTimeout,
+		DatabaseURL:            os.Getenv("DATABASE_URL"),
+		RedisURL:               os.Getenv("REDIS_URL"),
+		TelemetryService:       stringFromEnv("OTEL_SERVICE_NAME", defaultTelemetryService),
+		RateLimitRequests:      rateLimitRequests,
+		RateLimitWindow:        rateLimitWindow,
+		SessionCookieName:      sessionCookieName,
+		SessionCookieSecure:    sessionCookieSecure,
+		SessionCookieSameSite:  sessionCookieSameSite,
+		TrustedFrontendOrigins: trustedFrontendOrigins,
 	}, nil
 }
 
@@ -123,4 +174,70 @@ func durationFromEnv(name string, fallback time.Duration) (time.Duration, error)
 		return 0, fmt.Errorf("%s must be greater than zero", name)
 	}
 	return parsed, nil
+}
+
+func boolFromEnv(name string, fallback bool) (bool, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("%s must be a boolean: %w", name, err)
+	}
+	return parsed, nil
+}
+
+func listFromEnv(name string, fallback string) ([]string, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		value = fallback
+	}
+	if value == "" {
+		return nil, nil
+	}
+	items := strings.Split(value, ",")
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			return nil, fmt.Errorf("%s must not contain an empty entry", name)
+		}
+		result = append(result, item)
+	}
+	return result, nil
+}
+
+func validateBrowserEnvironment(
+	environment string,
+	cookieName string,
+	cookieSecure bool,
+	sameSite string,
+	trustedOrigins []string,
+) error {
+	switch strings.ToLower(strings.TrimSpace(sameSite)) {
+	case "lax", "strict":
+	default:
+		return fmt.Errorf(
+			"SESSION_COOKIE_SAME_SITE must be Lax or Strict; None requires an architecture review",
+		)
+	}
+	if !strings.EqualFold(environment, "production") {
+		if !cookieSecure && strings.HasPrefix(cookieName, "__Host-") {
+			return fmt.Errorf(
+				"SESSION_COOKIE_NAME must use a distinct local name when SESSION_COOKIE_SECURE is false",
+			)
+		}
+		return nil
+	}
+	if !cookieSecure {
+		return fmt.Errorf("SESSION_COOKIE_SECURE must be true in production")
+	}
+	if !strings.HasPrefix(cookieName, "__Host-") {
+		return fmt.Errorf("SESSION_COOKIE_NAME must use the __Host- prefix in production")
+	}
+	if len(trustedOrigins) == 0 {
+		return fmt.Errorf("TRUSTED_FRONTEND_ORIGINS is required in production")
+	}
+	return nil
 }
