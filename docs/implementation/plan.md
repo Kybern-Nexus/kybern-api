@@ -111,7 +111,7 @@ future product users.
 |---|---|---|---|
 | IDN-001 | Record authentication and session ADR | DONE | FND-002 |
 | IDN-002 | Define user, role, permission, credential, and session models | DONE | IDN-001 |
-| IDN-003 | Create `auth` schema migrations | IN PROGRESS | IDN-002, FND-003 |
+| IDN-003 | Create `auth` schema migrations | DONE | IDN-002, FND-003 |
 | IDN-004 | Implement user and credential repositories | TODO | IDN-003 |
 | IDN-005 | Implement Argon2id hashing and transitional bcrypt verification | TODO | IDN-002 |
 | IDN-006 | Implement durable session creation, verification, rotation, and revocation | TODO | IDN-004 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 2 — Identity and Access**
 
-Current task: **IDN-003 — Create `auth` schema migrations**
+Current task: **None — IDN-003 complete**
 
 Next queued task: **IDN-004 — Implement user and credential repositories**
