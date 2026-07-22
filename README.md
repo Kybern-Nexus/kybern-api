@@ -56,10 +56,10 @@ migration lifecycle against an isolated temporary database:
 make test-migrations
 ```
 
-The validation applies the embedded migrations, inspects the resulting schemas
-and outbox table, checks database-enforced defaults and constraints, rolls all
-migrations back, and applies them again. The temporary database is removed when
-the test finishes.
+The validation applies the embedded migrations, inspects the resulting schemas,
+outbox and Identity tables, checks database-enforced defaults, relationships,
+secret lengths, lifecycle states, and indexes, rolls every migration back, and
+applies them again. The temporary database is removed when the test finishes.
 
 ## Transactional Outbox
 

@@ -127,3 +127,7 @@ The first Identity migration must preserve these rules:
 
 The migration may add storage-specific concurrency columns, but those fields do
 not become part of the domain model unless they express a business invariant.
+
+These requirements are implemented by the reversible embedded migration
+`migrations/000002_identity_models`. Its real-PostgreSQL lifecycle test verifies
+the complete apply, partial rollback, full rollback, and reapply sequence.
