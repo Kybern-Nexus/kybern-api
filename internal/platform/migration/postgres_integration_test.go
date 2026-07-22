@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 1})
+	}), migration.State{Version: 2})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -54,22 +54,41 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertOutboxConstraints(t, ctx, database)
+	assertIdentityTables(t, ctx, database)
+	assertIdentityConstraints(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 1})
+	}), migration.State{Version: 2})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
 		Steps:     1,
+	}), migration.State{Version: 1})
+	assertIdentityRolledBack(t, ctx, database)
+	assertSchemas(t, ctx, database)
+	assertOutboxTable(t, ctx, database)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 2})
+	assertSchemas(t, ctx, database)
+	assertOutboxTable(t, ctx, database)
+	assertIdentityTables(t, ctx, database)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown,
+		Steps:     2,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 1})
+	}), migration.State{Version: 2})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
+	assertIdentityTables(t, ctx, database)
 }
 
 func runMigration(
