@@ -115,7 +115,7 @@ future product users.
 | IDN-004 | Implement user and credential repositories | DONE | IDN-003 |
 | IDN-005 | Implement Argon2id hashing and transitional bcrypt verification | DONE | IDN-002 |
 | IDN-006 | Implement durable session creation, verification, rotation, and revocation | DONE | IDN-004 |
-| IDN-007 | Implement login, logout, refresh, and current-user use cases | IN PROGRESS | IDN-005, IDN-006 |
+| IDN-007 | Implement login, logout, refresh, and current-user use cases | DONE | IDN-005, IDN-006 |
 | IDN-008 | Implement secure cookie policy in the Gateway | TODO | IDN-007 |
 | IDN-009 | Implement roles and permission evaluation | TODO | IDN-004 |
 | IDN-010 | Implement admin invitation and first-login password change | TODO | IDN-007, IDN-009 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 2 — Identity and Access**
 
-Current task: **IDN-007 — Implement login, logout, refresh, and current-user use cases**
+Current task: **None — IDN-007 complete**
 
 Next queued task: **IDN-008 — Implement secure cookie policy in the Gateway**
