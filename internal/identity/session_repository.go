@@ -14,6 +14,8 @@ const SessionRevocationReasonRefreshReplay = "refresh_replay"
 
 const SessionRevocationReasonPasswordChanged = "password_changed"
 
+const SessionRevocationReasonPasswordReset = "password_reset"
+
 // SessionDatabase is the PostgreSQL capability required by durable session
 // operations. The shared database pool satisfies it.
 type SessionDatabase interface {

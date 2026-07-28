@@ -159,6 +159,8 @@ func mapOneTimeSecretWriteError(operation string, err error) error {
 		switch pgError.ConstraintName {
 		case "one_time_secrets_pkey":
 			return fmt.Errorf("%s: %w", operation, ErrOneTimeSecretAlreadyExists)
+		case "uq_one_time_secrets_active_user_purpose":
+			return fmt.Errorf("%s: %w", operation, ErrOneTimeSecretAlreadyExists)
 		case "one_time_secrets_secret_digest_key":
 			return fmt.Errorf(
 				"%s: %w",

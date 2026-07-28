@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 3})
+	}), migration.State{Version: 4})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -58,42 +58,135 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertIdentityConstraints(t, ctx, database)
 	assertInvitationStorage(t, ctx, database)
 	assertInvitationPurposeBinding(t, ctx, database)
+	assertRecoveryStorage(t, ctx, database)
+	assertRecoveryPurposeBinding(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 3})
+	}), migration.State{Version: 4})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
 		Steps:     1,
-	}), migration.State{Version: 2})
-	assertInvitationRolledBack(t, ctx, database)
-	assertSchemas(t, ctx, database)
-	assertOutboxTable(t, ctx, database)
-	assertIdentityTables(t, ctx, database)
-
-	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp,
-		Steps:     1,
 	}), migration.State{Version: 3})
+	assertRecoveryRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
 	assertInvitationStorage(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 4})
+	assertSchemas(t, ctx, database)
+	assertOutboxTable(t, ctx, database)
+	assertIdentityTables(t, ctx, database)
+	assertInvitationStorage(t, ctx, database)
+	assertRecoveryStorage(t, ctx, database)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     3,
+		Steps:     4,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 3})
+	}), migration.State{Version: 4})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
 	assertInvitationStorage(t, ctx, database)
+	assertRecoveryStorage(t, ctx, database)
+}
+
+func assertRecoveryStorage(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+) {
+	t.Helper()
+	wantTables := []string{"email_verifications", "password_resets"}
+	rows, err := database.Query(ctx, `
+		SELECT table_name
+		FROM information_schema.tables
+		WHERE table_schema = 'auth'
+		  AND table_name = ANY($1)
+		ORDER BY table_name`, wantTables)
+	if err != nil {
+		t.Fatalf("query recovery tables: %v", err)
+	}
+	gotTables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("collect recovery tables: %v", err)
+	}
+	if !slices.Equal(gotTables, wantTables) {
+		t.Errorf("recovery tables = %v, want %v", gotTables, wantTables)
+	}
+
+	wantIndexes := []string{
+		"idx_email_verifications_user",
+		"idx_password_resets_credential",
+		"uq_one_time_secrets_active_user_purpose",
+	}
+	rows, err = database.Query(ctx, `
+		SELECT indexname
+		FROM pg_indexes
+		WHERE schemaname = 'auth' AND indexname = ANY($1)
+		ORDER BY indexname`, wantIndexes)
+	if err != nil {
+		t.Fatalf("query recovery indexes: %v", err)
+	}
+	gotIndexes, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("collect recovery indexes: %v", err)
+	}
+	if !slices.Equal(gotIndexes, wantIndexes) {
+		t.Errorf("recovery indexes = %v, want %v", gotIndexes, wantIndexes)
+	}
+}
+
+func assertRecoveryRolledBack(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+) {
+	t.Helper()
+	var passwordResets, emailVerifications, activeSecretIndex bool
+	if err := database.QueryRow(ctx, `
+		SELECT
+		    to_regclass('auth.password_resets') IS NOT NULL,
+		    to_regclass('auth.email_verifications') IS NOT NULL,
+		    to_regclass('auth.uq_one_time_secrets_active_user_purpose') IS NOT NULL`,
+	).Scan(&passwordResets, &emailVerifications, &activeSecretIndex); err != nil {
+		t.Fatalf("query rolled-back recovery storage: %v", err)
+	}
+	if passwordResets || emailVerifications || activeSecretIndex {
+		t.Errorf(
+			"recovery storage remains after rollback: password=%t email=%t index=%t",
+			passwordResets, emailVerifications, activeSecretIndex,
+		)
+	}
+}
+
+func assertRecoveryPurposeBinding(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+) {
+	t.Helper()
+	_, err := database.Exec(ctx, `
+		INSERT INTO auth.email_verifications (
+		    one_time_secret_id, user_id, normalized_email, created_at
+		)
+		SELECT ots.id, ots.user_id, u.normalized_email, ots.created_at
+		FROM auth.one_time_secrets AS ots
+		JOIN auth.users AS u ON u.id = ots.user_id
+		WHERE ots.id = $1::uuid`, testOneTimeSecretID)
+	assertPostgreSQLCode(
+		t, err, "23503", "password-reset secret used as email verification",
+	)
 }
 
 func assertInvitationStorage(

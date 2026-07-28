@@ -26,6 +26,11 @@ Rules:
 - `000002_identity_models` creates the Identity persistence model in `auth`:
   users, credentials, roles, permissions, role grants, session families,
   sessions, and one-time secrets.
+- `000003_identity_invitations` binds an invitation-purpose secret to its exact
+  privileged role and inviter.
+- `000004_identity_recovery` binds password-reset secrets to the active
+  credential version and email-verification secrets to the exact normalized
+  address. It also enforces at most one active secret per user and purpose.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its

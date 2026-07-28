@@ -52,6 +52,17 @@ func assertIdentityTables(
 		wantTables = append(wantTables, "invitations")
 		slices.Sort(wantTables)
 	}
+	var recoveryExists bool
+	if err := database.QueryRow(
+		ctx,
+		`SELECT to_regclass('auth.password_resets') IS NOT NULL`,
+	).Scan(&recoveryExists); err != nil {
+		t.Fatalf("query recovery table presence: %v", err)
+	}
+	if recoveryExists {
+		wantTables = append(wantTables, "email_verifications", "password_resets")
+		slices.Sort(wantTables)
+	}
 	rows, err := database.Query(
 		ctx,
 		`SELECT table_name
@@ -85,6 +96,14 @@ func assertIdentityTables(
 		"idx_users_status",
 		"uq_credentials_active_password_per_user",
 		"uq_role_assignments_unrevoked_user_role",
+	}
+	if recoveryExists {
+		wantIndexes = append(
+			wantIndexes,
+			"idx_email_verifications_user",
+			"idx_password_resets_credential",
+			"uq_one_time_secrets_active_user_purpose",
+		)
 	}
 	rows, err = database.Query(
 		ctx,
