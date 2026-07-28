@@ -34,6 +34,26 @@ type OneTimeSecret struct {
 	UpdatedAt        time.Time
 }
 
+type Invitation struct {
+	OneTimeSecretID OneTimeSecretID
+	RoleID          RoleID
+	InvitedBy       UserID
+	CreatedAt       time.Time
+}
+
+func (invitation Invitation) Validate() error {
+	if err := validateOneTimeSecretID(invitation.OneTimeSecretID); err != nil {
+		return err
+	}
+	if err := validateRoleID(invitation.RoleID); err != nil {
+		return err
+	}
+	if err := validateUserID(invitation.InvitedBy); err != nil {
+		return err
+	}
+	return validateTime("created_at", invitation.CreatedAt)
+}
+
 func (secret OneTimeSecret) Validate() error {
 	if err := validateOneTimeSecretID(secret.ID); err != nil {
 		return err

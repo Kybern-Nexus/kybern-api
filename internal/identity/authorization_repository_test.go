@@ -115,7 +115,8 @@ func TestAuthorizationRepositoryEvaluatesAndRevokes(t *testing.T) {
 	}
 	if !strings.Contains(database.query, "u.status = 'active'") ||
 		!strings.Contains(database.query, "rp.granted_at <= $3") ||
-		!strings.Contains(database.query, "ra.expires_at > $3") {
+		!strings.Contains(database.query, "ra.expires_at > $3") ||
+		!strings.Contains(database.query, "c.must_change_at_next_login") {
 		t.Errorf("HasPermissionAt() query lacks lifecycle checks: %q", database.query)
 	}
 

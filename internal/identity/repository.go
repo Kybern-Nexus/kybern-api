@@ -10,35 +10,41 @@ import (
 )
 
 var (
-	ErrRepositoryUnavailable          = errors.New("identity repository requires a database")
-	ErrRepositoryFailure              = errors.New("identity repository operation failed")
-	ErrUserNotFound                   = errors.New("identity user not found")
-	ErrCredentialNotFound             = errors.New("identity credential not found")
-	ErrUserAlreadyExists              = errors.New("identity user already exists")
-	ErrCredentialAlreadyExists        = errors.New("identity credential already exists")
-	ErrEmailAlreadyExists             = errors.New("identity email already exists")
-	ErrActivePasswordCredentialExists = errors.New("active password credential already exists")
-	ErrConcurrentRepositoryUpdate     = errors.New("identity record changed or no longer exists")
-	ErrSessionNotFound                = errors.New("identity session not found")
-	ErrSessionFamilyNotFound          = errors.New("identity session family not found")
-	ErrSessionNotUsable               = errors.New("identity session is not usable")
-	ErrSessionReplayDetected          = errors.New("identity session refresh replay detected")
-	ErrSessionSubjectNotActive        = errors.New("identity session subject is not active")
-	ErrSessionAlreadyExists           = errors.New("identity session already exists")
-	ErrSessionFamilyAlreadyExists     = errors.New("identity session family already exists")
-	ErrSessionSecretAlreadyExists     = errors.New("identity session secret already exists")
-	ErrRoleNotFound                   = errors.New("identity role not found")
-	ErrPermissionNotFound             = errors.New("identity permission not found")
-	ErrRolePermissionNotFound         = errors.New("identity role permission grant not found")
-	ErrRoleAssignmentNotFound         = errors.New("identity role assignment not found")
-	ErrRoleAlreadyExists              = errors.New("identity role already exists")
-	ErrPermissionAlreadyExists        = errors.New("identity permission already exists")
-	ErrRoleAssignmentAlreadyExists    = errors.New("identity role assignment already exists")
-	ErrRoleKeyAlreadyExists           = errors.New("identity role key already exists")
-	ErrPermissionKeyAlreadyExists     = errors.New("identity permission key already exists")
-	ErrRolePermissionAlreadyGranted   = errors.New("identity role permission is already granted")
-	ErrRoleAlreadyAssigned            = errors.New("identity role is already assigned")
-	ErrRoleAssignmentNotActive        = errors.New("identity role assignment is not active")
+	ErrRepositoryUnavailable            = errors.New("identity repository requires a database")
+	ErrRepositoryFailure                = errors.New("identity repository operation failed")
+	ErrUserNotFound                     = errors.New("identity user not found")
+	ErrCredentialNotFound               = errors.New("identity credential not found")
+	ErrUserAlreadyExists                = errors.New("identity user already exists")
+	ErrCredentialAlreadyExists          = errors.New("identity credential already exists")
+	ErrEmailAlreadyExists               = errors.New("identity email already exists")
+	ErrActivePasswordCredentialExists   = errors.New("active password credential already exists")
+	ErrConcurrentRepositoryUpdate       = errors.New("identity record changed or no longer exists")
+	ErrSessionNotFound                  = errors.New("identity session not found")
+	ErrSessionFamilyNotFound            = errors.New("identity session family not found")
+	ErrSessionNotUsable                 = errors.New("identity session is not usable")
+	ErrSessionReplayDetected            = errors.New("identity session refresh replay detected")
+	ErrSessionSubjectNotActive          = errors.New("identity session subject is not active")
+	ErrSessionAlreadyExists             = errors.New("identity session already exists")
+	ErrSessionFamilyAlreadyExists       = errors.New("identity session family already exists")
+	ErrSessionSecretAlreadyExists       = errors.New("identity session secret already exists")
+	ErrRoleNotFound                     = errors.New("identity role not found")
+	ErrPermissionNotFound               = errors.New("identity permission not found")
+	ErrRolePermissionNotFound           = errors.New("identity role permission grant not found")
+	ErrRoleAssignmentNotFound           = errors.New("identity role assignment not found")
+	ErrRoleAlreadyExists                = errors.New("identity role already exists")
+	ErrPermissionAlreadyExists          = errors.New("identity permission already exists")
+	ErrRoleAssignmentAlreadyExists      = errors.New("identity role assignment already exists")
+	ErrRoleKeyAlreadyExists             = errors.New("identity role key already exists")
+	ErrPermissionKeyAlreadyExists       = errors.New("identity permission key already exists")
+	ErrRolePermissionAlreadyGranted     = errors.New("identity role permission is already granted")
+	ErrRoleAlreadyAssigned              = errors.New("identity role is already assigned")
+	ErrRoleAssignmentNotActive          = errors.New("identity role assignment is not active")
+	ErrOneTimeSecretNotFound            = errors.New("identity one-time secret not found")
+	ErrOneTimeSecretNotUsable           = errors.New("identity one-time secret is not usable")
+	ErrOneTimeSecretAlreadyExists       = errors.New("identity one-time secret already exists")
+	ErrOneTimeSecretDigestAlreadyExists = errors.New(
+		"identity one-time secret digest already exists",
+	)
 )
 
 func validateRepositoryUpdate(
@@ -137,6 +143,33 @@ func mapAuthorizationWriteError(operation string, err error) error {
 		case "role_assignments_user_fk", "role_assignments_granted_by_fk":
 			return fmt.Errorf("%s: %w", operation, ErrUserNotFound)
 		}
+	}
+	return sanitizedPostgreSQLError(operation, pgError)
+}
+
+func mapOneTimeSecretWriteError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgError *pgconn.PgError
+	if !errors.As(err, &pgError) {
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+	if pgError.Code == "23505" {
+		switch pgError.ConstraintName {
+		case "one_time_secrets_pkey":
+			return fmt.Errorf("%s: %w", operation, ErrOneTimeSecretAlreadyExists)
+		case "one_time_secrets_secret_digest_key":
+			return fmt.Errorf(
+				"%s: %w",
+				operation,
+				ErrOneTimeSecretDigestAlreadyExists,
+			)
+		}
+	}
+	if pgError.Code == "23503" &&
+		pgError.ConstraintName == "one_time_secrets_user_fk" {
+		return fmt.Errorf("%s: %w", operation, ErrUserNotFound)
 	}
 	return sanitizedPostgreSQLError(operation, pgError)
 }
@@ -335,4 +368,43 @@ func scanRoleAssignment(row pgx.Row) (RoleAssignment, error) {
 		return RoleAssignment{}, fmt.Errorf("decode identity role assignment: %w", err)
 	}
 	return assignment, nil
+}
+
+func scanOneTimeSecret(row pgx.Row) (OneTimeSecret, error) {
+	var id, userID, purpose, status string
+	var digestBytes []byte
+	var revocationReason *string
+	var secret OneTimeSecret
+	if err := row.Scan(
+		&id,
+		&userID,
+		&purpose,
+		&digestBytes,
+		&status,
+		&secret.ConsumedAt,
+		&secret.RevokedAt,
+		&revocationReason,
+		&secret.ExpiresAt,
+		&secret.CreatedAt,
+		&secret.UpdatedAt,
+	); err != nil {
+		return OneTimeSecret{}, err
+	}
+	digest, err := NewSecretDigest(digestBytes)
+	clear(digestBytes)
+	if err != nil {
+		return OneTimeSecret{}, fmt.Errorf("decode identity one-time secret: %w", err)
+	}
+	secret.ID = OneTimeSecretID(id)
+	secret.UserID = UserID(userID)
+	secret.Purpose = OneTimeSecretPurpose(purpose)
+	secret.Digest = digest
+	secret.Status = OneTimeSecretStatus(status)
+	if revocationReason != nil {
+		secret.RevocationReason = *revocationReason
+	}
+	if err := secret.Validate(); err != nil {
+		return OneTimeSecret{}, fmt.Errorf("decode identity one-time secret: %w", err)
+	}
+	return secret, nil
 }

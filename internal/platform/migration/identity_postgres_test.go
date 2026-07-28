@@ -41,6 +41,17 @@ func assertIdentityTables(
 		"sessions",
 		"users",
 	}
+	var invitationExists bool
+	if err := database.QueryRow(
+		ctx,
+		`SELECT to_regclass('auth.invitations') IS NOT NULL`,
+	).Scan(&invitationExists); err != nil {
+		t.Fatalf("query invitation table presence: %v", err)
+	}
+	if invitationExists {
+		wantTables = append(wantTables, "invitations")
+		slices.Sort(wantTables)
+	}
 	rows, err := database.Query(
 		ctx,
 		`SELECT table_name

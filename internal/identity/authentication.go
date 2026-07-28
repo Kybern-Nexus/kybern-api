@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +32,11 @@ var (
 	ErrIdentityIDGenerationFailed = errors.New(
 		"identity identifier generation failed",
 	)
+	ErrInvalidCurrentPassword    = errors.New("invalid current password")
+	ErrPasswordChangeNotRequired = errors.New(
+		"first-login password change is not required",
+	)
+	ErrPasswordReuse = errors.New("new password must differ from the current password")
 )
 
 type AuthenticationConfig struct {
@@ -111,13 +117,14 @@ func (utcAuthenticationClock) Now() time.Time {
 }
 
 type AuthenticationService struct {
-	store         AuthenticationStore
-	passwords     PasswordEngine
-	ids           IdentityIDGenerator
-	clock         AuthenticationClock
-	config        AuthenticationConfig
-	dummyHash     PasswordHash
-	passwordSlots chan struct{}
+	store          AuthenticationStore
+	passwords      PasswordEngine
+	ids            IdentityIDGenerator
+	clock          AuthenticationClock
+	config         AuthenticationConfig
+	dummyHash      PasswordHash
+	passwordPolicy PasswordPolicy
+	passwordSlots  chan struct{}
 }
 
 // NewAuthenticationService constructs the application use cases. The dummy
@@ -145,13 +152,112 @@ func NewAuthenticationService(
 		)
 	}
 	return &AuthenticationService{
-		store:         store,
-		passwords:     passwords,
-		ids:           ids,
-		clock:         clock,
-		config:        config,
-		dummyHash:     dummyHash,
-		passwordSlots: make(chan struct{}, config.MaxConcurrentPasswordVerifications),
+		store:          store,
+		passwords:      passwords,
+		ids:            ids,
+		clock:          clock,
+		config:         config,
+		dummyHash:      dummyHash,
+		passwordPolicy: NewPasswordPolicy(),
+		passwordSlots:  make(chan struct{}, config.MaxConcurrentPasswordVerifications),
+	}, nil
+}
+
+type FirstLoginPasswordChangeInput struct {
+	UserID          UserID
+	CurrentPassword []byte
+	NewPassword     []byte
+}
+
+type FirstLoginPasswordChangeResult struct {
+	Credential      Credential
+	RevokedSessions int64
+}
+
+func (service *AuthenticationService) ChangeFirstLoginPassword(
+	ctx context.Context,
+	input FirstLoginPasswordChangeInput,
+) (FirstLoginPasswordChangeResult, error) {
+	if err := service.available(); err != nil {
+		return FirstLoginPasswordChangeResult{}, err
+	}
+	if err := validateUserID(input.UserID); err != nil {
+		return FirstLoginPasswordChangeResult{}, err
+	}
+	if err := service.passwordPolicy.Validate(input.NewPassword); err != nil {
+		return FirstLoginPasswordChangeResult{}, err
+	}
+	if bytes.Equal(input.CurrentPassword, input.NewPassword) {
+		return FirstLoginPasswordChangeResult{}, ErrPasswordReuse
+	}
+	credential, err := service.store.FindActivePasswordCredential(ctx, input.UserID)
+	if err != nil {
+		return FirstLoginPasswordChangeResult{}, fmt.Errorf(
+			"%w: find first-login credential: %w",
+			ErrAuthenticationUnavailable,
+			err,
+		)
+	}
+	if !credential.MustChangeAtNextLogin {
+		return FirstLoginPasswordChangeResult{}, ErrPasswordChangeNotRequired
+	}
+	if err := service.acquirePasswordSlot(ctx); err != nil {
+		return FirstLoginPasswordChangeResult{}, err
+	}
+	verification, err := service.passwords.Verify(
+		input.CurrentPassword,
+		credential.PasswordAlgorithm,
+		credential.PasswordHash,
+	)
+	if err != nil {
+		service.releasePasswordSlot()
+		return FirstLoginPasswordChangeResult{}, fmt.Errorf(
+			"%w: verify current password: %w",
+			ErrAuthenticationUnavailable,
+			err,
+		)
+	}
+	if !verification.Verified {
+		service.releasePasswordSlot()
+		return FirstLoginPasswordChangeResult{}, ErrInvalidCurrentPassword
+	}
+	replacement, err := service.passwords.Hash(input.NewPassword)
+	service.releasePasswordSlot()
+	if err != nil {
+		return FirstLoginPasswordChangeResult{}, fmt.Errorf(
+			"%w: hash first-login password: %w",
+			ErrAuthenticationUnavailable,
+			err,
+		)
+	}
+	now := service.clock.Now().UTC()
+	if !now.After(credential.UpdatedAt) {
+		return FirstLoginPasswordChangeResult{}, fmt.Errorf(
+			"%w: authentication clock did not advance",
+			ErrAuthenticationUnavailable,
+		)
+	}
+	expectedUpdatedAt := credential.UpdatedAt
+	credential.PasswordAlgorithm = PasswordAlgorithmArgon2id
+	credential.PasswordHash = replacement
+	credential.MustChangeAtNextLogin = false
+	credential.LastVerifiedAt = &now
+	credential.UpdatedAt = now
+	updated, revoked, err := service.store.CommitFirstLoginPasswordChange(
+		ctx, credential, expectedUpdatedAt, now,
+	)
+	if err != nil {
+		if errors.Is(err, ErrConcurrentRepositoryUpdate) {
+			return FirstLoginPasswordChangeResult{}, ErrAuthenticationConflict
+		}
+		return FirstLoginPasswordChangeResult{}, fmt.Errorf(
+			"%w: commit first-login password: %w",
+			ErrAuthenticationUnavailable,
+			err,
+		)
+	}
+	return FirstLoginPasswordChangeResult{
+		Credential: updated, RevokedSessions: revoked,
 	}, nil
 }
 
