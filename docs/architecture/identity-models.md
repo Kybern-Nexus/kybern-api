@@ -238,6 +238,48 @@ in again. The policy deliberately has no composition or periodic-rotation
 rule. Email delivery, HTTP contracts, and business-context security events
 remain with later owning tasks.
 
+## Password reset and email verification
+
+Password-reset and email-verification requests deliberately separate their
+public accepted outcome from the internal delivery handoff. Unknown,
+ineligible, and already-satisfied subjects produce no delivery but are not
+reported as account lookup failures. HTTP handlers must preserve that
+non-enumerating boundary when IDN-012 publishes the routes.
+
+Both flows use the same canonical 256-bit one-time token and SHA-256
+digest-only persistence as invitations. A replacement request locks the user,
+revokes the previous active secret for that purpose, and stores the new secret
+atomically. A partial unique index independently guarantees that multiple
+Gateway instances cannot leave more than one active secret for a user and
+purpose. Password-reset secrets expire after 30 minutes by default and cannot
+be configured beyond 24 hours. Email-verification secrets default to 24 hours
+and cannot exceed seven days.
+
+The reversible `000004_identity_recovery` migration adds purpose-bound records
+for both flows. A password reset records the exact active credential version
+and normalized email that existed at issuance. An email verification records
+the exact normalized address that received the message. Changing the password
+or address therefore invalidates an outstanding link rather than applying it
+to newer account state.
+
+Password-reset completion validates the shared Unicode-aware password policy,
+performs a capacity-bounded Argon2id hash, atomically consumes the secret,
+replaces the bound active credential, clears any first-login change flag, and
+revokes every session. The old password and all old sessions are unusable; the
+user must authenticate again with the replacement password. Concurrent
+completion attempts have one winner.
+
+Email-verification completion atomically consumes the secret and verifies only
+the bound current address. A pending user becomes active, while an active user
+remains active. A pending privileged-invitation user is excluded because
+invitation acceptance owns both activation and email verification; a public
+verification link cannot bypass its role- and credential-creation transaction.
+Suspended, deactivated, already-verified, stale-address,
+expired, revoked, consumed, wrong-purpose, malformed, and replayed secrets all
+fail through the same public invalid-verification result. Delivery adapters,
+HTTP/OpenAPI contracts, rate limiting, and business-context security telemetry
+remain with IDN-012, notification work, the Gateway controls, and IDN-013.
+
 ## Persistence requirements for IDN-003
 
 The first Identity migration must preserve these rules:
@@ -265,7 +307,9 @@ These requirements are implemented by the reversible embedded migration
 the complete apply, partial rollback, full rollback, and reapply sequence.
 The role-bound invitation extension is implemented by the independently
 reversible `migrations/000003_identity_invitations` migration and is covered by
-the same lifecycle test.
+the same lifecycle test. Credential- and address-bound recovery records plus
+the active-secret uniqueness invariant are implemented by the reversible
+`migrations/000004_identity_recovery` migration.
 
 ## PostgreSQL repositories
 
