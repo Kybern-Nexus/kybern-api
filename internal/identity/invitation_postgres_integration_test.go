@@ -1,0 +1,361 @@
+package identity_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
+	"github.com/Kybern-Nexus/kybern-api/migrations"
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	invitationInviterID        identity.UserID           = "81111111-1111-4111-8111-111111111111"
+	invitationOwnerRoleID      identity.RoleID           = "82222222-2222-4222-8222-222222222222"
+	invitationAdminRoleID      identity.RoleID           = "83333333-3333-4333-8333-333333333333"
+	invitationInstructorRoleID identity.RoleID           = "84444444-4444-4444-8444-444444444444"
+	inviteAdminPermissionID    identity.PermissionID     = "85555555-5555-4555-8555-555555555555"
+	inviteInstructorPermID     identity.PermissionID     = "86666666-6666-4666-8666-666666666666"
+	instructorCapabilityID     identity.PermissionID     = "87777777-7777-4777-8777-777777777777"
+	invitationOwnerAssignID    identity.RoleAssignmentID = "88888888-8888-4888-8888-888888888888"
+)
+
+func TestPrivilegedInvitationLifecycleAgainstPostgreSQL(t *testing.T) {
+	testDatabase := integration.NewPostgreSQL(
+		t, integration.WithMigrations(migrations.Files),
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool := testDatabase.OpenPool(t)
+	now := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+
+	users := identity.NewUserRepository(pool)
+	authorization := identity.NewAuthorizationRepository(pool)
+	inviter := createActiveAuthorizationUser(
+		t, ctx, users, invitationInviterID, "owner@example.com", now,
+	)
+	setupInvitationAuthorization(t, ctx, authorization, inviter.ID, now)
+
+	invitationService, err := identity.NewPostgreSQLInvitationService(
+		pool, identity.DefaultInvitationConfig(),
+	)
+	if err != nil {
+		t.Fatalf("create PostgreSQL invitation service: %v", err)
+	}
+	created, err := invitationService.Issue(ctx, identity.IssueInvitationInput{
+		InvitedBy: inviter.ID,
+		Email:     " Instructor@Example.com ",
+		Target:    identity.InvitationTargetInstructor,
+	})
+	if err != nil {
+		t.Fatalf("issue instructor invitation: %v", err)
+	}
+	assertInvitationStoredSafely(t, ctx, pool, created)
+
+	initialPassword := []byte("temporary-copper-harbor-91")
+	accepted := acceptInvitationConcurrently(
+		t, ctx, invitationService, created.Token.Encoded(), initialPassword,
+	)
+	if accepted.ID != created.User.ID || !accepted.CanAuthenticate() ||
+		accepted.EmailVerifiedAt == nil {
+		t.Errorf("accepted invited user = %+v", accepted)
+	}
+	assertAcceptedInvitationState(t, ctx, pool, created, accepted)
+
+	authentication, err := identity.NewPostgreSQLAuthenticationService(
+		pool, identity.DefaultAuthenticationConfig(),
+	)
+	if err != nil {
+		t.Fatalf("create authentication service: %v", err)
+	}
+	login, err := authentication.Login(ctx, identity.LoginInput{
+		Email: accepted.Email, Password: initialPassword,
+		ClientIP: "192.0.2.44", UserAgent: "IDN-010 integration test",
+	})
+	if err != nil {
+		t.Fatalf("login with invitation password: %v", err)
+	}
+	if !login.MustChangePassword {
+		t.Error("invitation login did not require a password change")
+	}
+	authorizationService, err := identity.NewPostgreSQLAuthorizationService(pool)
+	if err != nil {
+		t.Fatalf("create authorization service: %v", err)
+	}
+	allowed, err := authorizationService.HasPermission(
+		ctx, accepted.ID, "academy.course.manage",
+	)
+	if err != nil {
+		t.Fatalf("evaluate forced-change permission: %v", err)
+	}
+	if allowed {
+		t.Error("forced-change user received product permission before changing password")
+	}
+
+	replacementPassword := []byte("orchid-summit-compass-57")
+	changed, err := authentication.ChangeFirstLoginPassword(
+		ctx,
+		identity.FirstLoginPasswordChangeInput{
+			UserID:          accepted.ID,
+			CurrentPassword: initialPassword,
+			NewPassword:     replacementPassword,
+		},
+	)
+	if err != nil {
+		t.Fatalf("change first-login password: %v", err)
+	}
+	if changed.Credential.MustChangeAtNextLogin || changed.RevokedSessions != 1 {
+		t.Errorf("first-login password result = %+v", changed)
+	}
+	_, err = authentication.VerifySession(ctx, login.Session.Secret.Encoded())
+	if !errors.Is(err, identity.ErrInvalidSession) {
+		t.Errorf("revoked first-login session error = %v", err)
+	}
+	_, err = authentication.Login(ctx, identity.LoginInput{
+		Email: accepted.Email, Password: initialPassword,
+		ClientIP: "192.0.2.44", UserAgent: "IDN-010 old password check",
+	})
+	if !errors.Is(err, identity.ErrInvalidCredentials) {
+		t.Errorf("old invitation password login error = %v", err)
+	}
+	freshLogin, err := authentication.Login(ctx, identity.LoginInput{
+		Email: accepted.Email, Password: replacementPassword,
+		ClientIP: "192.0.2.44", UserAgent: "IDN-010 fresh login",
+	})
+	if err != nil {
+		t.Fatalf("login with replacement password: %v", err)
+	}
+	if freshLogin.MustChangePassword {
+		t.Error("replacement login still requires password change")
+	}
+	allowed, err = authorizationService.HasPermission(
+		ctx, accepted.ID, "academy.course.manage",
+	)
+	if err != nil || !allowed {
+		t.Errorf("post-change permission = %t, %v", allowed, err)
+	}
+
+	_, err = invitationService.Accept(ctx, identity.AcceptInvitationInput{
+		Token: created.Token.Encoded(), Password: replacementPassword,
+	})
+	if !errors.Is(err, identity.ErrInvalidInvitation) {
+		t.Errorf("replayed invitation error = %v", err)
+	}
+	_, err = invitationService.Issue(ctx, identity.IssueInvitationInput{
+		InvitedBy: inviter.ID,
+		Email:     accepted.Email,
+		Target:    identity.InvitationTargetInstructor,
+	})
+	if !errors.Is(err, identity.ErrInvitationConflict) {
+		t.Errorf("duplicate invitation error = %v", err)
+	}
+
+	adminInvitation, err := invitationService.Issue(ctx, identity.IssueInvitationInput{
+		InvitedBy: inviter.ID,
+		Email:     "new-admin@example.com",
+		Target:    identity.InvitationTargetAdministrator,
+	})
+	if err != nil {
+		t.Fatalf("issue administrator invitation: %v", err)
+	}
+	if adminInvitation.Role.Key != identity.PrivilegedRoleAdministrator {
+		t.Errorf("administrator invitation role = %q", adminInvitation.Role.Key)
+	}
+	if err := invitationService.Revoke(ctx, identity.RevokeInvitationInput{
+		RevokedBy: inviter.ID, InvitationID: adminInvitation.Secret.ID,
+		Reason: "invitation_cancelled",
+	}); err != nil {
+		t.Fatalf("revoke administrator invitation: %v", err)
+	}
+	_, err = invitationService.Accept(ctx, identity.AcceptInvitationInput{
+		Token:    adminInvitation.Token.Encoded(),
+		Password: []byte("admin-temporary-river-63"),
+	})
+	if !errors.Is(err, identity.ErrInvalidInvitation) {
+		t.Errorf("revoked invitation acceptance error = %v", err)
+	}
+	_, err = invitationService.Issue(ctx, identity.IssueInvitationInput{
+		InvitedBy: accepted.ID,
+		Email:     "forbidden-admin@example.com",
+		Target:    identity.InvitationTargetAdministrator,
+	})
+	if !errors.Is(err, identity.ErrInvitationForbidden) {
+		t.Errorf("unauthorized administrator invitation error = %v", err)
+	}
+}
+
+func setupInvitationAuthorization(
+	t *testing.T,
+	ctx context.Context,
+	repository *identity.AuthorizationRepository,
+	inviterID identity.UserID,
+	now time.Time,
+) {
+	t.Helper()
+	roles := []identity.Role{
+		{ID: invitationOwnerRoleID, Key: "platform.owner", Name: "Platform owner", Description: "Invites privileged users.", System: true, CreatedAt: now, UpdatedAt: now},
+		{ID: invitationAdminRoleID, Key: identity.PrivilegedRoleAdministrator, Name: "Platform administrator", Description: "Administers the platform.", System: true, CreatedAt: now, UpdatedAt: now},
+		{ID: invitationInstructorRoleID, Key: identity.PrivilegedRoleInstructor, Name: "Academy instructor", Description: "Delivers Academy learning.", System: true, CreatedAt: now, UpdatedAt: now},
+	}
+	for _, role := range roles {
+		if _, err := repository.CreateRole(ctx, role); err != nil {
+			t.Fatalf("create invitation role %q: %v", role.Key, err)
+		}
+	}
+	permissions := []identity.Permission{
+		{ID: inviteAdminPermissionID, Key: identity.PermissionInviteAdministrator, Name: "Invite administrators", Description: "Invites platform administrators.", CreatedAt: now, UpdatedAt: now},
+		{ID: inviteInstructorPermID, Key: identity.PermissionInviteInstructor, Name: "Invite instructors", Description: "Invites Academy instructors.", CreatedAt: now, UpdatedAt: now},
+		{ID: instructorCapabilityID, Key: "academy.course.manage", Name: "Manage courses", Description: "Manages Academy courses.", CreatedAt: now, UpdatedAt: now},
+	}
+	for _, permission := range permissions {
+		if _, err := repository.CreatePermission(ctx, permission); err != nil {
+			t.Fatalf("create invitation permission %q: %v", permission.Key, err)
+		}
+	}
+	for _, permissionID := range []identity.PermissionID{
+		inviteAdminPermissionID, inviteInstructorPermID,
+	} {
+		if _, err := repository.GrantPermission(ctx, identity.RolePermission{
+			RoleID: invitationOwnerRoleID, PermissionID: permissionID, GrantedAt: now,
+		}); err != nil {
+			t.Fatalf("grant owner invitation permission: %v", err)
+		}
+	}
+	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
+		RoleID:       invitationInstructorRoleID,
+		PermissionID: instructorCapabilityID,
+		GrantedAt:    now,
+	}); err != nil {
+		t.Fatalf("grant instructor capability: %v", err)
+	}
+	if _, err := repository.AssignRole(ctx, identity.RoleAssignment{
+		ID: invitationOwnerAssignID, UserID: inviterID,
+		RoleID: invitationOwnerRoleID, GrantedAt: now,
+	}); err != nil {
+		t.Fatalf("assign owner role: %v", err)
+	}
+}
+
+func assertInvitationStoredSafely(
+	t *testing.T,
+	ctx context.Context,
+	pool interface {
+		QueryRow(context.Context, string, ...any) pgx.Row
+	},
+	created identity.CreatedInvitation,
+) {
+	t.Helper()
+	var digestLength, assignments, credentials int
+	var status, roleKey string
+	if err := pool.QueryRow(ctx, `
+		SELECT
+		    OCTET_LENGTH(ots.secret_digest),
+		    ots.status,
+		    r.role_key,
+		    (SELECT COUNT(*) FROM auth.role_assignments WHERE user_id = ots.user_id),
+		    (SELECT COUNT(*) FROM auth.credentials WHERE user_id = ots.user_id)
+		FROM auth.one_time_secrets AS ots
+		JOIN auth.invitations AS i
+		  ON i.one_time_secret_id = ots.id
+		 AND i.one_time_secret_purpose = ots.purpose
+		JOIN auth.roles AS r ON r.id = i.role_id
+		WHERE ots.id = $1::uuid`,
+		created.Secret.ID,
+	).Scan(&digestLength, &status, &roleKey, &assignments, &credentials); err != nil {
+		t.Fatalf("inspect stored invitation: %v", err)
+	}
+	if digestLength != 32 || status != "active" ||
+		roleKey != identity.PrivilegedRoleInstructor || assignments != 0 || credentials != 0 {
+		t.Errorf(
+			"stored invitation digest/status/role/assignments/credentials = %d/%s/%s/%d/%d",
+			digestLength, status, roleKey, assignments, credentials,
+		)
+	}
+}
+
+func acceptInvitationConcurrently(
+	t *testing.T,
+	ctx context.Context,
+	service *identity.InvitationService,
+	token string,
+	password []byte,
+) identity.User {
+	t.Helper()
+	const workers = 6
+	start := make(chan struct{})
+	results := make(chan identity.User, workers)
+	errorsChannel := make(chan error, workers)
+	var successes atomic.Int32
+	var invalid atomic.Int32
+	var waitGroup sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			<-start
+			user, err := service.Accept(ctx, identity.AcceptInvitationInput{
+				Token: token, Password: password,
+			})
+			switch {
+			case err == nil:
+				successes.Add(1)
+				results <- user
+			case errors.Is(err, identity.ErrInvalidInvitation):
+				invalid.Add(1)
+			default:
+				errorsChannel <- err
+			}
+		}()
+	}
+	close(start)
+	waitGroup.Wait()
+	close(results)
+	close(errorsChannel)
+	for err := range errorsChannel {
+		t.Errorf("concurrent invitation acceptance error = %v", err)
+	}
+	if successes.Load() != 1 || invalid.Load() != workers-1 {
+		t.Fatalf(
+			"concurrent invitation successes/invalid = %d/%d, want 1/%d",
+			successes.Load(), invalid.Load(), workers-1,
+		)
+	}
+	return <-results
+}
+
+func assertAcceptedInvitationState(
+	t *testing.T,
+	ctx context.Context,
+	pool interface {
+		QueryRow(context.Context, string, ...any) pgx.Row
+	},
+	created identity.CreatedInvitation,
+	accepted identity.User,
+) {
+	t.Helper()
+	var secretStatus, credentialStatus, roleKey string
+	var mustChange bool
+	if err := pool.QueryRow(ctx, `
+		SELECT ots.status, c.status, c.must_change_at_next_login, r.role_key
+		FROM auth.one_time_secrets AS ots
+		JOIN auth.credentials AS c ON c.user_id = ots.user_id
+		JOIN auth.role_assignments AS ra ON ra.user_id = ots.user_id
+		JOIN auth.roles AS r ON r.id = ra.role_id
+		WHERE ots.id = $1::uuid AND ots.user_id = $2::uuid`,
+		created.Secret.ID, accepted.ID,
+	).Scan(&secretStatus, &credentialStatus, &mustChange, &roleKey); err != nil {
+		t.Fatalf("inspect accepted invitation: %v", err)
+	}
+	if secretStatus != "consumed" || credentialStatus != "active" ||
+		!mustChange || roleKey != identity.PrivilegedRoleInstructor {
+		t.Errorf(
+			"accepted state = %s/%s/%t/%s",
+			secretStatus, credentialStatus, mustChange, roleKey,
+		)
+	}
+}

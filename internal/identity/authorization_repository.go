@@ -446,6 +446,14 @@ func (repository *AuthorizationRepository) HasPermissionAt(
 		          AND rp.granted_at <= $3
 		          AND (ra.expires_at IS NULL OR ra.expires_at > $3)
 		          AND ra.revoked_at IS NULL
+		          AND NOT EXISTS (
+		              SELECT 1
+		              FROM auth.credentials AS c
+		              WHERE c.user_id = u.id
+		                AND c.kind = 'password'
+		                AND c.status = 'active'
+		                AND c.must_change_at_next_login
+		          )
 		    )`,
 		userID, permissionKey, at,
 	).Scan(&userExists, &permissionExists, &allowed)

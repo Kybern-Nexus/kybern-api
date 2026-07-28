@@ -37,6 +37,16 @@ type AuthenticationStore interface {
 		reason string,
 	) error
 	FindUserByID(ctx context.Context, id UserID) (User, error)
+	FindActivePasswordCredential(
+		ctx context.Context,
+		userID UserID,
+	) (Credential, error)
+	CommitFirstLoginPasswordChange(
+		ctx context.Context,
+		credential Credential,
+		expectedUpdatedAt time.Time,
+		changedAt time.Time,
+	) (Credential, int64, error)
 }
 
 // LoginCommit contains the state that must be persisted atomically after a
@@ -262,4 +272,54 @@ func (store *PostgreSQLAuthenticationStore) FindUserByID(
 		return User{}, err
 	}
 	return store.users.FindByID(ctx, id)
+}
+
+func (store *PostgreSQLAuthenticationStore) FindActivePasswordCredential(
+	ctx context.Context,
+	userID UserID,
+) (Credential, error) {
+	if err := store.available(); err != nil {
+		return Credential{}, err
+	}
+	return NewCredentialRepository(store.db).FindActivePasswordByUserID(ctx, userID)
+}
+
+func (store *PostgreSQLAuthenticationStore) CommitFirstLoginPasswordChange(
+	ctx context.Context,
+	credential Credential,
+	expectedUpdatedAt time.Time,
+	changedAt time.Time,
+) (Credential, int64, error) {
+	if err := store.available(); err != nil {
+		return Credential{}, 0, err
+	}
+	if credential.MustChangeAtNextLogin {
+		return Credential{}, 0, invalidField(
+			"must_change_at_next_login",
+			"must be cleared",
+		)
+	}
+	var updated Credential
+	var revoked int64
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		var updateErr error
+		updated, updateErr = NewCredentialRepository(tx).Update(
+			ctx, credential, expectedUpdatedAt,
+		)
+		if updateErr != nil {
+			return updateErr
+		}
+		revoked, updateErr = store.sessions.RevokeAllForUserInTransaction(
+			ctx,
+			tx,
+			credential.UserID,
+			changedAt,
+			SessionRevocationReasonPasswordChanged,
+		)
+		return updateErr
+	})
+	if err != nil {
+		return Credential{}, 0, err
+	}
+	return updated, revoked, nil
 }

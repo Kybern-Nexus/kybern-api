@@ -112,6 +112,12 @@ The evaluator fails closed on every storage error. Audit events and aggregated
 authorization outcome telemetry remain IDN-013 work so they can be emitted by
 use cases with safe business context.
 
+An active password credential with `must_change_at_next_login=true` suppresses
+all platform permission grants. The authenticated user may reach the dedicated
+password-change use case, but cannot exercise administrator or instructor
+capabilities until the required replacement succeeds and a fresh session is
+created.
+
 These permissions cover platform and product-level capabilities. Resource
 authorization such as access to a particular cohort, submission, payment, or
 lead remains with the owning business module.
@@ -203,6 +209,35 @@ Purpose and user binding prevent one flow from accepting a secret created for
 another flow. Repositories must make consumption atomic so concurrent requests
 cannot successfully use the same secret twice.
 
+## Privileged invitations and first-login passwords
+
+Administrators and instructors share one invitation mechanism. Only the fixed
+`platform.admin` and `academy.instructor` roles are invitable, and each target
+requires its own invitation permission. Public registration cannot select or
+assign either role.
+
+Issuance creates a pending user and a 256-bit opaque invitation token. The raw
+token is returned exactly once for delivery; PostgreSQL receives only its
+SHA-256 digest. The reversible `000003_identity_invitations` migration binds
+the invitation-purpose secret to the exact role and inviter through a composite
+foreign key. The role assignment is intentionally deferred until acceptance,
+so a pending account has no privilege-bearing assignment.
+
+Acceptance atomically consumes the unexpired token, activates and verifies the
+invited email, creates the intended role assignment, and creates an Argon2id
+password credential with `must_change_at_next_login=true`. Concurrent attempts
+therefore produce one winner. Authorized inviters may revoke an unused token;
+consumed, revoked, expired, malformed, and unknown tokens share the public
+invalid-invitation outcome.
+
+The first-login replacement verifies the current password, rejects reuse,
+applies the 15-to-1024 Unicode-character policy and common compromised-value
+blocklist, writes a fresh Argon2id hash, clears the forced-change flag, and
+revokes every existing session in the same transaction. The user must then log
+in again. The policy deliberately has no composition or periodic-rotation
+rule. Email delivery, HTTP contracts, and business-context security events
+remain with later owning tasks.
+
 ## Persistence requirements for IDN-003
 
 The first Identity migration must preserve these rules:
@@ -228,6 +263,9 @@ not become part of the domain model unless they express a business invariant.
 These requirements are implemented by the reversible embedded migration
 `migrations/000002_identity_models`. Its real-PostgreSQL lifecycle test verifies
 the complete apply, partial rollback, full rollback, and reapply sequence.
+The role-bound invitation extension is implemented by the independently
+reversible `migrations/000003_identity_invitations` migration and is covered by
+the same lifecycle test.
 
 ## PostgreSQL repositories
 

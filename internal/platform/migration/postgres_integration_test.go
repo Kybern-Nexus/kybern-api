@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 2})
+	}), migration.State{Version: 3})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -56,39 +56,126 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertOutboxConstraints(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
 	assertIdentityConstraints(t, ctx, database)
+	assertInvitationStorage(t, ctx, database)
+	assertInvitationPurposeBinding(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 2})
+	}), migration.State{Version: 3})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
 		Steps:     1,
-	}), migration.State{Version: 1})
-	assertIdentityRolledBack(t, ctx, database)
-	assertSchemas(t, ctx, database)
-	assertOutboxTable(t, ctx, database)
-
-	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp,
-		Steps:     1,
 	}), migration.State{Version: 2})
+	assertInvitationRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 3})
+	assertSchemas(t, ctx, database)
+	assertOutboxTable(t, ctx, database)
+	assertIdentityTables(t, ctx, database)
+	assertInvitationStorage(t, ctx, database)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     2,
+		Steps:     3,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 2})
+	}), migration.State{Version: 3})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
+	assertInvitationStorage(t, ctx, database)
+}
+
+func assertInvitationStorage(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+) {
+	t.Helper()
+	var tableExists bool
+	if err := database.QueryRow(ctx, `
+		SELECT EXISTS (
+		    SELECT 1
+		    FROM information_schema.tables
+		    WHERE table_schema = 'auth'
+		      AND table_name = 'invitations'
+		      AND table_type = 'BASE TABLE'
+		)`,
+	).Scan(&tableExists); err != nil {
+		t.Fatalf("query invitation table: %v", err)
+	}
+	if !tableExists {
+		t.Error("auth.invitations does not exist")
+	}
+
+	wantIndexes := []string{"idx_invitations_invited_by", "idx_invitations_role"}
+	rows, err := database.Query(ctx, `
+		SELECT indexname
+		FROM pg_indexes
+		WHERE schemaname = 'auth' AND indexname = ANY($1)
+		ORDER BY indexname`, wantIndexes)
+	if err != nil {
+		t.Fatalf("query invitation indexes: %v", err)
+	}
+	gotIndexes, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("collect invitation indexes: %v", err)
+	}
+	if !slices.Equal(gotIndexes, wantIndexes) {
+		t.Errorf("invitation indexes = %v, want %v", gotIndexes, wantIndexes)
+	}
+}
+
+func assertInvitationRolledBack(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+) {
+	t.Helper()
+	var tableExists bool
+	if err := database.QueryRow(ctx, `
+		SELECT to_regclass('auth.invitations') IS NOT NULL`,
+	).Scan(&tableExists); err != nil {
+		t.Fatalf("query rolled-back invitation table: %v", err)
+	}
+	if tableExists {
+		t.Error("auth.invitations remains after rolling back migration 3")
+	}
+}
+
+func assertInvitationPurposeBinding(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+) {
+	t.Helper()
+	_, err := database.Exec(ctx, `
+		INSERT INTO auth.invitations (
+		    one_time_secret_id, role_id, invited_by, created_at
+		)
+		SELECT ots.id, $2::uuid, $3::uuid, ots.created_at
+		FROM auth.one_time_secrets AS ots
+		WHERE ots.id = $1::uuid`,
+		testOneTimeSecretID,
+		testRoleID,
+		testIdentityUserID,
+	)
+	assertPostgreSQLCode(
+		t,
+		err,
+		"23503",
+		"password-reset secret used as invitation",
+	)
 }
 
 func runMigration(

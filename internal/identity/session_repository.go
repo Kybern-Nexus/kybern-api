@@ -12,6 +12,8 @@ import (
 
 const SessionRevocationReasonRefreshReplay = "refresh_replay"
 
+const SessionRevocationReasonPasswordChanged = "password_changed"
+
 // SessionDatabase is the PostgreSQL capability required by durable session
 // operations. The shared database pool satisfies it.
 type SessionDatabase interface {
@@ -607,60 +609,95 @@ func (repository *SessionRepository) RevokeAllForUser(
 	err := repository.db.WithinTransaction(
 		ctx,
 		func(tx database.Transaction) error {
-			if _, lockErr := tx.Exec(
-				ctx,
-				`SELECT id
-				 FROM auth.session_families
-				 WHERE user_id = $1::uuid AND status = 'active'
-				 ORDER BY id
-				 FOR UPDATE`,
-				userID,
-			); lockErr != nil {
-				return mapSessionWriteError("lock identity session families", lockErr)
-			}
-			familyTag, revokeErr := tx.Exec(
-				ctx,
-				`UPDATE auth.session_families
-				 SET status = 'revoked',
-				     revoked_at = $2,
-				     revocation_reason = $3,
-				     updated_at = $2
-				 WHERE user_id = $1::uuid
-				   AND status = 'active'`,
-				userID,
-				revokedAt,
-				reason,
+			var revokeErr error
+			revokedSessions, revokeErr = revokeAllSessionsForUser(
+				ctx, tx, userID, revokedAt, reason,
 			)
-			if revokeErr != nil {
-				return mapSessionWriteError("revoke identity session families", revokeErr)
-			}
-			if familyTag.RowsAffected() == 0 {
-				return nil
-			}
-			sessionTag, revokeErr := tx.Exec(
-				ctx,
-				`UPDATE auth.sessions
-				 SET status = 'revoked',
-				     revoked_at = $2,
-				     revocation_reason = $3,
-				     updated_at = $2
-				 WHERE user_id = $1::uuid
-				   AND status = 'active'`,
-				userID,
-				revokedAt,
-				reason,
-			)
-			if revokeErr != nil {
-				return mapSessionWriteError("revoke identity sessions", revokeErr)
-			}
-			revokedSessions = sessionTag.RowsAffected()
-			return nil
+			return revokeErr
 		},
 	)
 	if err != nil {
 		return 0, err
 	}
 	return revokedSessions, nil
+}
+
+func (repository *SessionRepository) RevokeAllForUserInTransaction(
+	ctx context.Context,
+	tx database.Transaction,
+	userID UserID,
+	revokedAt time.Time,
+	reason string,
+) (int64, error) {
+	if repository == nil || repository.db == nil || tx == nil {
+		return 0, ErrRepositoryUnavailable
+	}
+	if err := validateUserID(userID); err != nil {
+		return 0, err
+	}
+	if err := validateTime("revoked_at", revokedAt); err != nil {
+		return 0, err
+	}
+	if err := validateReason("revocation_reason", reason); err != nil {
+		return 0, err
+	}
+	return revokeAllSessionsForUser(ctx, tx, userID, revokedAt, reason)
+}
+
+func revokeAllSessionsForUser(
+	ctx context.Context,
+	tx database.Transaction,
+	userID UserID,
+	revokedAt time.Time,
+	reason string,
+) (int64, error) {
+	if _, err := tx.Exec(
+		ctx,
+		`SELECT id
+		 FROM auth.session_families
+		 WHERE user_id = $1::uuid AND status = 'active'
+		 ORDER BY id
+		 FOR UPDATE`,
+		userID,
+	); err != nil {
+		return 0, mapSessionWriteError("lock identity session families", err)
+	}
+	familyTag, err := tx.Exec(
+		ctx,
+		`UPDATE auth.session_families
+		 SET status = 'revoked',
+		     revoked_at = $2,
+		     revocation_reason = $3,
+		     updated_at = $2
+		 WHERE user_id = $1::uuid
+		   AND status = 'active'`,
+		userID,
+		revokedAt,
+		reason,
+	)
+	if err != nil {
+		return 0, mapSessionWriteError("revoke identity session families", err)
+	}
+	if familyTag.RowsAffected() == 0 {
+		return 0, nil
+	}
+	sessionTag, err := tx.Exec(
+		ctx,
+		`UPDATE auth.sessions
+		 SET status = 'revoked',
+		     revoked_at = $2,
+		     revocation_reason = $3,
+		     updated_at = $2
+		 WHERE user_id = $1::uuid
+		   AND status = 'active'`,
+		userID,
+		revokedAt,
+		reason,
+	)
+	if err != nil {
+		return 0, mapSessionWriteError("revoke identity sessions", err)
+	}
+	return sessionTag.RowsAffected(), nil
 }
 
 func (repository *SessionRepository) available() error {

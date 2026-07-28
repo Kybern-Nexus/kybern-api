@@ -17,23 +17,29 @@ const (
 )
 
 type authenticationStoreStub struct {
-	user             User
-	credential       Credential
-	findLoginErr     error
-	commitResult     CreatedSession
-	commitErr        error
-	commits          []LoginCommit
-	verifiedSession  Session
-	verifyErr        error
-	verifyInterval   time.Duration
-	rotateResult     CreatedSession
-	rotateErr        error
-	rotations        []RotateSessionParams
-	revokeErr        error
-	revokeCalls      int
-	revocationReason string
-	findUser         User
-	findUserErr      error
+	user               User
+	credential         Credential
+	findLoginErr       error
+	commitResult       CreatedSession
+	commitErr          error
+	commits            []LoginCommit
+	verifiedSession    Session
+	verifyErr          error
+	verifyInterval     time.Duration
+	rotateResult       CreatedSession
+	rotateErr          error
+	rotations          []RotateSessionParams
+	revokeErr          error
+	revokeCalls        int
+	revocationReason   string
+	findUser           User
+	findUserErr        error
+	passwordCredential Credential
+	findPasswordErr    error
+	changedCredential  Credential
+	changedRevoked     int64
+	changeErr          error
+	passwordChanges    int
 }
 
 func (store *authenticationStoreStub) FindLoginIdentity(
@@ -85,6 +91,29 @@ func (store *authenticationStoreStub) FindUserByID(
 	UserID,
 ) (User, error) {
 	return store.findUser, store.findUserErr
+}
+
+func (store *authenticationStoreStub) FindActivePasswordCredential(
+	context.Context,
+	UserID,
+) (Credential, error) {
+	return store.passwordCredential, store.findPasswordErr
+}
+
+func (store *authenticationStoreStub) CommitFirstLoginPasswordChange(
+	_ context.Context,
+	credential Credential,
+	_ time.Time,
+	_ time.Time,
+) (Credential, int64, error) {
+	store.passwordChanges++
+	if store.changeErr != nil {
+		return Credential{}, 0, store.changeErr
+	}
+	if store.changedCredential.ID == "" {
+		store.changedCredential = credential
+	}
+	return store.changedCredential, store.changedRevoked, nil
 }
 
 type passwordEngineStub struct {
@@ -220,6 +249,123 @@ func TestAuthenticationConfigRejectsUnsafeResourceSettings(t *testing.T) {
 		if err := config.Validate(); !errors.Is(err, ErrInvalidModel) {
 			t.Errorf("Validate() error = %v, want ErrInvalidModel", err)
 		}
+	}
+}
+
+func TestChangeFirstLoginPasswordReplacesHashAndRevokesSessions(t *testing.T) {
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	_, credential := authenticationFixtures(t, now.Add(-time.Hour))
+	credential.MustChangeAtNextLogin = true
+	store := &authenticationStoreStub{
+		passwordCredential: credential,
+		changedRevoked:     2,
+	}
+	passwords := &passwordEngineStub{verification: PasswordVerification{Verified: true}}
+	service := newAuthenticationServiceForTest(
+		t, store, passwords, &sequenceIDGenerator{},
+		&fixedAuthenticationClock{now: now}, DefaultAuthenticationConfig(),
+	)
+	result, err := service.ChangeFirstLoginPassword(
+		context.Background(),
+		FirstLoginPasswordChangeInput{
+			UserID:          credential.UserID,
+			CurrentPassword: []byte("temporary-invitation-password"),
+			NewPassword:     []byte("ember-lantern-garden-84"),
+		},
+	)
+	if err != nil {
+		t.Fatalf("ChangeFirstLoginPassword() error = %v", err)
+	}
+	if result.Credential.MustChangeAtNextLogin || result.RevokedSessions != 2 ||
+		result.Credential.PasswordAlgorithm != PasswordAlgorithmArgon2id ||
+		result.Credential.LastVerifiedAt == nil ||
+		!result.Credential.LastVerifiedAt.Equal(now) {
+		t.Errorf("ChangeFirstLoginPassword() result = %+v", result)
+	}
+	if store.passwordChanges != 1 || passwords.verifyCalls != 1 || passwords.hashCalls != 2 {
+		t.Errorf(
+			"change/verify/hash calls = %d/%d/%d",
+			store.passwordChanges, passwords.verifyCalls, passwords.hashCalls,
+		)
+	}
+}
+
+func TestChangeFirstLoginPasswordRejectsInvalidState(t *testing.T) {
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	_, credential := authenticationFixtures(t, now.Add(-time.Hour))
+	tests := []struct {
+		name         string
+		credential   Credential
+		verification PasswordVerification
+		current      string
+		newPassword  string
+		want         error
+	}{
+		{
+			name: "change not required",
+			credential: func() Credential {
+				value := credential
+				value.MustChangeAtNextLogin = false
+				return value
+			}(),
+			current:     "temporary-invitation-password",
+			newPassword: "ember-lantern-garden-84",
+			want:        ErrPasswordChangeNotRequired,
+		},
+		{
+			name: "wrong current password",
+			credential: func() Credential {
+				value := credential
+				value.MustChangeAtNextLogin = true
+				return value
+			}(),
+			current:     "wrong-current-password",
+			newPassword: "ember-lantern-garden-84",
+			want:        ErrInvalidCurrentPassword,
+		},
+		{
+			name: "password reuse",
+			credential: func() Credential {
+				value := credential
+				value.MustChangeAtNextLogin = true
+				return value
+			}(),
+			current:     "same-password-value",
+			newPassword: "same-password-value",
+			want:        ErrPasswordReuse,
+		},
+		{
+			name: "compromised replacement",
+			credential: func() Credential {
+				value := credential
+				value.MustChangeAtNextLogin = true
+				return value
+			}(),
+			current:     "temporary-invitation-password",
+			newPassword: "passwordpassword",
+			want:        ErrCompromisedPassword,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := &authenticationStoreStub{passwordCredential: test.credential}
+			passwords := &passwordEngineStub{verification: test.verification}
+			service := newAuthenticationServiceForTest(
+				t, store, passwords, &sequenceIDGenerator{},
+				&fixedAuthenticationClock{now: now}, DefaultAuthenticationConfig(),
+			)
+			_, err := service.ChangeFirstLoginPassword(
+				context.Background(),
+				FirstLoginPasswordChangeInput{
+					UserID:          test.credential.UserID,
+					CurrentPassword: []byte(test.current),
+					NewPassword:     []byte(test.newPassword),
+				},
+			)
+			if !errors.Is(err, test.want) || store.passwordChanges != 0 {
+				t.Errorf("result error/changes = %v/%d, want %v/0", err, store.passwordChanges, test.want)
+			}
+		})
 	}
 }
 
