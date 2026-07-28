@@ -118,7 +118,7 @@ future product users.
 | IDN-007 | Implement login, logout, refresh, and current-user use cases | DONE | IDN-005, IDN-006 |
 | IDN-008 | Implement secure cookie policy in the Gateway | DONE | IDN-007 |
 | IDN-009 | Implement roles and permission evaluation | DONE | IDN-004 |
-| IDN-010 | Implement privileged invitations and first-login password change | IN PROGRESS | IDN-007, IDN-009 |
+| IDN-010 | Implement privileged invitations and first-login password change | DONE | IDN-007, IDN-009 |
 | IDN-011 | Implement password reset and email verification | TODO | IDN-007 |
 | IDN-012 | Publish Identity OpenAPI contracts | TODO | IDN-007, FND-012 |
 | IDN-013 | Add audit events and security telemetry | TODO | IDN-007, FND-005 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 2 — Identity and Access**
 
-Current task: **IDN-010 — Implement privileged invitations and first-login password change**
+Current task: **None — IDN-010 complete**
 
 Next queued task: **IDN-011 — Implement password reset and email verification**
