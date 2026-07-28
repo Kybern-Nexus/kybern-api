@@ -84,7 +84,7 @@ integration testing before business features are implemented.
 | FND-007 | Worker registration, shutdown, and failed-event handling | DONE | FND-006 |
 | FND-008 | Redis adapter with optional-dependency health behaviour | DONE | FND-002 |
 | FND-009 | Distributed Gateway rate limiting | DONE | FND-008 |
-| FND-010 | Gateway session middleware using an Identity verification port | TODO | IDN-006 |
+| FND-010 | Gateway session middleware using an Identity verification port | DONE | IDN-006 |
 | FND-011 | Standard API success/error envelopes | DONE | FND-001 |
 | FND-012 | OpenAPI baseline and compatibility validation | DONE | FND-011 |
 | FND-013 | Integration-test harness for PostgreSQL and Redis | DONE | FND-002, FND-008 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 2 — Identity and Access**
 
-Current task: **None — IDN-008 complete**
+Current task: **None — FND-010 complete**
 
 Next queued task: **IDN-009 — Implement roles and permission evaluation**

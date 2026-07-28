@@ -1,0 +1,164 @@
+package httpapi
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
+)
+
+var ErrInvalidSessionMiddleware = errors.New(
+	"invalid Gateway session middleware",
+)
+
+// SessionMiddleware authenticates only routes that explicitly opt in through
+// Require. Public and operational routes therefore never depend on session
+// storage merely because a browser happens to carry a stale cookie.
+type SessionMiddleware struct {
+	logger   *slog.Logger
+	policy   *BrowserPolicy
+	verifier gatewayauth.SessionVerifier
+}
+
+func NewSessionMiddleware(
+	logger *slog.Logger,
+	policy *BrowserPolicy,
+	verifier gatewayauth.SessionVerifier,
+) (*SessionMiddleware, error) {
+	switch {
+	case logger == nil:
+		return nil, sessionMiddlewareField("logger", "is required")
+	case policy == nil:
+		return nil, sessionMiddlewareField("browser_policy", "is required")
+	case verifier == nil:
+		return nil, sessionMiddlewareField("session_verifier", "is required")
+	default:
+		return &SessionMiddleware{
+			logger:   logger,
+			policy:   policy,
+			verifier: verifier,
+		}, nil
+	}
+}
+
+// Require verifies the opaque session cookie and adds the minimal Gateway
+// principal to the request context before the protected handler is called.
+func (middleware *SessionMiddleware) Require(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		protectAuthenticatedResponse(w.Header())
+		if middleware == nil || middleware.logger == nil ||
+			middleware.policy == nil || middleware.verifier == nil || next == nil {
+			WriteError(
+				w,
+				http.StatusServiceUnavailable,
+				authenticationUnavailableError(),
+			)
+			return
+		}
+
+		rawSessionSecret, err := middleware.policy.ReadSessionSecret(r)
+		switch {
+		case errors.Is(err, ErrMissingSessionCookie):
+			middleware.reject(w, r, "missing_cookie", false)
+			return
+		case errors.Is(err, ErrInvalidSessionCookie):
+			middleware.reject(w, r, "invalid_cookie", true)
+			return
+		case err != nil:
+			middleware.unavailable(w, r, "read_cookie", err)
+			return
+		}
+
+		principal, err := middleware.verifier.VerifySession(
+			r.Context(),
+			rawSessionSecret,
+		)
+		switch {
+		case errors.Is(err, gatewayauth.ErrMissingSession),
+			errors.Is(err, gatewayauth.ErrInvalidSession):
+			middleware.reject(w, r, "invalid_session", true)
+			return
+		case err != nil:
+			middleware.unavailable(w, r, "verify_session", err)
+			return
+		case !principal.Valid():
+			middleware.unavailable(
+				w,
+				r,
+				"invalid_principal",
+				gatewayauth.ErrSessionVerificationUnavailable,
+			)
+			return
+		}
+
+		ctx := gatewayauth.WithPrincipal(r.Context(), principal)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (middleware *SessionMiddleware) reject(
+	w http.ResponseWriter,
+	r *http.Request,
+	reason string,
+	clearCookie bool,
+) {
+	if clearCookie {
+		if err := middleware.policy.ClearSessionCookie(w); err != nil {
+			middleware.logger.Error(
+				"clear rejected session cookie failed",
+				append(requestLogAttributes(r), "error", err)...,
+			)
+		}
+		middleware.logger.Warn(
+			"session authentication rejected",
+			append(requestLogAttributes(r), "reason", reason)...,
+		)
+	}
+	WriteError(
+		w,
+		http.StatusUnauthorized,
+		APIError{
+			Code:    ErrorCodeAuthenticationRequired,
+			Message: "Authentication is required.",
+		},
+	)
+}
+
+func (middleware *SessionMiddleware) unavailable(
+	w http.ResponseWriter,
+	r *http.Request,
+	operation string,
+	err error,
+) {
+	middleware.logger.Error(
+		"session authentication unavailable",
+		append(
+			requestLogAttributes(r),
+			"operation", operation,
+			"error", err,
+		)...,
+	)
+	WriteError(
+		w,
+		http.StatusServiceUnavailable,
+		authenticationUnavailableError(),
+	)
+}
+
+func authenticationUnavailableError() APIError {
+	return APIError{
+		Code:    ErrorCodeAuthenticationOffline,
+		Message: "Authentication is temporarily unavailable.",
+	}
+}
+
+func protectAuthenticatedResponse(header http.Header) {
+	header.Set("Cache-Control", "no-store")
+	appendVary(header, "Cookie")
+}
+
+func sessionMiddlewareField(field string, message string) error {
+	return fmt.Errorf("%w: %s %s", ErrInvalidSessionMiddleware, field, message)
+}

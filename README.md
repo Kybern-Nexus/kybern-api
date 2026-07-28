@@ -103,6 +103,23 @@ login use case can atomically combine a bcrypt-to-Argon2id credential upgrade,
 session creation, and later outbox writes. Real PostgreSQL tests cover rollback,
 rotation races, replay handling, revocation races, and digest-only storage.
 
+## Gateway Session Authentication
+
+`internal/gateway/httpapi.SessionMiddleware` protects only routes that opt in
+through `Require`. It extracts the configured opaque session cookie through the
+Gateway browser policy and delegates authoritative verification to Identity
+through `internal/gateway/auth.SessionVerifier`. The concrete Identity adapter
+maps the result to a minimal Gateway principal containing only stable user and
+session identifiers.
+
+Missing or unusable sessions return a non-enumerating HTTP 401 response and a
+rejected cookie is cleared. Verification infrastructure failures fail closed
+with HTTP 503 without clearing the cookie. Authenticated responses are marked
+`Cache-Control: no-store` and vary on `Cookie`; neither responses nor
+operational logs contain the raw secret. A real PostgreSQL-backed HTTP test
+exercises cookie transport, authoritative verification, principal propagation,
+durable revocation, and stale-cookie removal.
+
 ## Transactional Outbox
 
 Domain modules enqueue events through `internal/platform/outbox` inside

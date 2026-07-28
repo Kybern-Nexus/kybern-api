@@ -56,6 +56,22 @@ Does not own:
 Identity owns sessions and exposes a verification port. The Gateway uses that
 port and may cache verification data through a replaceable adapter.
 
+Protected HTTP routes opt in to the Gateway session middleware explicitly.
+The middleware reads the opaque secret only through the browser policy, calls
+Identity through the narrow verification port, validates the returned stable
+identifiers, and adds only the user and session IDs to the request context.
+Business handlers never receive or re-parse the raw secret. Public and
+operational routes are not wrapped, so their availability does not depend on
+session storage merely because a browser carries a cookie.
+
+Missing, malformed, expired, superseded, and revoked sessions produce the same
+public `401 AUTHENTICATION_REQUIRED` response. Rejected malformed or unusable
+cookies are expired in the browser. An Identity or PostgreSQL availability
+failure produces `503 AUTHENTICATION_UNAVAILABLE` and leaves the cookie intact
+so an infrastructure incident does not destroy a valid client session. Logs
+record only safe outcome and correlation fields; raw session secrets are never
+logged, traced, measured, or returned.
+
 The Gateway's browser-security policy owns the session-cookie transport and is
 the only boundary allowed to extract a browser session secret. Production uses
 a host-only `__Host-` cookie with `Secure`, `HttpOnly`, `Path=/`, and explicit
