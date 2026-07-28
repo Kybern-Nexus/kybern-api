@@ -95,6 +95,23 @@ missing grantor represents a controlled bootstrap or migration, not an
 anonymous administrative action. The database must prevent duplicate active
 assignments for the same user and role.
 
+`AuthorizationRepository` persists both catalogues, their grants, and user
+assignments. Role and permission keys are immutable during updates, which use
+optimistic timestamps; duplicate keys, grants, and unrevoked user-role
+assignments produce typed conflict errors. Revocation is explicit: an expired
+but unrevoked assignment remains a historical assignment and must be revoked
+before the same role can be assigned again. Repository errors sanitize
+PostgreSQL details before crossing the adapter boundary.
+
+`AuthorizationService` evaluates permissions at server-controlled UTC time.
+Evaluation requires an active user, an unrevoked assignment whose grant and
+expiry window contains that time, and a role-permission grant that has already
+taken effect. Missing users and unknown stable permission keys return typed
+errors; inactive, expired, revoked, or unassigned users are ordinary denials.
+The evaluator fails closed on every storage error. Audit events and aggregated
+authorization outcome telemetry remain IDN-013 work so they can be emitted by
+use cases with safe business context.
+
 These permissions cover platform and product-level capabilities. Resource
 authorization such as access to a particular cohort, submission, payment, or
 lead remains with the owning business module.

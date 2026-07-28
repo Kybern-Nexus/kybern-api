@@ -27,6 +27,18 @@ var (
 	ErrSessionAlreadyExists           = errors.New("identity session already exists")
 	ErrSessionFamilyAlreadyExists     = errors.New("identity session family already exists")
 	ErrSessionSecretAlreadyExists     = errors.New("identity session secret already exists")
+	ErrRoleNotFound                   = errors.New("identity role not found")
+	ErrPermissionNotFound             = errors.New("identity permission not found")
+	ErrRolePermissionNotFound         = errors.New("identity role permission grant not found")
+	ErrRoleAssignmentNotFound         = errors.New("identity role assignment not found")
+	ErrRoleAlreadyExists              = errors.New("identity role already exists")
+	ErrPermissionAlreadyExists        = errors.New("identity permission already exists")
+	ErrRoleAssignmentAlreadyExists    = errors.New("identity role assignment already exists")
+	ErrRoleKeyAlreadyExists           = errors.New("identity role key already exists")
+	ErrPermissionKeyAlreadyExists     = errors.New("identity permission key already exists")
+	ErrRolePermissionAlreadyGranted   = errors.New("identity role permission is already granted")
+	ErrRoleAlreadyAssigned            = errors.New("identity role is already assigned")
+	ErrRoleAssignmentNotActive        = errors.New("identity role assignment is not active")
 )
 
 func validateRepositoryUpdate(
@@ -86,6 +98,47 @@ func mapCredentialWriteError(operation string, err error) error {
 		return sanitizedPostgreSQLError(operation, pgError)
 	}
 	return fmt.Errorf("%s: %w", operation, err)
+}
+
+func mapAuthorizationWriteError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	var pgError *pgconn.PgError
+	if !errors.As(err, &pgError) {
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+
+	if pgError.Code == "23505" {
+		switch pgError.ConstraintName {
+		case "roles_pkey":
+			return fmt.Errorf("%s: %w", operation, ErrRoleAlreadyExists)
+		case "roles_role_key_key":
+			return fmt.Errorf("%s: %w", operation, ErrRoleKeyAlreadyExists)
+		case "permissions_pkey":
+			return fmt.Errorf("%s: %w", operation, ErrPermissionAlreadyExists)
+		case "permissions_permission_key_key":
+			return fmt.Errorf("%s: %w", operation, ErrPermissionKeyAlreadyExists)
+		case "role_permissions_pkey":
+			return fmt.Errorf("%s: %w", operation, ErrRolePermissionAlreadyGranted)
+		case "role_assignments_pkey":
+			return fmt.Errorf("%s: %w", operation, ErrRoleAssignmentAlreadyExists)
+		case "uq_role_assignments_unrevoked_user_role":
+			return fmt.Errorf("%s: %w", operation, ErrRoleAlreadyAssigned)
+		}
+	}
+	if pgError.Code == "23503" {
+		switch pgError.ConstraintName {
+		case "role_permissions_role_fk", "role_assignments_role_fk":
+			return fmt.Errorf("%s: %w", operation, ErrRoleNotFound)
+		case "role_permissions_permission_fk":
+			return fmt.Errorf("%s: %w", operation, ErrPermissionNotFound)
+		case "role_assignments_user_fk", "role_assignments_granted_by_fk":
+			return fmt.Errorf("%s: %w", operation, ErrUserNotFound)
+		}
+	}
+	return sanitizedPostgreSQLError(operation, pgError)
 }
 
 func mapSessionReadError(operation string, err error) error {
@@ -199,4 +252,87 @@ func scanCredential(row pgx.Row) (Credential, error) {
 		return Credential{}, fmt.Errorf("decode identity credential: %w", err)
 	}
 	return credential, nil
+}
+
+func scanRole(row pgx.Row) (Role, error) {
+	var id string
+	var role Role
+	if err := row.Scan(
+		&id,
+		&role.Key,
+		&role.Name,
+		&role.Description,
+		&role.System,
+		&role.CreatedAt,
+		&role.UpdatedAt,
+	); err != nil {
+		return Role{}, err
+	}
+	role.ID = RoleID(id)
+	if err := role.Validate(); err != nil {
+		return Role{}, fmt.Errorf("decode identity role: %w", err)
+	}
+	return role, nil
+}
+
+func scanPermission(row pgx.Row) (Permission, error) {
+	var id string
+	var permission Permission
+	if err := row.Scan(
+		&id,
+		&permission.Key,
+		&permission.Name,
+		&permission.Description,
+		&permission.CreatedAt,
+		&permission.UpdatedAt,
+	); err != nil {
+		return Permission{}, err
+	}
+	permission.ID = PermissionID(id)
+	if err := permission.Validate(); err != nil {
+		return Permission{}, fmt.Errorf("decode identity permission: %w", err)
+	}
+	return permission, nil
+}
+
+func scanRolePermission(row pgx.Row) (RolePermission, error) {
+	var roleID, permissionID string
+	var grant RolePermission
+	if err := row.Scan(&roleID, &permissionID, &grant.GrantedAt); err != nil {
+		return RolePermission{}, err
+	}
+	grant.RoleID = RoleID(roleID)
+	grant.PermissionID = PermissionID(permissionID)
+	if err := grant.Validate(); err != nil {
+		return RolePermission{}, fmt.Errorf("decode identity role permission: %w", err)
+	}
+	return grant, nil
+}
+
+func scanRoleAssignment(row pgx.Row) (RoleAssignment, error) {
+	var id, userID, roleID string
+	var grantedBy *string
+	var assignment RoleAssignment
+	if err := row.Scan(
+		&id,
+		&userID,
+		&roleID,
+		&grantedBy,
+		&assignment.GrantedAt,
+		&assignment.ExpiresAt,
+		&assignment.RevokedAt,
+	); err != nil {
+		return RoleAssignment{}, err
+	}
+	assignment.ID = RoleAssignmentID(id)
+	assignment.UserID = UserID(userID)
+	assignment.RoleID = RoleID(roleID)
+	if grantedBy != nil {
+		value := UserID(*grantedBy)
+		assignment.GrantedBy = &value
+	}
+	if err := assignment.Validate(); err != nil {
+		return RoleAssignment{}, fmt.Errorf("decode identity role assignment: %w", err)
+	}
+	return assignment, nil
 }
