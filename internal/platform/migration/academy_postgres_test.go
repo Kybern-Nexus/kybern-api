@@ -30,6 +30,8 @@ const (
 	testAcademyDraftSourceID       = "13000000-0000-4000-8000-000000000013"
 	testAcademyInvalidCloneID      = "14000000-0000-4000-8000-000000000014"
 	testAcademyMismatchApplicantID = "15000000-0000-4000-8000-000000000015"
+	testAcademyDraftApplicationID  = "16000000-0000-4000-8000-000000000016"
+	testAcademyDraftApplicantID    = "17000000-0000-4000-8000-000000000017"
 )
 
 var academyTables = []string{
@@ -100,9 +102,12 @@ func assertAcademyColumnShapes(
 ) {
 	t.Helper()
 	want := []academyColumnShape{
+		{TableName: "application_profiles", ColumnName: "has_laptop", DataType: "boolean", Nullable: "YES"},
 		{TableName: "application_profiles", ColumnName: "learning_goal", DataType: "text", Nullable: "NO"},
 		{TableName: "applications", ColumnName: "course_id", DataType: "uuid", Nullable: "NO"},
 		{TableName: "applications", ColumnName: "payment_confirmed_at", DataType: "timestamp with time zone", Nullable: "YES"},
+		{TableName: "applications", ColumnName: "started_at", DataType: "timestamp with time zone", Nullable: "NO"},
+		{TableName: "applications", ColumnName: "submitted_at", DataType: "timestamp with time zone", Nullable: "YES"},
 		{TableName: "course_instructor_assignments", ColumnName: "instructor_user_id", DataType: "uuid", Nullable: "NO"},
 		{TableName: "courses", ColumnName: "cohort_id", DataType: "uuid", Nullable: "NO"},
 		{TableName: "courses", ColumnName: "lead_instructor_assignment_id", DataType: "uuid", Nullable: "NO"},
@@ -117,9 +122,12 @@ func assertAcademyColumnShapes(
 		FROM information_schema.columns
 		WHERE table_schema = 'academy'
 		  AND (table_name, column_name) IN (
+		      ('application_profiles', 'has_laptop'),
 		      ('application_profiles', 'learning_goal'),
 		      ('applications', 'course_id'),
 		      ('applications', 'payment_confirmed_at'),
+		      ('applications', 'started_at'),
+		      ('applications', 'submitted_at'),
 		      ('course_instructor_assignments', 'instructor_user_id'),
 		      ('courses', 'cohort_id'),
 		      ('courses', 'lead_instructor_assignment_id'),
@@ -447,8 +455,8 @@ func assertAcademyValidLifecycle(
 		if _, insertErr := tx.Exec(ctx, `
 			INSERT INTO academy.applications (
 			    id, cohort_id, course_id, applicant_user_id,
-			    submitted_at, created_at, updated_at
-			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $5, $5)`,
+			    status, started_at, submitted_at, created_at, updated_at
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'payment_pending', $5, $5, $5, $5)`,
 			testAcademyApplicationID, testAcademyCohortID, testAcademyCourseID,
 			testAcademyApplicantID, applicationAt); insertErr != nil {
 			return insertErr
@@ -874,9 +882,33 @@ func assertAcademyApplicationConstraints(
 	applicationAt := academyTestTime().Add(2 * time.Hour)
 	_, err := database.Exec(ctx, `
 		INSERT INTO academy.applications (
+		    id, cohort_id, course_id, applicant_user_id,
+		    started_at, created_at, updated_at
+		) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $5, $5)`,
+		testAcademyDraftApplicationID, testAcademyCohortID, testAcademyCourseID,
+		testAcademyDraftApplicantID, applicationAt,
+	)
+	if err != nil {
+		t.Fatalf("insert non-capacity-holding application draft: %v", err)
+	}
+	var draftStatus string
+	var draftSubmittedAt *time.Time
+	if err := database.QueryRow(ctx, `
+		SELECT status, submitted_at
+		FROM academy.applications
+		WHERE id = $1::uuid`, testAcademyDraftApplicationID,
+	).Scan(&draftStatus, &draftSubmittedAt); err != nil {
+		t.Fatalf("read application draft: %v", err)
+	}
+	if draftStatus != "draft" || draftSubmittedAt != nil {
+		t.Errorf("application draft status/submitted_at = %q/%v", draftStatus, draftSubmittedAt)
+	}
+
+	_, err = database.Exec(ctx, `
+		INSERT INTO academy.applications (
 		    cohort_id, course_id, applicant_user_id,
-		    submitted_at, created_at, updated_at
-		) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $4, $4)`,
+		    status, started_at, submitted_at, created_at, updated_at
+		) VALUES ($1::uuid, $2::uuid, $3::uuid, 'payment_pending', $4, $4, $4, $4)`,
 		testAcademyOtherCourseID,
 		testAcademyCourseID,
 		testAcademyMismatchApplicantID,
@@ -887,10 +919,10 @@ func assertAcademyApplicationConstraints(
 	_, err = database.Exec(ctx, `
 		INSERT INTO academy.applications (
 		    cohort_id, course_id, applicant_user_id, status,
-		    submitted_at, created_at, updated_at
+		    started_at, submitted_at, created_at, updated_at
 		) VALUES (
 		    $1::uuid, $2::uuid, $3::uuid, 'expired',
-		    $4, $4, $5
+		    $4, $4, $4, $5
 		)`,
 		testAcademyCohortID,
 		testAcademyCourseID,
@@ -904,8 +936,8 @@ func assertAcademyApplicationConstraints(
 		if _, insertErr := tx.Exec(ctx, `
 			INSERT INTO academy.applications (
 			    id, cohort_id, course_id, applicant_user_id,
-			    submitted_at, created_at, updated_at
-			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $5, $5)`,
+			    status, started_at, submitted_at, created_at, updated_at
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'payment_pending', $5, $5, $5, $5)`,
 			testAcademyOtherApplicationID, testAcademyCohortID, testAcademyCourseID,
 			testAcademyOtherInstructorID, applicationAt); insertErr != nil {
 			return insertErr

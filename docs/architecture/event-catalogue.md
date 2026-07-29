@@ -63,6 +63,7 @@ first-login and recovered password replacements publish
 | `academy.curriculum.version_created.v1` | An assigned instructor created an independent draft or approved-source clone |
 | `academy.curriculum.submitted.v1` | An assigned curriculum author submitted or resubmitted a version for review |
 | `academy.curriculum.reviewed.v1` | An authorized reviewer requested changes or approved a submitted version |
+| `academy.application.started.v1` | An eligible user started one resumable, non-capacity-holding course application draft |
 | `academy.application.submitted.v1` | An eligible user selected a course and entered payment-pending state |
 | `academy.application.status_changed.v1` | A payment confirmed the seat, a checkout expired or renewed, or the applicant withdrew |
 | `academy.seat_reservation.held.v1` | Cohort capacity was reserved for a bounded checkout window |

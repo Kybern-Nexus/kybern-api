@@ -59,7 +59,42 @@ func TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("NewApplicationEnrollmentService() error = %v", err)
 	}
 
+	draftA, err := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
+		ApplicantID: academy.UserID(workflowApplicantAID), CohortID: cohort.ID, CourseID: course.ID,
+	})
+	if err != nil || draftA.Application.Status != academy.ApplicationStatusDraft ||
+		draftA.NextAction != academy.ApplicationNextActionCompleteForm || len(draftA.MissingFields) != 7 {
+		t.Fatalf("StartOrResumeApplication(A) = %+v, %v", draftA, err)
+	}
+	resumedA, err := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
+		ApplicantID: academy.UserID(workflowApplicantAID), CohortID: cohort.ID, CourseID: course.ID,
+	})
+	if err != nil || resumedA.Application.ID != draftA.Application.ID {
+		t.Fatalf("idempotent StartOrResumeApplication(A) = %+v, %v", resumedA, err)
+	}
+	partialA, err := service.SaveApplicationDraft(ctx, academy.SaveApplicationDraftInput{
+		ActorID: academy.UserID(workflowApplicantAID), ApplicationID: draftA.Application.ID,
+		Profile: academy.ApplicationProfileInput{FirstName: "Ada", LastName: "Okafor"},
+	})
+	if err != nil || partialA.Profile.FirstName != "Ada" || len(partialA.MissingFields) != 5 {
+		t.Fatalf("SaveApplicationDraft(A) = %+v, %v", partialA, err)
+	}
+	resumedA, err = service.GetApplicationProgress(ctx, academy.UserID(workflowApplicantAID), course.ID)
+	if err != nil || resumedA.Profile.FirstName != "Ada" || resumedA.Application.ID != draftA.Application.ID {
+		t.Fatalf("GetApplicationProgress(A) = %+v, %v", resumedA, err)
+	}
+	if _, err = store.FindSeatReservationByApplication(ctx, draftA.Application.ID); !errors.Is(err, academy.ErrSeatReservationNotFound) {
+		t.Fatalf("draft reservation error = %v, want ErrSeatReservationNotFound", err)
+	}
+
 	applicationA := submitSameApplicationConcurrently(t, ctx, service, store, cohort, course)
+	if applicationA.ID != draftA.Application.ID {
+		t.Fatalf("submitted application ID = %s, want resumed draft %s", applicationA.ID, draftA.Application.ID)
+	}
+	paymentProgressA, err := service.GetApplicationProgress(ctx, academy.UserID(workflowApplicantAID), course.ID)
+	if err != nil || paymentProgressA.NextAction != academy.ApplicationNextActionPaymentRequired || paymentProgressA.Reservation == nil {
+		t.Fatalf("payment progress(A) = %+v, %v", paymentProgressA, err)
+	}
 	applicationB := submitWorkflowApplication(t, ctx, service, workflowApplicantBID, cohort.ID, course.ID)
 	_, err = service.SubmitApplication(ctx, workflowSubmissionInput(workflowApplicantCID, cohort.ID, course.ID))
 	if !errors.Is(err, academy.ErrCohortCapacityReached) {
@@ -184,10 +219,12 @@ func workflowSubmissionInput(applicant identity.UserID, cohortID academy.CohortI
 		Profile: academy.ApplicationProfileInput{
 			FirstName: "Ada", LastName: "Okafor", Phone: "+2348000000000",
 			CurrentRole: "Support engineer", LearningGoal: "Build production cloud systems safely.",
-			ExperienceLevel: "beginner", HasLaptop: true,
+			ExperienceLevel: "beginner", HasLaptop: workflowBoolPointer(true),
 		},
 	}
 }
+
+func workflowBoolPointer(value bool) *bool { return &value }
 
 func createWorkflowUserWithStatus(t *testing.T, ctx context.Context, users *identity.UserRepository, id identity.UserID, email string, createdAt time.Time, status identity.UserStatus) {
 	t.Helper()
@@ -296,18 +333,16 @@ func submitSameApplicationConcurrently(t *testing.T, ctx context.Context, servic
 	close(start)
 	wait.Wait()
 	close(errorsByWorker)
-	successes, duplicates := 0, 0
+	successes := 0
 	for err := range errorsByWorker {
 		if err == nil {
 			successes++
-		} else if errors.Is(err, academy.ErrApplicationAlreadyExists) {
-			duplicates++
 		} else {
 			t.Fatalf("concurrent SubmitApplication(): %v", err)
 		}
 	}
-	if successes != 1 || duplicates != 1 {
-		t.Fatalf("submission successes/duplicates = %d/%d", successes, duplicates)
+	if successes != 2 {
+		t.Fatalf("idempotent submission successes = %d, want 2", successes)
 	}
 	applications, err := store.ListApplicationsByApplicant(ctx, academy.UserID(workflowApplicantAID), 10)
 	if err != nil || len(applications) != 1 {
@@ -407,7 +442,8 @@ func assertWorkflowEventsExcludePII(t *testing.T, ctx context.Context, pool acad
 		t.Fatalf("iterate workflow events: %v", err)
 	}
 	for _, eventType := range []string{
-		academy.AcademyApplicationSubmittedEventType, academy.AcademyApplicationStatusChangedEventType,
+		academy.AcademyApplicationStartedEventType, academy.AcademyApplicationSubmittedEventType,
+		academy.AcademyApplicationStatusChangedEventType,
 		academy.AcademySeatReservationHeldEventType, academy.AcademySeatReservationStatusChangedEventType,
 		academy.AcademyEnrollmentCreatedEventType, academy.AcademyEnrollmentStatusChangedEventType,
 	} {

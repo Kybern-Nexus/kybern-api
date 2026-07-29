@@ -33,13 +33,43 @@ type ApplicationSubmission struct {
 	Reservation SeatReservation
 }
 
+type ApplicationDraft struct {
+	Application Application
+	Profile     ApplicationProfile
+}
+
+type ApplicationNextAction string
+
+const (
+	ApplicationNextActionCompleteForm       ApplicationNextAction = "complete_application"
+	ApplicationNextActionContinueToPayment  ApplicationNextAction = "continue_to_payment"
+	ApplicationNextActionPaymentRequired    ApplicationNextAction = "payment_required"
+	ApplicationNextActionRenewPayment       ApplicationNextAction = "renew_payment_window"
+	ApplicationNextActionAccessProvisioning ApplicationNextAction = "access_provisioning"
+	ApplicationNextActionEnrolled           ApplicationNextAction = "enrolled"
+	ApplicationNextActionWithdrawn          ApplicationNextAction = "withdrawn"
+)
+
+// ApplicationProgress is the Academy-owned resume view. Billing attaches or
+// reuses the actual checkout session when NextAction is payment_required.
+type ApplicationProgress struct {
+	Application   Application
+	Profile       ApplicationProfile
+	Reservation   *SeatReservation
+	Enrollment    *Enrollment
+	MissingFields []string
+	NextAction    ApplicationNextAction
+}
+
 type ApplicationEnrollmentStore interface {
 	FindCohort(context.Context, CohortID) (Cohort, error)
 	FindCourse(context.Context, CourseID) (Course, error)
-	CreateApplication(
-		context.Context, ApplicationSubmission, time.Time, time.Time,
-	) (ApplicationSubmission, error)
+	CreateApplicationDraft(context.Context, ApplicationDraft, time.Time, time.Time) (ApplicationDraft, error)
+	FindApplicationByApplicantAndCourse(context.Context, UserID, CourseID) (Application, error)
 	FindApplication(context.Context, ApplicationID) (Application, error)
+	FindApplicationProfile(context.Context, ApplicationID) (ApplicationProfile, error)
+	UpdateApplicationDraft(context.Context, Application, ApplicationProfile, time.Time, time.Time) (ApplicationDraft, error)
+	SubmitApplicationForPayment(context.Context, ApplicationSubmission, time.Time, time.Time, time.Time) (ApplicationSubmission, error)
 	FindSeatReservationByApplication(context.Context, ApplicationID) (SeatReservation, error)
 	ListApplicationsByApplicant(context.Context, UserID, int) ([]Application, error)
 	ListApplicationsByCourse(context.Context, CourseID, int) ([]Application, error)
@@ -67,6 +97,18 @@ type SubmitApplicationInput struct {
 	CohortID    CohortID
 	CourseID    CourseID
 	Profile     ApplicationProfileInput
+}
+
+type StartOrResumeApplicationInput struct {
+	ApplicantID UserID
+	CohortID    CohortID
+	CourseID    CourseID
+}
+
+type SaveApplicationDraftInput struct {
+	ActorID       UserID
+	ApplicationID ApplicationID
+	Profile       ApplicationProfileInput
 }
 
 type ApplicationMutationInput struct {
@@ -117,48 +159,243 @@ func (service *ApplicationEnrollmentService) SubmitApplication(
 	ctx context.Context,
 	input SubmitApplicationInput,
 ) (ApplicationSubmission, error) {
+	progress, err := service.StartOrResumeApplication(ctx, StartOrResumeApplicationInput{
+		ApplicantID: input.ApplicantID, CohortID: input.CohortID, CourseID: input.CourseID,
+	})
+	if err != nil {
+		return ApplicationSubmission{}, err
+	}
+	for range 5 {
+		if progress.Application.Status != ApplicationStatusDraft {
+			if progress.Reservation == nil {
+				return ApplicationSubmission{}, ErrApplicationEnrollmentConflict
+			}
+			return ApplicationSubmission{
+				Application: progress.Application, Profile: progress.Profile, Reservation: *progress.Reservation,
+			}, nil
+		}
+		if !applicationProfileMatchesInput(progress.Profile, input.Profile) {
+			progress, err = service.SaveApplicationDraft(ctx, SaveApplicationDraftInput{
+				ActorID: input.ApplicantID, ApplicationID: progress.Application.ID, Profile: input.Profile,
+			})
+			if errors.Is(err, ErrConcurrentApplicationEnrollmentUpdate) {
+				progress, err = service.GetApplicationProgress(ctx, input.ApplicantID, input.CourseID)
+				if err != nil {
+					return ApplicationSubmission{}, err
+				}
+				continue
+			}
+			if err != nil {
+				return ApplicationSubmission{}, err
+			}
+		}
+		submission, submitErr := service.SubmitApplicationForPayment(ctx, ApplicationMutationInput{
+			ActorID: input.ApplicantID, ApplicationID: progress.Application.ID,
+		})
+		if !errors.Is(submitErr, ErrConcurrentApplicationEnrollmentUpdate) {
+			return submission, submitErr
+		}
+		progress, err = service.GetApplicationProgress(ctx, input.ApplicantID, input.CourseID)
+		if err != nil {
+			return ApplicationSubmission{}, err
+		}
+	}
+	return ApplicationSubmission{}, ErrConcurrentApplicationEnrollmentUpdate
+}
+
+func applicationProfileMatchesInput(profile ApplicationProfile, input ApplicationProfileInput) bool {
+	if profile.FirstName != input.FirstName || profile.LastName != input.LastName ||
+		profile.Phone != input.Phone || profile.CurrentRole != input.CurrentRole ||
+		profile.LearningGoal != input.LearningGoal || profile.ExperienceLevel != input.ExperienceLevel {
+		return false
+	}
+	if profile.HasLaptop == nil || input.HasLaptop == nil {
+		return profile.HasLaptop == nil && input.HasLaptop == nil
+	}
+	return *profile.HasLaptop == *input.HasLaptop
+}
+
+func (service *ApplicationEnrollmentService) StartOrResumeApplication(
+	ctx context.Context,
+	input StartOrResumeApplicationInput,
+) (ApplicationProgress, error) {
+	if err := service.available(); err != nil {
+		return ApplicationProgress{}, err
+	}
+	if err := validateUserID("applicant_user_id", input.ApplicantID); err != nil {
+		return ApplicationProgress{}, err
+	}
+	if err := validateCohortID(input.CohortID); err != nil {
+		return ApplicationProgress{}, err
+	}
+	if err := validateCourseID(input.CourseID); err != nil {
+		return ApplicationProgress{}, err
+	}
+	existing, err := service.store.FindApplicationByApplicantAndCourse(ctx, input.ApplicantID, input.CourseID)
+	if err == nil {
+		if existing.CohortID != input.CohortID {
+			return ApplicationProgress{}, ErrApplicationEnrollmentConflict
+		}
+		return service.loadApplicationProgress(ctx, existing, input.ApplicantID)
+	}
+	if !errors.Is(err, ErrApplicationNotFound) {
+		return ApplicationProgress{}, service.storeFailure("find resumable application", err)
+	}
+	eligible, err := service.identity.IsEligibleApplicant(ctx, input.ApplicantID)
+	if err != nil {
+		return ApplicationProgress{}, fmt.Errorf("%w: verify applicant eligibility: %w", ErrApplicationEnrollmentUnavailable, err)
+	}
+	if !eligible {
+		return ApplicationProgress{}, ErrApplicantNotEligible
+	}
+	cohort, err := service.store.FindCohort(ctx, input.CohortID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find cohort", err)
+	}
+	course, err := service.store.FindCourse(ctx, input.CourseID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find course", err)
+	}
+	now, err := service.now()
+	if err != nil {
+		return ApplicationProgress{}, err
+	}
+	applicationID, err := service.newID("application")
+	if err != nil {
+		return ApplicationProgress{}, err
+	}
+	profileID, err := service.newID("application profile")
+	if err != nil {
+		return ApplicationProgress{}, err
+	}
+	application, err := NewApplicationDraft(ApplicationID(applicationID), cohort, course, input.ApplicantID, now)
+	if err != nil {
+		return ApplicationProgress{}, err
+	}
+	profile, err := NewApplicationProfile(ApplicationProfileID(profileID), application, ApplicationProfileInput{}, now)
+	if err != nil {
+		return ApplicationProgress{}, err
+	}
+	stored, err := service.store.CreateApplicationDraft(
+		ctx, ApplicationDraft{Application: application, Profile: profile},
+		cohort.UpdatedAt, course.UpdatedAt,
+	)
+	if errors.Is(err, ErrApplicationAlreadyExists) {
+		existing, findErr := service.store.FindApplicationByApplicantAndCourse(ctx, input.ApplicantID, input.CourseID)
+		if findErr != nil {
+			return ApplicationProgress{}, service.storeFailure("find concurrently started application", findErr)
+		}
+		return service.loadApplicationProgress(ctx, existing, input.ApplicantID)
+	}
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("start application", err)
+	}
+	return service.progressFromDraft(stored), nil
+}
+
+func (service *ApplicationEnrollmentService) SaveApplicationDraft(
+	ctx context.Context,
+	input SaveApplicationDraftInput,
+) (ApplicationProgress, error) {
+	if err := service.available(); err != nil {
+		return ApplicationProgress{}, err
+	}
+	if err := validateUserID("actor_id", input.ActorID); err != nil {
+		return ApplicationProgress{}, err
+	}
+	application, err := service.store.FindApplication(ctx, input.ApplicationID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find application draft", err)
+	}
+	if application.ApplicantUserID != input.ActorID {
+		return ApplicationProgress{}, ErrApplicantOwnershipRequired
+	}
+	if application.Status != ApplicationStatusDraft {
+		return ApplicationProgress{}, ErrApplicationEnrollmentConflict
+	}
+	profile, err := service.store.FindApplicationProfile(ctx, application.ID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find application profile", err)
+	}
+	now, err := service.mutationTime(application.UpdatedAt, profile.UpdatedAt)
+	if err != nil {
+		return ApplicationProgress{}, err
+	}
+	applicationUpdatedAt, profileUpdatedAt := application.UpdatedAt, profile.UpdatedAt
+	if err := profile.Replace(input.Profile, now); err != nil {
+		return ApplicationProgress{}, err
+	}
+	application.UpdatedAt = now
+	if err := application.Validate(); err != nil {
+		return ApplicationProgress{}, err
+	}
+	stored, err := service.store.UpdateApplicationDraft(
+		ctx, application, profile, applicationUpdatedAt, profileUpdatedAt,
+	)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("save application draft", err)
+	}
+	return service.progressFromDraft(stored), nil
+}
+
+func (service *ApplicationEnrollmentService) SubmitApplicationForPayment(
+	ctx context.Context,
+	input ApplicationMutationInput,
+) (ApplicationSubmission, error) {
 	if err := service.available(); err != nil {
 		return ApplicationSubmission{}, err
 	}
-	if err := validateUserID("applicant_user_id", input.ApplicantID); err != nil {
+	if err := validateUserID("actor_id", input.ActorID); err != nil {
 		return ApplicationSubmission{}, err
 	}
-	eligible, err := service.identity.IsEligibleApplicant(ctx, input.ApplicantID)
+	application, err := service.store.FindApplication(ctx, input.ApplicationID)
+	if err != nil {
+		return ApplicationSubmission{}, service.storeFailure("find application draft", err)
+	}
+	if application.ApplicantUserID != input.ActorID {
+		return ApplicationSubmission{}, ErrApplicantOwnershipRequired
+	}
+	if application.Status != ApplicationStatusDraft {
+		progress, progressErr := service.loadApplicationProgress(ctx, application, input.ActorID)
+		if progressErr != nil || progress.Reservation == nil {
+			if progressErr != nil {
+				return ApplicationSubmission{}, progressErr
+			}
+			return ApplicationSubmission{}, ErrApplicationEnrollmentConflict
+		}
+		return ApplicationSubmission{Application: application, Profile: progress.Profile, Reservation: *progress.Reservation}, nil
+	}
+	eligible, err := service.identity.IsEligibleApplicant(ctx, input.ActorID)
 	if err != nil {
 		return ApplicationSubmission{}, fmt.Errorf("%w: verify applicant eligibility: %w", ErrApplicationEnrollmentUnavailable, err)
 	}
 	if !eligible {
 		return ApplicationSubmission{}, ErrApplicantNotEligible
 	}
-	cohort, err := service.store.FindCohort(ctx, input.CohortID)
+	profile, err := service.store.FindApplicationProfile(ctx, application.ID)
+	if err != nil {
+		return ApplicationSubmission{}, service.storeFailure("find application profile", err)
+	}
+	if err := profile.ValidateComplete(); err != nil {
+		return ApplicationSubmission{}, err
+	}
+	cohort, err := service.store.FindCohort(ctx, application.CohortID)
 	if err != nil {
 		return ApplicationSubmission{}, service.storeFailure("find cohort", err)
 	}
-	course, err := service.store.FindCourse(ctx, input.CourseID)
+	course, err := service.store.FindCourse(ctx, application.CourseID)
 	if err != nil {
 		return ApplicationSubmission{}, service.storeFailure("find course", err)
 	}
-	now, err := service.now()
+	now, err := service.mutationTime(application.UpdatedAt, profile.UpdatedAt)
 	if err != nil {
 		return ApplicationSubmission{}, err
 	}
-	applicationID, err := service.newID("application")
-	if err != nil {
-		return ApplicationSubmission{}, err
-	}
-	profileID, err := service.newID("application profile")
-	if err != nil {
+	expectedApplicationUpdatedAt := application.UpdatedAt
+	if err := application.Submit(cohort, course, now); err != nil {
 		return ApplicationSubmission{}, err
 	}
 	reservationID, err := service.newID("seat reservation")
-	if err != nil {
-		return ApplicationSubmission{}, err
-	}
-	application, err := NewApplication(ApplicationID(applicationID), cohort, course, input.ApplicantID, now)
-	if err != nil {
-		return ApplicationSubmission{}, err
-	}
-	profile, err := NewApplicationProfile(ApplicationProfileID(profileID), application, input.Profile, now)
 	if err != nil {
 		return ApplicationSubmission{}, err
 	}
@@ -168,14 +405,105 @@ func (service *ApplicationEnrollmentService) SubmitApplication(
 	if err != nil {
 		return ApplicationSubmission{}, err
 	}
-	stored, err := service.store.CreateApplication(
-		ctx, ApplicationSubmission{Application: application, Profile: profile, Reservation: reservation},
-		cohort.UpdatedAt, course.UpdatedAt,
+	stored, err := service.store.SubmitApplicationForPayment(
+		ctx,
+		ApplicationSubmission{Application: application, Profile: profile, Reservation: reservation},
+		expectedApplicationUpdatedAt, cohort.UpdatedAt, course.UpdatedAt,
 	)
 	if err != nil {
-		return ApplicationSubmission{}, service.storeFailure("submit application", err)
+		return ApplicationSubmission{}, service.storeFailure("submit application for payment", err)
 	}
 	return stored, nil
+}
+
+func (service *ApplicationEnrollmentService) GetApplicationProgress(
+	ctx context.Context,
+	actorID UserID,
+	courseID CourseID,
+) (ApplicationProgress, error) {
+	if err := service.available(); err != nil {
+		return ApplicationProgress{}, err
+	}
+	if err := validateUserID("actor_id", actorID); err != nil {
+		return ApplicationProgress{}, err
+	}
+	if err := validateCourseID(courseID); err != nil {
+		return ApplicationProgress{}, err
+	}
+	application, err := service.store.FindApplicationByApplicantAndCourse(ctx, actorID, courseID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find application progress", err)
+	}
+	return service.loadApplicationProgress(ctx, application, actorID)
+}
+
+func (service *ApplicationEnrollmentService) progressFromDraft(draft ApplicationDraft) ApplicationProgress {
+	missing := draft.Profile.MissingFields()
+	next := ApplicationNextActionContinueToPayment
+	if len(missing) > 0 {
+		next = ApplicationNextActionCompleteForm
+	}
+	return ApplicationProgress{
+		Application: draft.Application, Profile: draft.Profile,
+		MissingFields: missing, NextAction: next,
+	}
+}
+
+func (service *ApplicationEnrollmentService) loadApplicationProgress(
+	ctx context.Context,
+	application Application,
+	actorID UserID,
+) (ApplicationProgress, error) {
+	if application.ApplicantUserID != actorID {
+		return ApplicationProgress{}, ErrApplicantOwnershipRequired
+	}
+	profile, err := service.store.FindApplicationProfile(ctx, application.ID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find application profile", err)
+	}
+	progress := ApplicationProgress{Application: application, Profile: profile, MissingFields: profile.MissingFields()}
+	if application.Status == ApplicationStatusDraft {
+		progress.NextAction = ApplicationNextActionContinueToPayment
+		if len(progress.MissingFields) > 0 {
+			progress.NextAction = ApplicationNextActionCompleteForm
+		}
+		return progress, nil
+	}
+	reservation, err := service.store.FindSeatReservationByApplication(ctx, application.ID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find seat reservation", err)
+	}
+	progress.Reservation = &reservation
+	switch application.Status {
+	case ApplicationStatusPaymentPending:
+		now, nowErr := service.now()
+		if nowErr != nil {
+			return ApplicationProgress{}, nowErr
+		}
+		if reservation.Status == SeatReservationStatusHeld && now.Before(reservation.ExpiresAt) {
+			progress.NextAction = ApplicationNextActionPaymentRequired
+		} else {
+			progress.NextAction = ApplicationNextActionRenewPayment
+		}
+	case ApplicationStatusExpired:
+		progress.NextAction = ApplicationNextActionRenewPayment
+	case ApplicationStatusWithdrawn:
+		progress.NextAction = ApplicationNextActionWithdrawn
+	case ApplicationStatusSeatConfirmed:
+		enrollment, findErr := service.store.FindEnrollmentByApplication(ctx, application.ID)
+		if findErr != nil {
+			return ApplicationProgress{}, service.storeFailure("find enrollment progress", findErr)
+		}
+		progress.Enrollment = &enrollment
+		if enrollment.Status == EnrollmentStatusPending {
+			progress.NextAction = ApplicationNextActionAccessProvisioning
+		} else {
+			progress.NextAction = ApplicationNextActionEnrolled
+		}
+	default:
+		return ApplicationProgress{}, ErrApplicationEnrollmentConflict
+	}
+	return progress, nil
 }
 
 func (service *ApplicationEnrollmentService) RenewApplication(
@@ -487,6 +815,19 @@ func (service *ApplicationEnrollmentService) now() (time.Time, error) {
 	now := service.clock.Now().UTC()
 	if now.IsZero() {
 		return time.Time{}, fmt.Errorf("%w: clock returned zero time", ErrApplicationEnrollmentUnavailable)
+	}
+	return now, nil
+}
+
+func (service *ApplicationEnrollmentService) mutationTime(after ...time.Time) (time.Time, error) {
+	now, err := service.now()
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, previous := range after {
+		if !now.After(previous) {
+			now = previous.Add(time.Microsecond)
+		}
 	}
 	return now, nil
 }

@@ -22,9 +22,11 @@ func validApplicationProfileInput() ApplicationProfileInput {
 	return ApplicationProfileInput{
 		FirstName: "Ada", LastName: "Okafor", Phone: "+2348000000000",
 		CurrentRole: "Support engineer", LearningGoal: "Become a production-ready cloud engineer.",
-		ExperienceLevel: "beginner", HasLaptop: true,
+		ExperienceLevel: "beginner", HasLaptop: boolPointer(true),
 	}
 }
+
+func boolPointer(value bool) *bool { return &value }
 
 func TestSubmitApplicationAcceptsPendingOrActiveEligibleApplicantAndHoldsSeat(t *testing.T) {
 	cohort := newTestCohort(t)
@@ -47,18 +49,70 @@ func TestSubmitApplicationAcceptsPendingOrActiveEligibleApplicantAndHoldsSeat(t 
 		submission.Profile.ApplicationID != submission.Application.ID ||
 		submission.Reservation.Status != SeatReservationStatusHeld ||
 		submission.Reservation.ApplicationID != submission.Application.ID ||
-		!submission.Reservation.ExpiresAt.Equal(submission.Application.CreatedAt.Add(defaultSeatReservationDuration)) ||
-		store.createApplicationCalls != 1 || identity.eligibilityRequests != 1 || identity.permissionRequests != 0 {
+		submission.Application.SubmittedAt == nil ||
+		!submission.Reservation.ExpiresAt.Equal(submission.Application.SubmittedAt.Add(defaultSeatReservationDuration)) ||
+		store.createApplicationCalls != 1 || store.submitApplicationCalls != 1 || identity.eligibilityRequests != 2 || identity.permissionRequests != 0 {
 		t.Fatalf("SubmitApplication() = %+v", submission)
 	}
 
-	identity.eligible[testApplicantID] = false
-	_, err = service.SubmitApplication(context.Background(), SubmitApplicationInput{
+	replayed, err := service.SubmitApplication(context.Background(), SubmitApplicationInput{
 		ApplicantID: testApplicantID, CohortID: cohort.ID, CourseID: course.ID,
 		Profile: validApplicationProfileInput(),
 	})
-	if !errors.Is(err, ErrApplicantNotEligible) || store.createApplicationCalls != 1 {
-		t.Fatalf("ineligible SubmitApplication() error = %v", err)
+	if err != nil || replayed.Application.ID != submission.Application.ID ||
+		store.createApplicationCalls != 1 || store.submitApplicationCalls != 1 || identity.eligibilityRequests != 2 {
+		t.Fatalf("idempotent SubmitApplication() = %+v, %v", replayed, err)
+	}
+}
+
+func TestApplicationDraftAutosavesAndCannotReserveBeforeProfileIsComplete(t *testing.T) {
+	cohort := newTestCohort(t)
+	requireNoError(t, cohort.OpenApplications(cohort.CreatedAt.Add(time.Minute)))
+	course := newPublishedTestCourse(t)
+	store := &applicationEnrollmentStoreStub{cohort: cohort, course: course}
+	identity := &applicationEnrollmentIdentityStub{eligible: map[UserID]bool{testApplicantID: true}}
+	service := newApplicationEnrollmentServiceForTest(t, store, identity, []string{
+		string(workflowApplicationID), string(workflowProfileID),
+	}, administrationClockStub{now: cohort.ApplicationsOpenAt})
+
+	started, err := service.StartOrResumeApplication(context.Background(), StartOrResumeApplicationInput{
+		ApplicantID: testApplicantID, CohortID: cohort.ID, CourseID: course.ID,
+	})
+	if err != nil || started.NextAction != ApplicationNextActionCompleteForm || len(started.MissingFields) != 7 {
+		t.Fatalf("StartOrResumeApplication() = %+v, %v", started, err)
+	}
+	partial, err := service.SaveApplicationDraft(context.Background(), SaveApplicationDraftInput{
+		ActorID: testApplicantID, ApplicationID: started.Application.ID,
+		Profile: ApplicationProfileInput{FirstName: "Ada", LastName: "Okafor"},
+	})
+	if err != nil || partial.Profile.FirstName != "Ada" || len(partial.MissingFields) != 5 ||
+		store.submitApplicationCalls != 0 {
+		t.Fatalf("SaveApplicationDraft() = %+v, %v", partial, err)
+	}
+	_, err = service.SubmitApplicationForPayment(context.Background(), ApplicationMutationInput{
+		ActorID: testApplicantID, ApplicationID: started.Application.ID,
+	})
+	if !errors.Is(err, ErrInvalidModel) || store.submitApplicationCalls != 0 {
+		t.Fatalf("incomplete SubmitApplicationForPayment() error = %v", err)
+	}
+	complete, err := service.SaveApplicationDraft(context.Background(), SaveApplicationDraftInput{
+		ActorID: testApplicantID, ApplicationID: started.Application.ID, Profile: validApplicationProfileInput(),
+	})
+	if err != nil || complete.NextAction != ApplicationNextActionContinueToPayment || len(complete.MissingFields) != 0 {
+		t.Fatalf("complete SaveApplicationDraft() = %+v, %v", complete, err)
+	}
+	identity.eligible[testApplicantID] = false
+	_, err = service.SubmitApplicationForPayment(context.Background(), ApplicationMutationInput{
+		ActorID: testApplicantID, ApplicationID: started.Application.ID,
+	})
+	if !errors.Is(err, ErrApplicantNotEligible) || store.submitApplicationCalls != 0 {
+		t.Fatalf("ineligible SubmitApplicationForPayment() error = %v", err)
+	}
+	resumed, err := service.StartOrResumeApplication(context.Background(), StartOrResumeApplicationInput{
+		ApplicantID: testApplicantID, CohortID: cohort.ID, CourseID: course.ID,
+	})
+	if err != nil || resumed.Application.ID != started.Application.ID || resumed.Profile.FirstName != "Ada" {
+		t.Fatalf("resumed application = %+v, %v", resumed, err)
 	}
 }
 
@@ -214,6 +268,7 @@ type applicationEnrollmentStoreStub struct {
 	reservation              SeatReservation
 	enrollment               Enrollment
 	createApplicationCalls   int
+	submitApplicationCalls   int
 	withdrawApplicationCalls int
 	renewApplicationCalls    int
 	confirmPaymentCalls      int
@@ -227,13 +282,31 @@ func (stub *applicationEnrollmentStoreStub) FindCohort(context.Context, CohortID
 func (stub *applicationEnrollmentStoreStub) FindCourse(context.Context, CourseID) (Course, error) {
 	return stub.course, nil
 }
-func (stub *applicationEnrollmentStoreStub) CreateApplication(_ context.Context, submission ApplicationSubmission, _ time.Time, _ time.Time) (ApplicationSubmission, error) {
+func (stub *applicationEnrollmentStoreStub) CreateApplicationDraft(_ context.Context, draft ApplicationDraft, _ time.Time, _ time.Time) (ApplicationDraft, error) {
 	stub.createApplicationCalls++
-	stub.application, stub.profile, stub.reservation = submission.Application, submission.Profile, submission.Reservation
-	return submission, nil
+	stub.application, stub.profile = draft.Application, draft.Profile
+	return draft, nil
+}
+func (stub *applicationEnrollmentStoreStub) FindApplicationByApplicantAndCourse(_ context.Context, applicantID UserID, courseID CourseID) (Application, error) {
+	if stub.application.ID == "" || stub.application.ApplicantUserID != applicantID || stub.application.CourseID != courseID {
+		return Application{}, ErrApplicationNotFound
+	}
+	return stub.application, nil
 }
 func (stub *applicationEnrollmentStoreStub) FindApplication(context.Context, ApplicationID) (Application, error) {
 	return stub.application, nil
+}
+func (stub *applicationEnrollmentStoreStub) FindApplicationProfile(context.Context, ApplicationID) (ApplicationProfile, error) {
+	return stub.profile, nil
+}
+func (stub *applicationEnrollmentStoreStub) UpdateApplicationDraft(_ context.Context, application Application, profile ApplicationProfile, _ time.Time, _ time.Time) (ApplicationDraft, error) {
+	stub.application, stub.profile = application, profile
+	return ApplicationDraft{Application: application, Profile: profile}, nil
+}
+func (stub *applicationEnrollmentStoreStub) SubmitApplicationForPayment(_ context.Context, submission ApplicationSubmission, _ time.Time, _ time.Time, _ time.Time) (ApplicationSubmission, error) {
+	stub.submitApplicationCalls++
+	stub.application, stub.profile, stub.reservation = submission.Application, submission.Profile, submission.Reservation
+	return submission, nil
 }
 func (stub *applicationEnrollmentStoreStub) FindSeatReservationByApplication(context.Context, ApplicationID) (SeatReservation, error) {
 	return stub.reservation, nil

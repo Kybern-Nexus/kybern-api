@@ -9,8 +9,12 @@ ALTER TABLE academy.applications
     DROP CONSTRAINT applications_status_check;
 
 ALTER TABLE academy.applications
+    ADD COLUMN started_at TIMESTAMPTZ,
     ADD COLUMN payment_confirmed_at TIMESTAMPTZ,
     ADD COLUMN expired_at TIMESTAMPTZ;
+
+UPDATE academy.applications
+SET started_at = submitted_at;
 
 UPDATE academy.applications
 SET payment_confirmed_at = COALESCE(decided_at, updated_at)
@@ -32,24 +36,29 @@ ALTER TABLE academy.applications
     DROP COLUMN decided_at,
     DROP COLUMN decided_by_user_id,
     DROP COLUMN decision_reason,
-    ALTER COLUMN status SET DEFAULT 'payment_pending',
+    ALTER COLUMN started_at SET NOT NULL,
+    ALTER COLUMN submitted_at DROP NOT NULL,
+    ALTER COLUMN status SET DEFAULT 'draft',
     ADD CONSTRAINT applications_status_check
-        CHECK (status IN ('payment_pending', 'seat_confirmed', 'expired', 'withdrawn')),
+        CHECK (status IN ('draft', 'payment_pending', 'seat_confirmed', 'expired', 'withdrawn')),
     ADD CONSTRAINT applications_timeline_check
         CHECK (
             updated_at >= created_at
-            AND submitted_at BETWEEN created_at AND updated_at
+            AND started_at BETWEEN created_at AND updated_at
+            AND (submitted_at IS NULL OR submitted_at BETWEEN created_at AND updated_at)
             AND (payment_confirmed_at IS NULL OR payment_confirmed_at BETWEEN created_at AND updated_at)
             AND (expired_at IS NULL OR expired_at BETWEEN created_at AND updated_at)
             AND (withdrawn_at IS NULL OR withdrawn_at BETWEEN created_at AND updated_at)
             AND (
-                (status = 'payment_pending' AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
+                (status = 'draft' AND submitted_at IS NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
                 OR
-                (status = 'seat_confirmed' AND payment_confirmed_at IS NOT NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
+                (status = 'payment_pending' AND submitted_at IS NOT NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
                 OR
-                (status = 'expired' AND payment_confirmed_at IS NULL AND expired_at IS NOT NULL AND withdrawn_at IS NULL)
+                (status = 'seat_confirmed' AND submitted_at IS NOT NULL AND payment_confirmed_at IS NOT NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
                 OR
-                (status = 'withdrawn' AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NOT NULL)
+                (status = 'expired' AND submitted_at IS NOT NULL AND payment_confirmed_at IS NULL AND expired_at IS NOT NULL AND withdrawn_at IS NULL)
+                OR
+                (status = 'withdrawn' AND submitted_at IS NOT NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NOT NULL)
             )
         );
 
@@ -62,19 +71,19 @@ CREATE TABLE academy.application_profiles (
     current_role_name TEXT NOT NULL,
     learning_goal TEXT NOT NULL,
     experience_level TEXT NOT NULL,
-    has_laptop BOOLEAN NOT NULL,
+    has_laptop BOOLEAN,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT application_profiles_application_key UNIQUE (application_id),
     CONSTRAINT application_profiles_application_fk
         FOREIGN KEY (application_id) REFERENCES academy.applications (id) ON DELETE RESTRICT,
     CONSTRAINT application_profiles_text_check CHECK (
-        first_name = BTRIM(first_name) AND CHAR_LENGTH(first_name) BETWEEN 1 AND 120
-        AND last_name = BTRIM(last_name) AND CHAR_LENGTH(last_name) BETWEEN 1 AND 120
-        AND phone = BTRIM(phone) AND CHAR_LENGTH(phone) BETWEEN 1 AND 32
-        AND current_role_name = BTRIM(current_role_name) AND CHAR_LENGTH(current_role_name) BETWEEN 1 AND 160
-        AND learning_goal = BTRIM(learning_goal) AND CHAR_LENGTH(learning_goal) BETWEEN 1 AND 2000
-        AND experience_level = BTRIM(experience_level) AND CHAR_LENGTH(experience_level) BETWEEN 1 AND 64
+        first_name = BTRIM(first_name) AND CHAR_LENGTH(first_name) BETWEEN 0 AND 120
+        AND last_name = BTRIM(last_name) AND CHAR_LENGTH(last_name) BETWEEN 0 AND 120
+        AND phone = BTRIM(phone) AND CHAR_LENGTH(phone) BETWEEN 0 AND 32
+        AND current_role_name = BTRIM(current_role_name) AND CHAR_LENGTH(current_role_name) BETWEEN 0 AND 160
+        AND learning_goal = BTRIM(learning_goal) AND CHAR_LENGTH(learning_goal) BETWEEN 0 AND 2000
+        AND experience_level = BTRIM(experience_level) AND CHAR_LENGTH(experience_level) BETWEEN 0 AND 64
     ),
     CONSTRAINT application_profiles_timeline_check CHECK (updated_at >= created_at)
 );
@@ -172,6 +181,12 @@ BEGIN
                 SELECT 1 FROM academy.seat_reservations AS reservation
                 WHERE reservation.application_id = application.id
                   AND reservation.status = 'held'
+            )
+        ) OR (
+            application.status = 'draft'
+            AND EXISTS (
+                SELECT 1 FROM academy.seat_reservations AS reservation
+                WHERE reservation.application_id = application.id
             )
         ) OR (
             application.status = 'seat_confirmed'

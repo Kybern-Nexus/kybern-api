@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	AcademyApplicationStartedEventType           = "academy.application.started.v1"
 	AcademyApplicationSubmittedEventType         = "academy.application.submitted.v1"
 	AcademyApplicationStatusChangedEventType     = "academy.application.status_changed.v1"
 	AcademySeatReservationHeldEventType          = "academy.seat_reservation.held.v1"
@@ -39,6 +40,7 @@ const applicationProjection = `
     course_id::text,
     applicant_user_id::text,
     status,
+    started_at,
     submitted_at,
     payment_confirmed_at,
     expired_at,
@@ -163,9 +165,98 @@ func (store *PostgreSQLApplicationEnrollmentStore) FindCourse(
 	return course, nil
 }
 
-func (store *PostgreSQLApplicationEnrollmentStore) CreateApplication(
+func (store *PostgreSQLApplicationEnrollmentStore) CreateApplicationDraft(
+	ctx context.Context,
+	draft ApplicationDraft,
+	expectedCohortUpdatedAt time.Time,
+	expectedCourseUpdatedAt time.Time,
+) (ApplicationDraft, error) {
+	if err := store.available(); err != nil {
+		return ApplicationDraft{}, err
+	}
+	if err := draft.Application.Validate(); err != nil {
+		return ApplicationDraft{}, err
+	}
+	if draft.Application.Status != ApplicationStatusDraft || draft.Application.SubmittedAt != nil {
+		return ApplicationDraft{}, ErrApplicationEnrollmentConflict
+	}
+	if err := draft.Profile.Validate(); err != nil {
+		return ApplicationDraft{}, err
+	}
+	if draft.Profile.ApplicationID != draft.Application.ID {
+		return ApplicationDraft{}, ErrApplicationEnrollmentConflict
+	}
+	if expectedCohortUpdatedAt.IsZero() || expectedCourseUpdatedAt.IsZero() {
+		return ApplicationDraft{}, invalidField("expected_updated_at", "is required")
+	}
+	var stored ApplicationDraft
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		var lockedCohortID string
+		lockErr := tx.QueryRow(ctx, `
+			SELECT id::text
+			FROM academy.cohorts
+			WHERE id = $1::uuid AND updated_at = $2
+			  AND status = 'accepting_applications'
+			  AND $3 >= applications_open_at AND $3 < applications_close_at
+			FOR SHARE`, draft.Application.CohortID, expectedCohortUpdatedAt, draft.Application.StartedAt,
+		).Scan(&lockedCohortID)
+		if errors.Is(lockErr, pgx.ErrNoRows) {
+			return ErrConcurrentApplicationEnrollmentUpdate
+		}
+		if lockErr != nil {
+			return lockErr
+		}
+		var lockedCourseID string
+		lockErr = tx.QueryRow(ctx, `
+			SELECT id::text FROM academy.courses
+			WHERE id = $1::uuid AND cohort_id = $2::uuid AND updated_at = $3 AND status = 'published'
+			FOR SHARE`, draft.Application.CourseID, draft.Application.CohortID, expectedCourseUpdatedAt,
+		).Scan(&lockedCourseID)
+		if errors.Is(lockErr, pgx.ErrNoRows) {
+			return ErrConcurrentApplicationEnrollmentUpdate
+		}
+		if lockErr != nil {
+			return lockErr
+		}
+		var insertErr error
+		stored.Application, insertErr = scanApplication(tx.QueryRow(ctx, `
+			INSERT INTO academy.applications (
+			    id, cohort_id, course_id, applicant_user_id, status, started_at,
+			    submitted_at, payment_confirmed_at, expired_at, withdrawn_at, created_at, updated_at
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12)
+			RETURNING `+applicationProjection,
+			draft.Application.ID, draft.Application.CohortID, draft.Application.CourseID,
+			draft.Application.ApplicantUserID, draft.Application.Status, draft.Application.StartedAt,
+			draft.Application.SubmittedAt, draft.Application.PaymentConfirmedAt, draft.Application.ExpiredAt,
+			draft.Application.WithdrawnAt, draft.Application.CreatedAt, draft.Application.UpdatedAt,
+		))
+		if insertErr != nil {
+			return insertErr
+		}
+		stored.Profile, insertErr = insertApplicationProfileRow(ctx, tx, draft.Profile)
+		if insertErr != nil {
+			return insertErr
+		}
+		return enqueueApplicationEnrollmentEvent(ctx, tx, applicationEnrollmentEvent{
+			Type: AcademyApplicationStartedEventType, Subject: string(stored.Application.ID), OccurredAt: stored.Application.StartedAt,
+			Payload: applicationEnrollmentEventPayload{
+				Operation: "application_started", ActorID: &stored.Application.ApplicantUserID,
+				ApplicationID: &stored.Application.ID, CohortID: &stored.Application.CohortID,
+				CourseID: &stored.Application.CourseID, UserID: &stored.Application.ApplicantUserID,
+				Status: stored.Application.Status.String(),
+			},
+		})
+	})
+	if err != nil {
+		return ApplicationDraft{}, mapApplicationEnrollmentWriteError("create academy application draft", err)
+	}
+	return stored, nil
+}
+
+func (store *PostgreSQLApplicationEnrollmentStore) SubmitApplicationForPayment(
 	ctx context.Context,
 	submission ApplicationSubmission,
+	expectedApplicationUpdatedAt time.Time,
 	expectedCohortUpdatedAt time.Time,
 	expectedCourseUpdatedAt time.Time,
 ) (ApplicationSubmission, error) {
@@ -176,7 +267,11 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplication(
 	if err := application.Validate(); err != nil {
 		return ApplicationSubmission{}, err
 	}
-	if err := submission.Profile.Validate(); err != nil {
+	if application.Status != ApplicationStatusPaymentPending || application.SubmittedAt == nil {
+		return ApplicationSubmission{}, ErrApplicationEnrollmentConflict
+	}
+	submittedAt := *application.SubmittedAt
+	if err := submission.Profile.ValidateComplete(); err != nil {
 		return ApplicationSubmission{}, err
 	}
 	if err := submission.Reservation.Validate(); err != nil {
@@ -187,7 +282,7 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplication(
 		submission.Reservation.UserID != application.ApplicantUserID {
 		return ApplicationSubmission{}, ErrApplicationEnrollmentConflict
 	}
-	if expectedCohortUpdatedAt.IsZero() || expectedCourseUpdatedAt.IsZero() {
+	if expectedApplicationUpdatedAt.IsZero() || expectedCohortUpdatedAt.IsZero() || expectedCourseUpdatedAt.IsZero() {
 		return ApplicationSubmission{}, invalidField("expected_updated_at", "is required")
 	}
 	var stored ApplicationSubmission
@@ -203,7 +298,7 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplication(
 			  AND $3 >= applications_open_at
 			  AND $3 < applications_close_at
 			FOR UPDATE`,
-			application.CohortID, expectedCohortUpdatedAt, application.SubmittedAt,
+			application.CohortID, expectedCohortUpdatedAt, submittedAt,
 		).Scan(&lockedCohortID, &capacity)
 		if errors.Is(lockErr, pgx.ErrNoRows) {
 			return ErrConcurrentApplicationEnrollmentUpdate
@@ -218,7 +313,7 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplication(
 			     WHERE cohort_id = $1::uuid AND status <> 'cancelled') +
 			    (SELECT COUNT(*) FROM academy.seat_reservations
 			     WHERE cohort_id = $1::uuid AND status = 'held' AND expires_at > $2)`,
-			application.CohortID, application.SubmittedAt,
+			application.CohortID, submittedAt,
 		).Scan(&occupied); countErr != nil {
 			return countErr
 		}
@@ -243,36 +338,18 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplication(
 			return lockErr
 		}
 		var insertErr error
-		stored.Application, insertErr = scanApplication(tx.QueryRow(ctx, `
-			INSERT INTO academy.applications (
-			    id, cohort_id, course_id, applicant_user_id, status,
-			    submitted_at, payment_confirmed_at, expired_at,
-			    withdrawn_at, created_at, updated_at
-			) VALUES (
-			    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5,
-			    $6, $7, $8, $9, $10, $11
-			)
-			RETURNING `+applicationProjection,
-			application.ID, application.CohortID, application.CourseID,
-			application.ApplicantUserID, application.Status,
-			application.SubmittedAt, application.PaymentConfirmedAt,
-			application.ExpiredAt, application.WithdrawnAt,
-			application.CreatedAt, application.UpdatedAt,
-		))
+		stored.Application, insertErr = updateApplicationRow(ctx, tx, application, expectedApplicationUpdatedAt)
 		if insertErr != nil {
 			return insertErr
 		}
-		stored.Profile, insertErr = insertApplicationProfileRow(ctx, tx, submission.Profile)
-		if insertErr != nil {
-			return insertErr
-		}
+		stored.Profile = submission.Profile
 		stored.Reservation, insertErr = insertSeatReservationRow(ctx, tx, submission.Reservation)
 		if insertErr != nil {
 			return insertErr
 		}
 		if eventErr := enqueueApplicationEnrollmentEvent(ctx, tx, applicationEnrollmentEvent{
 			Type:    AcademyApplicationSubmittedEventType,
-			Subject: string(stored.Application.ID), OccurredAt: stored.Application.SubmittedAt,
+			Subject: string(stored.Application.ID), OccurredAt: *stored.Application.SubmittedAt,
 			Payload: applicationEnrollmentEventPayload{
 				Operation: "application_submitted", ActorID: &stored.Application.ApplicantUserID,
 				ApplicationID: &stored.Application.ID, SeatReservationID: &stored.Reservation.ID,
@@ -285,7 +362,7 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplication(
 		return enqueueSeatReservationEvent(ctx, tx, stored.Reservation, "seat_reservation_held")
 	})
 	if err != nil {
-		return ApplicationSubmission{}, mapApplicationEnrollmentWriteError("create academy application", err)
+		return ApplicationSubmission{}, mapApplicationEnrollmentWriteError("submit academy application for payment", err)
 	}
 	return stored, nil
 }
@@ -311,6 +388,111 @@ func (store *PostgreSQLApplicationEnrollmentStore) FindApplication(
 		return Application{}, mapApplicationEnrollmentReadError("find academy application", err)
 	}
 	return application, nil
+}
+
+func (store *PostgreSQLApplicationEnrollmentStore) FindApplicationByApplicantAndCourse(
+	ctx context.Context,
+	applicantID UserID,
+	courseID CourseID,
+) (Application, error) {
+	if err := store.available(); err != nil {
+		return Application{}, err
+	}
+	if err := validateUserID("applicant_user_id", applicantID); err != nil {
+		return Application{}, err
+	}
+	if err := validateCourseID(courseID); err != nil {
+		return Application{}, err
+	}
+	application, err := scanApplication(store.db.QueryRow(ctx, `
+		SELECT `+applicationProjection+`
+		FROM academy.applications
+		WHERE applicant_user_id = $1::uuid AND course_id = $2::uuid`, applicantID, courseID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Application{}, ErrApplicationNotFound
+	}
+	if err != nil {
+		return Application{}, mapApplicationEnrollmentReadError("find academy application by applicant and course", err)
+	}
+	return application, nil
+}
+
+func (store *PostgreSQLApplicationEnrollmentStore) FindApplicationProfile(
+	ctx context.Context,
+	applicationID ApplicationID,
+) (ApplicationProfile, error) {
+	if err := store.available(); err != nil {
+		return ApplicationProfile{}, err
+	}
+	if err := validateApplicationID(applicationID); err != nil {
+		return ApplicationProfile{}, err
+	}
+	profile, err := scanApplicationProfile(store.db.QueryRow(ctx, `
+		SELECT `+applicationProfileProjection+`
+		FROM academy.application_profiles
+		WHERE application_id = $1::uuid`, applicationID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ApplicationProfile{}, ErrApplicationNotFound
+	}
+	if err != nil {
+		return ApplicationProfile{}, mapApplicationEnrollmentReadError("find academy application profile", err)
+	}
+	return profile, nil
+}
+
+func (store *PostgreSQLApplicationEnrollmentStore) UpdateApplicationDraft(
+	ctx context.Context,
+	application Application,
+	profile ApplicationProfile,
+	expectedApplicationUpdatedAt time.Time,
+	expectedProfileUpdatedAt time.Time,
+) (ApplicationDraft, error) {
+	if err := store.available(); err != nil {
+		return ApplicationDraft{}, err
+	}
+	if err := application.Validate(); err != nil {
+		return ApplicationDraft{}, err
+	}
+	if err := profile.Validate(); err != nil {
+		return ApplicationDraft{}, err
+	}
+	if application.Status != ApplicationStatusDraft || profile.ApplicationID != application.ID {
+		return ApplicationDraft{}, ErrApplicationEnrollmentConflict
+	}
+	if err := validateAdministrationUpdate(application.UpdatedAt, expectedApplicationUpdatedAt); err != nil {
+		return ApplicationDraft{}, err
+	}
+	if err := validateAdministrationUpdate(profile.UpdatedAt, expectedProfileUpdatedAt); err != nil {
+		return ApplicationDraft{}, err
+	}
+	var stored ApplicationDraft
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		var updateErr error
+		stored.Application, updateErr = updateApplicationRow(ctx, tx, application, expectedApplicationUpdatedAt)
+		if updateErr != nil {
+			return updateErr
+		}
+		stored.Profile, updateErr = scanApplicationProfile(tx.QueryRow(ctx, `
+			UPDATE academy.application_profiles
+			SET first_name = $2, last_name = $3, phone = $4,
+			    current_role_name = $5, learning_goal = $6,
+			    experience_level = $7, has_laptop = $8, updated_at = $9
+			WHERE application_id = $1::uuid AND id = $10::uuid
+			  AND created_at = $11 AND updated_at = $12
+			RETURNING `+applicationProfileProjection,
+			profile.ApplicationID, profile.FirstName, profile.LastName, profile.Phone,
+			profile.CurrentRole, profile.LearningGoal, profile.ExperienceLevel,
+			profile.HasLaptop, profile.UpdatedAt, profile.ID, profile.CreatedAt, expectedProfileUpdatedAt,
+		))
+		if errors.Is(updateErr, pgx.ErrNoRows) {
+			return ErrConcurrentApplicationEnrollmentUpdate
+		}
+		return updateErr
+	})
+	if err != nil {
+		return ApplicationDraft{}, mapApplicationEnrollmentWriteError("update academy application draft", err)
+	}
+	return stored, nil
 }
 
 func (store *PostgreSQLApplicationEnrollmentStore) ListApplicationsByApplicant(
@@ -350,7 +532,7 @@ func (store *PostgreSQLApplicationEnrollmentStore) listApplications(
 	query := `SELECT ` + applicationProjection + `
 		FROM academy.applications
 		WHERE ` + column + ` = $1::uuid
-		ORDER BY submitted_at, id
+		ORDER BY started_at, id
 		LIMIT $2`
 	rows, err := store.db.Query(ctx, query, value, limit)
 	if err != nil {
@@ -844,20 +1026,20 @@ func updateApplicationRow(
 ) (Application, error) {
 	stored, err := scanApplication(tx.QueryRow(ctx, `
 		UPDATE academy.applications
-		SET status = $2, payment_confirmed_at = $3, expired_at = $4,
-		    withdrawn_at = $5, updated_at = $6
+		SET status = $2, submitted_at = $3, payment_confirmed_at = $4, expired_at = $5,
+		    withdrawn_at = $6, updated_at = $7
 		WHERE id = $1::uuid
-		  AND cohort_id = $7::uuid
-		  AND course_id = $8::uuid
-		  AND applicant_user_id = $9::uuid
-		  AND submitted_at = $10
-		  AND created_at = $11
-		  AND updated_at = $12
+		  AND cohort_id = $8::uuid
+		  AND course_id = $9::uuid
+		  AND applicant_user_id = $10::uuid
+		  AND started_at = $11
+		  AND created_at = $12
+		  AND updated_at = $13
 		RETURNING `+applicationProjection,
-		application.ID, application.Status, application.PaymentConfirmedAt,
+		application.ID, application.Status, application.SubmittedAt, application.PaymentConfirmedAt,
 		application.ExpiredAt, application.WithdrawnAt, application.UpdatedAt, application.CohortID,
 		application.CourseID, application.ApplicantUserID,
-		application.SubmittedAt, application.CreatedAt, expectedUpdatedAt,
+		application.StartedAt, application.CreatedAt, expectedUpdatedAt,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Application{}, ErrConcurrentApplicationEnrollmentUpdate
@@ -964,7 +1146,7 @@ func scanApplication(row pgx.Row) (Application, error) {
 	var application Application
 	if err := row.Scan(
 		&id, &cohortID, &courseID, &applicantID, &status,
-		&application.SubmittedAt, &application.PaymentConfirmedAt,
+		&application.StartedAt, &application.SubmittedAt, &application.PaymentConfirmedAt,
 		&application.ExpiredAt, &application.WithdrawnAt,
 		&application.CreatedAt, &application.UpdatedAt,
 	); err != nil {

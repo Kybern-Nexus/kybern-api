@@ -21,6 +21,7 @@ ALTER TABLE academy.applications
 UPDATE academy.applications
 SET
     status = CASE status
+        WHEN 'draft' THEN 'submitted'
         WHEN 'payment_pending' THEN 'submitted'
         WHEN 'seat_confirmed' THEN 'accepted'
         WHEN 'expired' THEN 'rejected'
@@ -33,12 +34,15 @@ SET
     decided_by_user_id = CASE
         WHEN status IN ('seat_confirmed', 'expired') THEN gen_random_uuid()
     END,
+    submitted_at = COALESCE(submitted_at, started_at),
     decision_reason = CASE
         WHEN status = 'expired' THEN 'Payment window expired before seat confirmation.'
         ELSE ''
     END;
 
 ALTER TABLE academy.applications
+    ALTER COLUMN submitted_at SET NOT NULL,
+    DROP COLUMN started_at,
     DROP COLUMN payment_confirmed_at,
     DROP COLUMN expired_at,
     ALTER COLUMN status SET DEFAULT 'submitted',

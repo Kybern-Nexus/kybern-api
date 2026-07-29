@@ -128,9 +128,15 @@ suspended and deactivated users may not. The later anonymous HTTP use case first
 creates or reuses a pending Identity user, then submits the Academy application.
 
 Application-form PII and free-form answers live in a separate one-to-one
-`ApplicationProfile`. They are never copied into Academy events. Submission
-atomically creates a 30-minute `SeatReservation` and consumes cohort capacity
-while the learner completes checkout. Expired holds stop consuming capacity;
+`ApplicationProfile`. They are never copied into Academy events. Starting an
+application creates a resumable `draft` keyed by the authenticated stable user
+ID and course ID. The profile accepts partial autosaves, including an explicit
+unanswered state for the laptop question. Academy returns missing field names,
+and the frontend derives the next form section rather than persisting a brittle
+UI page number. A draft does not consume cohort capacity.
+
+Submitting a complete draft atomically creates a 30-minute `SeatReservation`
+and consumes cohort capacity while the learner completes checkout. Expired holds stop consuming capacity;
 an explicit expiration command makes that timeout visible for a scheduler or
 retry flow. The same application can then be renewed with a new reservation
 only while the cohort and course still accept applications, preserving the
@@ -140,11 +146,21 @@ hold.
 The application lifecycle is:
 
 ```text
-payment_pending -> seat_confirmed
-       |              (verified Billing outcome only)
-       +-> expired -> payment_pending (renewed checkout)
-       +-> withdrawn
+draft -> payment_pending -> seat_confirmed
+             |              (verified Billing outcome only)
+             +-> expired -> payment_pending (renewed checkout)
+             +-> withdrawn
 ```
+
+Repeated starts and submissions are idempotent. A returning authenticated
+learner receives one of the stable next actions `complete_application`,
+`continue_to_payment`, `payment_required`, `renew_payment_window`,
+`access_provisioning`, `enrolled`, or `withdrawn`. When payment is still due,
+Billing—not Academy—must reuse or safely recreate the provider checkout session.
+Anonymous email lookup is deliberately not exposed: Identity must first verify
+email ownership (for example with OTP or a one-time magic link), then Academy
+resumes by stable user ID. This avoids account enumeration and application
+hijacking while still allowing an email-based return journey.
 
 Billing remains the sole financial source of truth. Academy stores no amount,
 gateway reference, installment balance, or webhook receipt. Billing decides
@@ -204,13 +220,16 @@ Billing outcome.
 ## Application and enrollment workflow boundary
 
 `ApplicationEnrollmentService` implements ENR-004. It verifies applicant
-eligibility through a narrow Identity port, then locks the cohort and atomically
-persists the application, private profile, expiring reservation, and outbox
-events. Capacity counts all non-cancelled enrollments plus unexpired held
+eligibility through a narrow Identity port and supports idempotent start/resume,
+partial profile autosave, progress lookup, and complete-draft submission. Draft
+creation persists the application and private profile without taking capacity;
+submission locks the cohort and atomically creates the expiring reservation and
+outbox events. Capacity counts all non-cancelled enrollments plus unexpired held
 reservations. Migration `000006_academy_application_uniqueness` preserves one
 application per user and course; migration
-`000007_academy_self_service_enrollment` adds the corrected states, profiles,
-reservation integrity, and Billing-event idempotency.
+`000007_academy_self_service_enrollment` adds the corrected draft and payment
+states, nullable partial-profile fields, reservation integrity, and
+Billing-event idempotency.
 
 `ConfirmApplicationPayment` is a non-admin Billing boundary. It confirms the
 held reservation, marks the application `seat_confirmed`, creates exactly one
