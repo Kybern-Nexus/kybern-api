@@ -31,6 +31,9 @@ Rules:
 - `000004_identity_recovery` binds password-reset secrets to the active
   credential version and email-verification secrets to the exact normalized
   address. It also enforces at most one active secret per user and purpose.
+- `000005_academy_models` creates cohorts, per-cohort courses and instructor
+  assignments, curriculum versions and immutable review decisions,
+  course-scoped applications, and enrollments in `academy`.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -42,6 +45,19 @@ domain states, terminal metadata, and timestamp ordering documented in
 
 Rolling back `000002` removes only Identity tables and leaves the `auth` schema
 owned by `000001`. Rolling back `000001` then removes the empty domain schemas.
+
+The Academy migration preserves the `Cohort -> Course -> Application ->
+Enrollment` hierarchy with composite foreign keys. Deferred constraints allow a
+course and its required active lead assignment to be created or replaced in one
+transaction, and allow a curriculum review and its version state transition to
+commit atomically. Database triggers reject invalid curriculum cloning,
+self-review, publication without approval, mutation of historical review rows,
+and enrollment from a non-accepted application. Stable user UUIDs are stored as
+cross-module references without foreign keys from `academy` to `auth`.
+
+Rolling back `000005` removes only the Academy tables, triggers, and functions;
+the `academy` schema remains owned by `000001`, and Identity and platform data
+are unchanged.
 
 ## PostgreSQL validation
 

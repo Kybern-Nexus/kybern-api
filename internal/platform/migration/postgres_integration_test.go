@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 4})
+	}), migration.State{Version: 5})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -60,25 +60,18 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertInvitationPurposeBinding(t, ctx, database)
 	assertRecoveryStorage(t, ctx, database)
 	assertRecoveryPurposeBinding(t, ctx, database)
+	assertAcademyStorage(t, ctx, database)
+	assertAcademyConstraints(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 4})
+	}), migration.State{Version: 5})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
 		Steps:     1,
-	}), migration.State{Version: 3})
-	assertRecoveryRolledBack(t, ctx, database)
-	assertSchemas(t, ctx, database)
-	assertOutboxTable(t, ctx, database)
-	assertIdentityTables(t, ctx, database)
-	assertInvitationStorage(t, ctx, database)
-
-	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp,
-		Steps:     1,
 	}), migration.State{Version: 4})
+	assertAcademyRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -86,19 +79,31 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertRecoveryStorage(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 5})
+	assertSchemas(t, ctx, database)
+	assertOutboxTable(t, ctx, database)
+	assertIdentityTables(t, ctx, database)
+	assertInvitationStorage(t, ctx, database)
+	assertRecoveryStorage(t, ctx, database)
+	assertAcademyStorage(t, ctx, database)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     4,
+		Steps:     5,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 4})
+	}), migration.State{Version: 5})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
 	assertInvitationStorage(t, ctx, database)
 	assertRecoveryStorage(t, ctx, database)
+	assertAcademyStorage(t, ctx, database)
 }
 
 func assertRecoveryStorage(
