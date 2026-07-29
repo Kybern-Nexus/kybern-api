@@ -2,39 +2,79 @@ package academy
 
 import "time"
 
+const (
+	maxApplicationNameLength       = 120
+	maxApplicationPhoneLength      = 32
+	maxApplicationRoleLength       = 160
+	maxApplicationGoalLength       = 2000
+	maxApplicationExperienceLength = 64
+)
+
 type ApplicationStatus string
 
 const (
-	ApplicationStatusSubmitted ApplicationStatus = "submitted"
-	ApplicationStatusAccepted  ApplicationStatus = "accepted"
-	ApplicationStatusRejected  ApplicationStatus = "rejected"
-	ApplicationStatusWithdrawn ApplicationStatus = "withdrawn"
+	ApplicationStatusPaymentPending ApplicationStatus = "payment_pending"
+	ApplicationStatusSeatConfirmed  ApplicationStatus = "seat_confirmed"
+	ApplicationStatusExpired        ApplicationStatus = "expired"
+	ApplicationStatusWithdrawn      ApplicationStatus = "withdrawn"
 )
 
-func (status ApplicationStatus) String() string {
-	return string(status)
-}
+func (status ApplicationStatus) String() string { return string(status) }
 
 func (status ApplicationStatus) valid() bool {
-	return status == ApplicationStatusSubmitted ||
-		status == ApplicationStatusAccepted ||
-		status == ApplicationStatusRejected ||
-		status == ApplicationStatusWithdrawn
+	switch status {
+	case ApplicationStatusPaymentPending,
+		ApplicationStatusSeatConfirmed,
+		ApplicationStatusExpired,
+		ApplicationStatusWithdrawn:
+		return true
+	default:
+		return false
+	}
 }
 
+// Application is the non-financial Academy record of a learner selecting a
+// course. Billing remains the payment source of truth; Academy records only
+// the resulting seat-confirmation state.
 type Application struct {
-	ID              ApplicationID
-	CohortID        CohortID
-	CourseID        CourseID
-	ApplicantUserID UserID
-	Status          ApplicationStatus
-	SubmittedAt     time.Time
-	DecidedAt       *time.Time
-	DecidedByUserID *UserID
-	DecisionReason  string
-	WithdrawnAt     *time.Time
+	ID                 ApplicationID
+	CohortID           CohortID
+	CourseID           CourseID
+	ApplicantUserID    UserID
+	Status             ApplicationStatus
+	SubmittedAt        time.Time
+	PaymentConfirmedAt *time.Time
+	ExpiredAt          *time.Time
+	WithdrawnAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// ApplicationProfile contains the application-form data. It is deliberately
+// separate from Application so domain events can carry stable IDs and status
+// without copying applicant PII or free-form prose into the outbox.
+type ApplicationProfile struct {
+	ID              ApplicationProfileID
+	ApplicationID   ApplicationID
+	FirstName       string
+	LastName        string
+	Phone           string
+	CurrentRole     string
+	LearningGoal    string
+	ExperienceLevel string
+	HasLaptop       bool
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+type ApplicationProfileInput struct {
+	FirstName       string
+	LastName        string
+	Phone           string
+	CurrentRole     string
+	LearningGoal    string
+	ExperienceLevel string
+	HasLaptop       bool
 }
 
 func NewApplication(
@@ -61,19 +101,40 @@ func NewApplication(
 	}
 
 	application := Application{
-		ID:              id,
-		CohortID:        cohort.ID,
-		CourseID:        course.ID,
+		ID: id, CohortID: cohort.ID, CourseID: course.ID,
 		ApplicantUserID: applicantUserID,
-		Status:          ApplicationStatusSubmitted,
-		SubmittedAt:     submittedAt,
-		CreatedAt:       submittedAt,
-		UpdatedAt:       submittedAt,
+		Status:          ApplicationStatusPaymentPending,
+		SubmittedAt:     submittedAt, CreatedAt: submittedAt, UpdatedAt: submittedAt,
 	}
 	if err := application.Validate(); err != nil {
 		return Application{}, err
 	}
 	return application, nil
+}
+
+func NewApplicationProfile(
+	id ApplicationProfileID,
+	application Application,
+	input ApplicationProfileInput,
+	createdAt time.Time,
+) (ApplicationProfile, error) {
+	if err := application.Validate(); err != nil {
+		return ApplicationProfile{}, err
+	}
+	if createdAt.Before(application.CreatedAt) {
+		return ApplicationProfile{}, invalidField("created_at", "must not precede the application")
+	}
+	profile := ApplicationProfile{
+		ID: id, ApplicationID: application.ID,
+		FirstName: input.FirstName, LastName: input.LastName, Phone: input.Phone,
+		CurrentRole: input.CurrentRole, LearningGoal: input.LearningGoal,
+		ExperienceLevel: input.ExperienceLevel, HasLaptop: input.HasLaptop,
+		CreatedAt: createdAt, UpdatedAt: createdAt,
+	}
+	if err := profile.Validate(); err != nil {
+		return ApplicationProfile{}, err
+	}
+	return profile, nil
 }
 
 func (application Application) Validate() error {
@@ -98,87 +159,78 @@ func (application Application) Validate() error {
 	if err := validateWithinTimeline("submitted_at", application.SubmittedAt, application.CreatedAt, application.UpdatedAt); err != nil {
 		return err
 	}
-	if err := validateOptionalWithinTimeline("decided_at", application.DecidedAt, application.CreatedAt, application.UpdatedAt); err != nil {
+	if err := validateOptionalWithinTimeline("payment_confirmed_at", application.PaymentConfirmedAt, application.CreatedAt, application.UpdatedAt); err != nil {
 		return err
 	}
-	if application.DecidedByUserID != nil {
-		if err := validateUserID("decided_by_user_id", *application.DecidedByUserID); err != nil {
-			return err
-		}
+	if err := validateOptionalWithinTimeline("expired_at", application.ExpiredAt, application.CreatedAt, application.UpdatedAt); err != nil {
+		return err
 	}
 	if err := validateOptionalWithinTimeline("withdrawn_at", application.WithdrawnAt, application.CreatedAt, application.UpdatedAt); err != nil {
 		return err
 	}
-
 	switch application.Status {
-	case ApplicationStatusSubmitted:
-		if application.DecidedAt != nil || application.DecidedByUserID != nil || application.DecisionReason != "" || application.WithdrawnAt != nil {
-			return invalidField("application_status", "conflicts with decision fields")
+	case ApplicationStatusPaymentPending:
+		if application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
+			return invalidField("application_status", "conflicts with lifecycle fields")
 		}
-	case ApplicationStatusAccepted:
-		if application.DecidedAt == nil || application.DecidedByUserID == nil || application.DecisionReason != "" || application.WithdrawnAt != nil {
-			return invalidField("application_status", "conflicts with acceptance fields")
+	case ApplicationStatusSeatConfirmed:
+		if application.PaymentConfirmedAt == nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
+			return invalidField("application_status", "conflicts with confirmation fields")
 		}
-	case ApplicationStatusRejected:
-		if application.DecidedAt == nil || application.DecidedByUserID == nil || application.WithdrawnAt != nil {
-			return invalidField("application_status", "conflicts with rejection fields")
-		}
-		if err := validateReason("decision_reason", application.DecisionReason); err != nil {
-			return err
+	case ApplicationStatusExpired:
+		if application.PaymentConfirmedAt != nil || application.ExpiredAt == nil || application.WithdrawnAt != nil {
+			return invalidField("application_status", "conflicts with expiration fields")
 		}
 	case ApplicationStatusWithdrawn:
-		if application.WithdrawnAt == nil || application.DecidedAt != nil || application.DecidedByUserID != nil || application.DecisionReason != "" {
+		if application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt == nil {
 			return invalidField("application_status", "conflicts with withdrawal fields")
 		}
 	}
 	return nil
 }
 
-func (application *Application) Accept(decidedBy UserID, at time.Time) error {
-	return application.decide(ApplicationStatusAccepted, decidedBy, "", at)
-}
-
-func (application *Application) Reject(decidedBy UserID, reason string, at time.Time) error {
-	return application.decide(ApplicationStatusRejected, decidedBy, reason, at)
-}
-
-func (application *Application) decide(next ApplicationStatus, decidedBy UserID, reason string, at time.Time) error {
-	if application == nil {
-		return invalidField("application", "is required")
-	}
-	if err := application.Validate(); err != nil {
+func (profile ApplicationProfile) Validate() error {
+	if err := validateApplicationProfileID(profile.ID); err != nil {
 		return err
 	}
-	if err := validateMutationTime(at, application.UpdatedAt); err != nil {
+	if err := validateApplicationID(profile.ApplicationID); err != nil {
 		return err
 	}
-	if application.Status != ApplicationStatusSubmitted ||
-		(next != ApplicationStatusAccepted && next != ApplicationStatusRejected) {
-		return invalidTransition("application", application.Status, next)
-	}
-	if err := validateUserID("decided_by_user_id", decidedBy); err != nil {
-		return err
-	}
-	if next == ApplicationStatusRejected {
-		if err := validateReason("decision_reason", reason); err != nil {
+	for _, field := range []struct {
+		name, value string
+		max         int
+	}{
+		{"first_name", profile.FirstName, maxApplicationNameLength},
+		{"last_name", profile.LastName, maxApplicationNameLength},
+		{"phone", profile.Phone, maxApplicationPhoneLength},
+		{"current_role", profile.CurrentRole, maxApplicationRoleLength},
+		{"learning_goal", profile.LearningGoal, maxApplicationGoalLength},
+		{"experience_level", profile.ExperienceLevel, maxApplicationExperienceLength},
+	} {
+		if err := validateText(field.name, field.value, true, field.max); err != nil {
 			return err
 		}
 	}
+	return validateTimeline(profile.CreatedAt, profile.UpdatedAt)
+}
 
-	candidate := *application
-	candidate.Status = next
-	candidate.DecidedAt = &at
-	candidate.DecidedByUserID = &decidedBy
-	candidate.DecisionReason = reason
-	candidate.UpdatedAt = at
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*application = candidate
-	return nil
+func (application *Application) ConfirmSeat(at time.Time) error {
+	return application.transition(ApplicationStatusSeatConfirmed, at)
+}
+
+func (application *Application) Expire(at time.Time) error {
+	return application.transition(ApplicationStatusExpired, at)
+}
+
+func (application *Application) Renew(at time.Time) error {
+	return application.transition(ApplicationStatusPaymentPending, at)
 }
 
 func (application *Application) Withdraw(at time.Time) error {
+	return application.transition(ApplicationStatusWithdrawn, at)
+}
+
+func (application *Application) transition(next ApplicationStatus, at time.Time) error {
 	if application == nil {
 		return invalidField("application", "is required")
 	}
@@ -188,13 +240,25 @@ func (application *Application) Withdraw(at time.Time) error {
 	if err := validateMutationTime(at, application.UpdatedAt); err != nil {
 		return err
 	}
-	if application.Status != ApplicationStatusSubmitted {
-		return invalidTransition("application", application.Status, ApplicationStatusWithdrawn)
+	allowed := (application.Status == ApplicationStatusPaymentPending &&
+		(next == ApplicationStatusSeatConfirmed || next == ApplicationStatusExpired || next == ApplicationStatusWithdrawn)) ||
+		(application.Status == ApplicationStatusExpired && next == ApplicationStatusPaymentPending)
+	if !allowed {
+		return invalidTransition("application", application.Status, next)
 	}
-
 	candidate := *application
-	candidate.Status = ApplicationStatusWithdrawn
-	candidate.WithdrawnAt = &at
+	candidate.Status = next
+	candidate.PaymentConfirmedAt = nil
+	candidate.ExpiredAt = nil
+	candidate.WithdrawnAt = nil
+	switch next {
+	case ApplicationStatusSeatConfirmed:
+		candidate.PaymentConfirmedAt = &at
+	case ApplicationStatusExpired:
+		candidate.ExpiredAt = &at
+	case ApplicationStatusWithdrawn:
+		candidate.WithdrawnAt = &at
+	}
 	candidate.UpdatedAt = at
 	if err := candidate.Validate(); err != nil {
 		return err

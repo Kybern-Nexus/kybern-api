@@ -12,7 +12,7 @@ code is written.
 | Students and student login | Identity + Academy | Create one identity and one Academy enrollment/profile |
 | Admin/student refresh tokens | Identity | Do not migrate active sessions; require V2 sign-in |
 | Password hashes | Identity | Accept bcrypt temporarily and rehash to Argon2id after login |
-| Cohort applications | Academy | Preserve references and application status |
+| Cohort applications | Academy | Preserve course/applicant references; map paid applications to confirmed reservations and unpaid applications to expired or renewed payment windows without inventing admin approval |
 | Cohorts | Academy | Convert IDs while retaining legacy mapping |
 | Curriculum weeks and materials | Academy | Preserve cohort and week ordering |
 | Assignments and grading | Academy | Preserve files, comments, score, status, and feedback |

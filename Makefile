@@ -38,7 +38,7 @@ test-academy-admin:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestAcademyAdministrationAgainstPostgreSQL$$' -v ./internal/testsupport/integration
 
 test-academy-workflows:
-	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestAcademyApplicationEnrollmentAgainstPostgreSQL$$' -v ./internal/testsupport/integration
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL$$' -v ./internal/testsupport/integration
 
 vet:
 	go vet ./...

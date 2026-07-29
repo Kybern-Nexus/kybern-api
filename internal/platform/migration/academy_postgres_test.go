@@ -33,6 +33,7 @@ const (
 )
 
 var academyTables = []string{
+	"application_profiles",
 	"applications",
 	"cohorts",
 	"course_instructor_assignments",
@@ -40,6 +41,7 @@ var academyTables = []string{
 	"curriculum_reviews",
 	"curriculum_versions",
 	"enrollments",
+	"seat_reservations",
 }
 
 func assertAcademyStorage(
@@ -98,7 +100,9 @@ func assertAcademyColumnShapes(
 ) {
 	t.Helper()
 	want := []academyColumnShape{
+		{TableName: "application_profiles", ColumnName: "learning_goal", DataType: "text", Nullable: "NO"},
 		{TableName: "applications", ColumnName: "course_id", DataType: "uuid", Nullable: "NO"},
+		{TableName: "applications", ColumnName: "payment_confirmed_at", DataType: "timestamp with time zone", Nullable: "YES"},
 		{TableName: "course_instructor_assignments", ColumnName: "instructor_user_id", DataType: "uuid", Nullable: "NO"},
 		{TableName: "courses", ColumnName: "cohort_id", DataType: "uuid", Nullable: "NO"},
 		{TableName: "courses", ColumnName: "lead_instructor_assignment_id", DataType: "uuid", Nullable: "NO"},
@@ -106,20 +110,24 @@ func assertAcademyColumnShapes(
 		{TableName: "curriculum_reviews", ColumnName: "feedback", DataType: "text", Nullable: "NO"},
 		{TableName: "curriculum_versions", ColumnName: "source_version_id", DataType: "uuid", Nullable: "YES"},
 		{TableName: "enrollments", ColumnName: "course_id", DataType: "uuid", Nullable: "NO"},
+		{TableName: "seat_reservations", ColumnName: "billing_event_id", DataType: "uuid", Nullable: "YES"},
 	}
 	rows, err := database.Query(ctx, `
 		SELECT table_name, column_name, data_type, is_nullable
 		FROM information_schema.columns
 		WHERE table_schema = 'academy'
 		  AND (table_name, column_name) IN (
+		      ('application_profiles', 'learning_goal'),
 		      ('applications', 'course_id'),
+		      ('applications', 'payment_confirmed_at'),
 		      ('course_instructor_assignments', 'instructor_user_id'),
 		      ('courses', 'cohort_id'),
 		      ('courses', 'lead_instructor_assignment_id'),
 		      ('courses', 'published_curriculum_version_id'),
 		      ('curriculum_reviews', 'feedback'),
 		      ('curriculum_versions', 'source_version_id'),
-		      ('enrollments', 'course_id')
+		      ('enrollments', 'course_id'),
+		      ('seat_reservations', 'billing_event_id')
 		  )
 		ORDER BY table_name, column_name`)
 	if err != nil {
@@ -153,6 +161,9 @@ func assertAcademyIndexes(
 		"idx_curriculum_versions_source",
 		"idx_enrollments_cohort_status",
 		"idx_enrollments_course_user_status",
+		"idx_seat_reservations_active_application",
+		"idx_seat_reservations_billing_event",
+		"idx_seat_reservations_cohort_availability",
 		"uq_course_instructors_active_lead",
 	}
 	rows, err := database.Query(ctx, `
@@ -205,13 +216,15 @@ func assertAcademyDeferredIntegrity(
 	}
 
 	wantTriggers := []string{
-		"applications_accepted_enrollment_check",
+		"applications_confirmed_enrollment_check",
+		"applications_seat_reservation_check",
 		"course_assignments_active_lead_check",
 		"courses_active_lead_check",
 		"courses_curriculum_integrity_check",
 		"curriculum_reviews_integrity_check",
 		"curriculum_versions_integrity_check",
-		"enrollments_accepted_application_check",
+		"enrollments_confirmed_application_check",
+		"seat_reservations_application_check",
 	}
 	rows, err = database.Query(ctx, `
 		SELECT trigger.tgname
@@ -430,33 +443,55 @@ func assertAcademyValidLifecycle(
 	}
 
 	applicationAt := base.Add(time.Hour)
-	_, err = database.Exec(ctx, `
-		INSERT INTO academy.applications (
-		    id, cohort_id, course_id, applicant_user_id,
-		    submitted_at, created_at, updated_at
-		) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $5, $5)`,
-		testAcademyApplicationID,
-		testAcademyCohortID,
-		testAcademyCourseID,
-		testAcademyApplicantID,
-		applicationAt,
-	)
+	err = runAcademyTransaction(ctx, database, func(tx pgx.Tx) error {
+		if _, insertErr := tx.Exec(ctx, `
+			INSERT INTO academy.applications (
+			    id, cohort_id, course_id, applicant_user_id,
+			    submitted_at, created_at, updated_at
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $5, $5)`,
+			testAcademyApplicationID, testAcademyCohortID, testAcademyCourseID,
+			testAcademyApplicantID, applicationAt); insertErr != nil {
+			return insertErr
+		}
+		if _, insertErr := tx.Exec(ctx, `
+			INSERT INTO academy.application_profiles (
+			    application_id, first_name, last_name, phone, current_role_name,
+			    learning_goal, experience_level, has_laptop, created_at, updated_at
+			) VALUES ($1::uuid, 'Ada', 'Okafor', '+2348000000000', 'Engineer',
+			          'Build production cloud systems.', 'beginner', TRUE, $2, $2)`,
+			testAcademyApplicationID, applicationAt); insertErr != nil {
+			return insertErr
+		}
+		_, insertErr := tx.Exec(ctx, `
+			INSERT INTO academy.seat_reservations (
+			    application_id, cohort_id, course_id, user_id, reserved_at,
+			    expires_at, created_at, updated_at
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $5, $5)`,
+			testAcademyApplicationID, testAcademyCohortID, testAcademyCourseID,
+			testAcademyApplicantID, applicationAt, applicationAt.Add(30*time.Minute))
+		return insertErr
+	})
 	if err != nil {
-		t.Fatalf("insert course application: %v", err)
+		t.Fatalf("insert course application transaction: %v", err)
 	}
 
 	acceptedAt := applicationAt.Add(time.Minute)
-	_, err = database.Exec(ctx, `
-		UPDATE academy.applications
-		SET status = 'accepted', decided_at = $2,
-		    decided_by_user_id = $3::uuid, updated_at = $2
-		WHERE id = $1::uuid`,
-		testAcademyApplicationID,
-		acceptedAt,
-		testAcademyAdminID,
-	)
+	err = runAcademyTransaction(ctx, database, func(tx pgx.Tx) error {
+		if _, updateErr := tx.Exec(ctx, `
+			UPDATE academy.applications
+			SET status = 'seat_confirmed', payment_confirmed_at = $2, updated_at = $2
+			WHERE id = $1::uuid`, testAcademyApplicationID, acceptedAt); updateErr != nil {
+			return updateErr
+		}
+		_, updateErr := tx.Exec(ctx, `
+			UPDATE academy.seat_reservations
+			SET status = 'confirmed', confirmed_at = $2,
+			    billing_event_id = $3::uuid, updated_at = $2
+			WHERE application_id = $1::uuid`, testAcademyApplicationID, acceptedAt, testAcademyAdminID)
+		return updateErr
+	})
 	if err != nil {
-		t.Fatalf("accept course application: %v", err)
+		t.Fatalf("confirm course application seat: %v", err)
 	}
 
 	enrolledAt := applicationAt.Add(2 * time.Minute)
@@ -511,7 +546,7 @@ func assertAcademyValidLifecycle(
 		t.Fatalf("query Academy lifecycle: %v", err)
 	}
 	if courseStatus != "published" || curriculumStatus != "approved" ||
-		applicationStatus != "accepted" || enrollmentStatus != "active" {
+		applicationStatus != "seat_confirmed" || enrollmentStatus != "active" {
 		t.Errorf(
 			"Academy lifecycle = %q/%q/%q/%q",
 			courseStatus,
@@ -852,34 +887,40 @@ func assertAcademyApplicationConstraints(
 	_, err = database.Exec(ctx, `
 		INSERT INTO academy.applications (
 		    cohort_id, course_id, applicant_user_id, status,
-		    submitted_at, decided_at, decided_by_user_id,
-		    decision_reason, created_at, updated_at
+		    submitted_at, created_at, updated_at
 		) VALUES (
-		    $1::uuid, $2::uuid, $3::uuid, 'rejected',
-		    $4, $5, $6::uuid, '', $4, $5
+		    $1::uuid, $2::uuid, $3::uuid, 'expired',
+		    $4, $4, $5
 		)`,
 		testAcademyCohortID,
 		testAcademyCourseID,
 		testAcademyOtherInstructorID,
 		applicationAt,
 		applicationAt.Add(time.Minute),
-		testAcademyAdminID,
 	)
-	assertPostgreSQLCode(t, err, "23514", "rejected application without reason")
+	assertPostgreSQLCode(t, err, "23514", "expired application without expiration time")
 
-	_, err = database.Exec(ctx, `
-		INSERT INTO academy.applications (
-		    id, cohort_id, course_id, applicant_user_id,
-		    submitted_at, created_at, updated_at
-		) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $5, $5)`,
-		testAcademyOtherApplicationID,
-		testAcademyCohortID,
-		testAcademyCourseID,
-		testAcademyOtherInstructorID,
-		applicationAt,
-	)
+	err = runAcademyTransaction(ctx, database, func(tx pgx.Tx) error {
+		if _, insertErr := tx.Exec(ctx, `
+			INSERT INTO academy.applications (
+			    id, cohort_id, course_id, applicant_user_id,
+			    submitted_at, created_at, updated_at
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $5, $5)`,
+			testAcademyOtherApplicationID, testAcademyCohortID, testAcademyCourseID,
+			testAcademyOtherInstructorID, applicationAt); insertErr != nil {
+			return insertErr
+		}
+		_, insertErr := tx.Exec(ctx, `
+			INSERT INTO academy.seat_reservations (
+			    application_id, cohort_id, course_id, user_id,
+			    reserved_at, expires_at, created_at, updated_at
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $5, $5)`,
+			testAcademyOtherApplicationID, testAcademyCohortID, testAcademyCourseID,
+			testAcademyOtherInstructorID, applicationAt, applicationAt.Add(2*time.Hour))
+		return insertErr
+	})
 	if err != nil {
-		t.Fatalf("insert second submitted application: %v", err)
+		t.Fatalf("insert second application and reservation: %v", err)
 	}
 }
 
@@ -904,19 +945,24 @@ func assertAcademyEnrollmentConstraints(
 		)
 		return err
 	})
-	assertPostgreSQLCode(t, err, "23514", "enrollment from submitted application")
+	assertPostgreSQLCode(t, err, "23514", "enrollment from payment-pending application")
 
-	_, err = database.Exec(ctx, `
-		UPDATE academy.applications
-		SET status = 'accepted', decided_at = $2,
-		    decided_by_user_id = $3::uuid, updated_at = $2
-		WHERE id = $1::uuid`,
-		testAcademyOtherApplicationID,
-		enrolledAt,
-		testAcademyAdminID,
-	)
+	err = runAcademyTransaction(ctx, database, func(tx pgx.Tx) error {
+		if _, updateErr := tx.Exec(ctx, `
+			UPDATE academy.applications
+			SET status = 'seat_confirmed', payment_confirmed_at = $2, updated_at = $2
+			WHERE id = $1::uuid`, testAcademyOtherApplicationID, enrolledAt); updateErr != nil {
+			return updateErr
+		}
+		_, updateErr := tx.Exec(ctx, `
+			UPDATE academy.seat_reservations
+			SET status = 'confirmed', confirmed_at = $2,
+			    billing_event_id = $3::uuid, updated_at = $2
+			WHERE application_id = $1::uuid`, testAcademyOtherApplicationID, enrolledAt, testAcademyOtherApplicationID)
+		return updateErr
+	})
 	if err != nil {
-		t.Fatalf("accept second course application: %v", err)
+		t.Fatalf("confirm second course application: %v", err)
 	}
 
 	_, err = database.Exec(ctx, `

@@ -144,14 +144,14 @@ Identity, Academy, Billing, Admin, events, and notifications.
 | ENR-001 | Define course, cohort, application, and enrollment models | DONE | Milestone 2 |
 | ENR-002 | Create initial `academy` schema migrations | DONE | ENR-001 |
 | ENR-003 | Implement course and cohort administration | DONE | ENR-002 |
-| ENR-004 | Implement Academy application and enrollment workflows | DONE | ENR-002 |
+| ENR-004 | Implement Academy application and enrollment workflows | IN PROGRESS | ENR-002 |
 | BIL-001 | Define payment, transaction, receipt, and allocation models | TODO | Milestone 2 |
 | BIL-002 | Create initial `billing` schema migrations | TODO | BIL-001 |
 | BIL-003 | Implement Paystack adapter and payment initialization | TODO | BIL-002 |
 | BIL-004 | Implement signed, idempotent Paystack webhook processing | TODO | BIL-003, FND-005 |
 | BIL-005 | Publish `billing.payment.received.v1` | TODO | BIL-004 |
-| ENR-005 | Activate enrollment from verified payment events | TODO | BIL-005 |
-| ENR-006 | Send enrollment notification through a Platform port | TODO | ENR-005 |
+| ENR-005 | Activate enrollment and student Identity from verified payment events | TODO | BIL-005 |
+| ENR-006 | Send secure account-setup and enrollment notification through Platform ports | TODO | ENR-005 |
 | ENR-007 | Publish OpenAPI contracts for the vertical slice | TODO | ENR-003, ENR-006 |
 | ENR-008 | Add full integration and end-to-end tests | TODO | ENR-007 |
 
@@ -161,12 +161,13 @@ Exit criteria:
 Admin creates a cohort and its courses
 → admin assigns an instructor to every course
 → instructor submits curriculum and admin approves it
-→ applicant registers and selects a published course
+→ applicant registers, selects a published course, and receives a bounded seat reservation
 → Paystack payment completes
 → Billing records the transaction
 → outbox delivers PaymentReceived
-→ Academy activates enrollment
-→ notification is sent
+→ Academy idempotently confirms the reserved seat and activates enrollment
+→ Identity provisions student access with a one-time setup secret
+→ the setup and enrollment notification is sent without emailing a password
 → student can access the selected course within the cohort
 ```
 
@@ -293,6 +294,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 3 — Paid Enrollment Vertical Slice**
 
-Current task: **None — ENR-004 complete**
+Current task: **ENR-004 — Correct the Academy workflow for self-service paid enrollment**
 
 Next queued task: **BIL-001 — Define payment, transaction, receipt, and allocation models**

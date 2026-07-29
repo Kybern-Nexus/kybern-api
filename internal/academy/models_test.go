@@ -215,37 +215,34 @@ func TestCohortRejectsInvalidModelsAndSkippedTransitions(t *testing.T) {
 	}
 }
 
-func TestApplicationDecisionAndWithdrawalLifecycles(t *testing.T) {
-	t.Run("accept", func(t *testing.T) {
+func TestApplicationPaymentLifecycle(t *testing.T) {
+	t.Run("payment confirms seat", func(t *testing.T) {
 		application := newTestApplication(t)
 		at := application.UpdatedAt.Add(time.Minute)
-		if err := application.Accept(testReviewerID, at); err != nil {
-			t.Fatalf("Accept() error = %v", err)
-		}
-		if application.Status != ApplicationStatusAccepted || application.DecidedAt == nil ||
-			application.DecidedByUserID == nil || *application.DecidedByUserID != testReviewerID {
-			t.Errorf("accepted application = %+v", application)
+		requireNoError(t, application.ConfirmSeat(at))
+		if application.Status != ApplicationStatusSeatConfirmed || application.PaymentConfirmedAt == nil {
+			t.Errorf("confirmed application = %+v", application)
 		}
 		assertInvalidAcademyTransition(t, application.Withdraw(at.Add(time.Minute)))
 	})
 
-	t.Run("reject", func(t *testing.T) {
+	t.Run("expired checkout can renew", func(t *testing.T) {
 		application := newTestApplication(t)
 		at := application.UpdatedAt.Add(time.Minute)
-		if err := application.Reject(testReviewerID, "Prerequisite not completed", at); err != nil {
-			t.Fatalf("Reject() error = %v", err)
+		requireNoError(t, application.Expire(at))
+		if application.Status != ApplicationStatusExpired || application.ExpiredAt == nil {
+			t.Errorf("expired application = %+v", application)
 		}
-		if application.Status != ApplicationStatusRejected || application.DecisionReason == "" {
-			t.Errorf("rejected application = %+v", application)
+		requireNoError(t, application.Renew(at.Add(time.Minute)))
+		if application.Status != ApplicationStatusPaymentPending || application.ExpiredAt != nil {
+			t.Errorf("renewed application = %+v", application)
 		}
 	})
 
-	t.Run("withdraw", func(t *testing.T) {
+	t.Run("applicant withdraws", func(t *testing.T) {
 		application := newTestApplication(t)
 		at := application.UpdatedAt.Add(time.Minute)
-		if err := application.Withdraw(at); err != nil {
-			t.Fatalf("Withdraw() error = %v", err)
-		}
+		requireNoError(t, application.Withdraw(at))
 		if application.Status != ApplicationStatusWithdrawn || application.WithdrawnAt == nil {
 			t.Errorf("withdrawn application = %+v", application)
 		}
@@ -262,7 +259,7 @@ func TestApplicationRejectsInvalidStateAndPreservesOnFailure(t *testing.T) {
 		{name: "application ID", mutate: func(application *Application) { application.ID = "bad" }, field: "application_id"},
 		{name: "applicant ID", mutate: func(application *Application) { application.ApplicantUserID = "bad" }, field: "applicant_user_id"},
 		{name: "unsupported status", mutate: func(application *Application) { application.Status = "waitlisted" }, field: "application_status"},
-		{name: "submitted with decision", mutate: func(application *Application) { at := application.UpdatedAt; application.DecidedAt = &at }, field: "application_status"},
+		{name: "pending with confirmation", mutate: func(application *Application) { at := application.UpdatedAt; application.PaymentConfirmedAt = &at }, field: "application_status"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -273,21 +270,19 @@ func TestApplicationRejectsInvalidStateAndPreservesOnFailure(t *testing.T) {
 	}
 
 	before := valid
-	err := valid.Reject(testReviewerID, " ", valid.UpdatedAt.Add(time.Minute))
-	assertInvalidAcademyField(t, err, "decision_reason")
+	err := valid.Renew(valid.UpdatedAt.Add(time.Minute))
+	assertInvalidAcademyTransition(t, err)
 	if !reflect.DeepEqual(valid, before) {
-		t.Error("invalid rejection mutated application")
+		t.Error("invalid renewal mutated application")
 	}
-	err = valid.Accept("bad", valid.UpdatedAt.Add(time.Minute))
-	assertInvalidAcademyField(t, err, "decided_by_user_id")
 }
 
-func TestEnrollmentRequiresAcceptedApplication(t *testing.T) {
+func TestEnrollmentRequiresPaymentConfirmedApplication(t *testing.T) {
 	application := newTestApplication(t)
 	_, err := NewEnrollment(testEnrollmentID, application, application.UpdatedAt)
 	assertInvalidAcademyField(t, err, "application_status")
 
-	requireNoError(t, application.Accept(testReviewerID, application.UpdatedAt.Add(time.Minute)))
+	requireNoError(t, application.ConfirmSeat(application.UpdatedAt.Add(time.Minute)))
 	enrollment, err := NewEnrollment(testEnrollmentID, application, application.UpdatedAt.Add(time.Minute))
 	if err != nil {
 		t.Fatalf("NewEnrollment() error = %v", err)
@@ -526,12 +521,27 @@ func newApprovedCurriculum(
 func newTestEnrollment(t *testing.T) Enrollment {
 	t.Helper()
 	application := newTestApplication(t)
-	requireNoError(t, application.Accept(testReviewerID, application.UpdatedAt.Add(time.Minute)))
+	requireNoError(t, application.ConfirmSeat(application.UpdatedAt.Add(time.Minute)))
 	enrollment, err := NewEnrollment(testEnrollmentID, application, application.UpdatedAt.Add(time.Minute))
 	if err != nil {
 		t.Fatalf("NewEnrollment() error = %v", err)
 	}
 	return enrollment
+}
+
+func newTestPendingApplicationReservation(t *testing.T) (Application, SeatReservation) {
+	t.Helper()
+	application := newTestApplication(t)
+	reservation, err := NewSeatReservation(
+		workflowReservationID,
+		application,
+		application.CreatedAt,
+		application.CreatedAt.Add(defaultSeatReservationDuration),
+	)
+	if err != nil {
+		t.Fatalf("NewSeatReservation() error = %v", err)
+	}
+	return application, reservation
 }
 
 func assertInvalidAcademyField(t *testing.T, err error, field string) {
