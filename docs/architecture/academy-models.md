@@ -28,9 +28,9 @@ cohort rather than being a global reusable course definition.
 
 Academy defines its own identifier types and never imports Identity domain
 entities. User IDs are stable cross-module references, not copied user records.
-ENR-003 must verify administrator and instructor capabilities through a narrow
-Identity port; Academy does not query `auth` tables or create cross-schema user
-foreign keys.
+The administration service verifies administrator and instructor capabilities
+through a narrow permission-evaluation port; Academy does not query `auth`
+tables or create cross-schema user foreign keys.
 
 Billing remains the only financial source of truth. Academy contains no payment
 amount, transaction, gateway reference, webhook receipt, or Paystack state. A
@@ -164,7 +164,33 @@ Migration `000005_academy_models` adds reversible constraints for:
 - enrollments retaining the accepted application, course, cohort, and user.
 
 Database constraints enforce structural relationships and lifecycle consistency;
-ENR-003 and ENR-004 add repositories plus administrator, instructor, applicant,
-and learner authorization use cases.
+ENR-003 adds the administrator/instructor repository and authorization use cases,
+while ENR-004 adds applicant and learner workflows.
 ENR-005 activates pending enrollment only from a verified, idempotently consumed
 Billing outcome.
+
+## Administration application boundary
+
+`AdministrationService` implements the ENR-003 course/cohort control plane. It
+uses four stable, least-privilege Identity permission keys:
+
+- `academy.cohort.administer` controls cohort creation and lifecycle;
+- `academy.course.administer` controls course creation, instructor assignment,
+  lead replacement, publication, and archive;
+- `academy.curriculum.manage` permits an actively assigned instructor to create,
+  clone, submit, and resubmit only that course's curriculum; and
+- `academy.curriculum.review` permits an administrator to request changes or
+  approve submitted curriculum, subject to author/reviewer separation.
+
+Course creation and its required lead, lead replacement, curriculum review, and
+every state mutation plus its outbox event commit in one PostgreSQL transaction.
+Optimistic `updated_at` comparisons reject lost writes with a typed concurrent
+update error. Repository reads reconstruct and validate domain models; list
+queries are capped at 100 records until ENR-007 defines public pagination.
+
+Opening cohort applications additionally requires a published course. Target
+instructors must hold the curriculum-management permission before assignment,
+and curriculum changes require both that Identity capability and an active
+Academy assignment for the exact course. Event payloads contain only stable IDs,
+bounded state, and operation metadata—never email addresses or curriculum
+content.
