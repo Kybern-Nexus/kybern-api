@@ -139,6 +139,7 @@ type InvitationStore interface {
 	RevokeInvitation(
 		ctx context.Context,
 		invitationID OneTimeSecretID,
+		revokedBy UserID,
 		revokedAt time.Time,
 		reason string,
 	) (OneTimeSecret, error)
@@ -435,7 +436,8 @@ func (service *InvitationService) Revoke(
 		return ErrInvitationForbidden
 	}
 	_, err = service.store.RevokeInvitation(
-		ctx, input.InvitationID, service.clock.Now().UTC(), input.Reason,
+		ctx, input.InvitationID, input.RevokedBy,
+		service.clock.Now().UTC(), input.Reason,
 	)
 	if errors.Is(err, ErrOneTimeSecretNotUsable) {
 		return ErrInvalidInvitation

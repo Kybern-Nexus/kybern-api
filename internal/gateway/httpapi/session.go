@@ -17,9 +17,10 @@ var ErrInvalidSessionMiddleware = errors.New(
 // Require. Public and operational routes therefore never depend on session
 // storage merely because a browser happens to carry a stale cookie.
 type SessionMiddleware struct {
-	logger   *slog.Logger
-	policy   *BrowserPolicy
-	verifier gatewayauth.SessionVerifier
+	logger            *slog.Logger
+	policy            *BrowserPolicy
+	verifier          gatewayauth.SessionVerifier
+	securityTelemetry IdentitySecurityTelemetry
 }
 
 func NewSessionMiddleware(
@@ -74,10 +75,12 @@ func (middleware *SessionMiddleware) require(
 		rawSessionSecret, err := middleware.policy.ReadSessionSecret(r)
 		switch {
 		case errors.Is(err, ErrMissingSessionCookie):
-			middleware.reject(w, r, "missing_cookie", false)
+			middleware.observeSecurity(r, false, "failure", "invalid_session")
+			middleware.reject(w, r, false)
 			return
 		case errors.Is(err, ErrInvalidSessionCookie):
-			middleware.reject(w, r, "invalid_cookie", true)
+			middleware.observeSecurity(r, false, "failure", "invalid_session")
+			middleware.reject(w, r, true)
 			return
 		case err != nil:
 			middleware.unavailable(w, r, "read_cookie", err)
@@ -89,11 +92,13 @@ func (middleware *SessionMiddleware) require(
 			rawCSRFSecret, csrfErr := middleware.policy.ReadBrowserMutationCSRF(r)
 			switch {
 			case errors.Is(csrfErr, ErrUntrustedBrowserOrigin):
+				middleware.observeSecurity(r, true, "failure", "origin_denied")
 				WriteError(w, http.StatusForbidden, APIError{
 					Code: "ORIGIN_DENIED", Message: "The browser origin is not trusted.",
 				})
 				return
 			case errors.Is(csrfErr, ErrMissingCSRFToken), errors.Is(csrfErr, ErrInvalidCSRFToken):
+				middleware.observeSecurity(r, true, "failure", "csrf_missing")
 				WriteError(w, http.StatusForbidden, APIError{
 					Code: "CSRF_VALIDATION_FAILED", Message: "CSRF validation failed.",
 				})
@@ -112,13 +117,15 @@ func (middleware *SessionMiddleware) require(
 		}
 		switch {
 		case errors.Is(err, gatewayauth.ErrInvalidCSRF):
+			middleware.observeSecurity(r, true, "failure", "invalid_csrf")
 			WriteError(w, http.StatusForbidden, APIError{
 				Code: "CSRF_VALIDATION_FAILED", Message: "CSRF validation failed.",
 			})
 			return
 		case errors.Is(err, gatewayauth.ErrMissingSession),
 			errors.Is(err, gatewayauth.ErrInvalidSession):
-			middleware.reject(w, r, "invalid_session", true)
+			middleware.observeSecurity(r, mutation, "failure", "invalid_session")
+			middleware.reject(w, r, true)
 			return
 		case err != nil:
 			middleware.unavailable(w, r, "verify_session", err)
@@ -132,16 +139,43 @@ func (middleware *SessionMiddleware) require(
 			)
 			return
 		}
+		middleware.observeSecurity(r, mutation, "success", "authenticated")
 
 		ctx := gatewayauth.WithPrincipal(r.Context(), principal)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
+func (middleware *SessionMiddleware) observeSecurity(
+	r *http.Request,
+	mutation bool,
+	outcome string,
+	reason string,
+) {
+	operation := "session_verify"
+	if mutation {
+		operation = "csrf_verify"
+	}
+	if middleware.securityTelemetry != nil {
+		middleware.securityTelemetry.RecordIdentitySecurity(
+			r.Context(), operation, outcome, reason,
+		)
+	}
+	if outcome == "success" {
+		return
+	}
+	attributes := append(
+		requestLogAttributes(r),
+		"operation", operation,
+		"outcome", outcome,
+		"reason", reason,
+	)
+	middleware.logger.Warn("identity security operation", attributes...)
+}
+
 func (middleware *SessionMiddleware) reject(
 	w http.ResponseWriter,
 	r *http.Request,
-	reason string,
 	clearCookie bool,
 ) {
 	if clearCookie {
@@ -151,10 +185,6 @@ func (middleware *SessionMiddleware) reject(
 				append(requestLogAttributes(r), "error", err)...,
 			)
 		}
-		middleware.logger.Warn(
-			"session authentication rejected",
-			append(requestLogAttributes(r), "reason", reason)...,
-		)
 	}
 	WriteError(
 		w,

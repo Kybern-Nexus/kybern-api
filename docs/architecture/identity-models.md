@@ -108,9 +108,11 @@ Evaluation requires an active user, an unrevoked assignment whose grant and
 expiry window contains that time, and a role-permission grant that has already
 taken effect. Missing users and unknown stable permission keys return typed
 errors; inactive, expired, revoked, or unassigned users are ordinary denials.
-The evaluator fails closed on every storage error. Audit events and aggregated
-authorization outcome telemetry remain IDN-013 work so they can be emitted by
-use cases with safe business context.
+The evaluator fails closed on every storage error. Privileged invitation
+acceptance publishes the resulting role assignment atomically. Future direct
+role and permission administration must likewise go through an application use
+case that supplies actor context and publishes the catalogue change event; raw
+repository calls are not an auditable administration API.
 
 An active password credential with `must_change_at_next_login=true` suppresses
 all platform permission grants. The authenticated user may reach the dedicated
@@ -166,8 +168,10 @@ secret only returns the non-enumerating `ErrSessionNotUsable` result.
 Current-session logout, family revocation, and user-wide revocation are
 separate repository operations. Safe reason codes reach the use-case layer;
 raw secrets never reach logs, metrics, traces, events, or repository errors.
-Security-event publication and outcome telemetry remain IDN-013 work so they
-can be emitted with business context rather than from the persistence adapter.
+Session rotation, logout, and suspicious refresh replay now publish validated
+security audit records inside the same PostgreSQL transaction as the lineage
+mutation. Successful replay recording is committed before
+`ErrSessionReplayDetected` crosses the application boundary.
 
 ## Authentication application layer
 
@@ -336,3 +340,22 @@ errors are reduced to a safe SQLSTATE-based failure so server diagnostics
 cannot leak a hash, session secret, or login address. Use-case metrics and
 structured logs belong above the adapter, where an operation has business
 meaning and can be recorded without sensitive values.
+
+## Security audit and telemetry
+
+Identity persists `identity.security.recorded.v1` through the shared
+transactional outbox. Successful authentication and state-changing operations
+enqueue their audit record in the authoritative state transaction; rejected
+login attempts enqueue a separate event with either the known stable user ID or
+the fixed anonymous subject. The event model cannot represent submitted login
+addresses, credentials, hashes, raw session/CSRF secrets, or one-time tokens.
+
+The Gateway records matching structured security-operation logs with request
+and trace correlation plus safe stable identifiers. Prometheus-compatible
+`kybern_identity_security_operations_total` telemetry uses only the bounded
+`identity_operation`, `identity_outcome`, and `identity_reason` labels. User,
+session, IP, user-agent, and email values are deliberately excluded from metric
+labels to prevent sensitive data exposure and unbounded cardinality. Telemetry
+observation never changes an Identity use-case result. Public recovery requests
+use the same `request_accepted` telemetry reason whether or not an eligible
+subject exists, preserving the API's non-enumerating contract.

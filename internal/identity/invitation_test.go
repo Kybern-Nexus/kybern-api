@@ -328,6 +328,7 @@ func (store *invitationStoreStub) FindInvitationRole(
 func (store *invitationStoreStub) RevokeInvitation(
 	_ context.Context,
 	id OneTimeSecretID,
+	_ UserID,
 	_ time.Time,
 	_ string,
 ) (OneTimeSecret, error) {

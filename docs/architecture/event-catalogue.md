@@ -26,6 +26,29 @@ Consumers must be idempotent by event ID.
 | `identity.user.suspended.v1` | Access was suspended |
 | `identity.user.reactivated.v1` | Suspended access was restored |
 | `identity.password.changed.v1` | Credentials changed and sessions may require revocation |
+| `identity.security.recorded.v1` | A security-relevant Identity operation was durably recorded |
+
+### Identity security audit payload
+
+`identity.security.recorded.v1` uses a validated payload containing an
+allow-listed `operation`, `outcome`, and safe `reason`, the event time, and only
+the stable actor, user, credential, session, session-family, invitation, or role
+identifiers that exist for that outcome. Bounded client IP and user-agent
+metadata may be included for login and session anomaly investigation.
+
+The payload type intentionally has no fields for email addresses, passwords,
+password hashes, raw session or CSRF secrets, secret digests, or one-time
+tokens. An invalid login for an unknown address uses the fixed
+`identity:anonymous` event subject; the submitted address is never copied into
+the subject or payload.
+
+The initial audited operations are login/session creation, refresh rotation,
+logout revocation, suspicious refresh replay, first-login password change,
+password-reset request/completion, email-verification request/completion, and
+privileged invitation issue/accept/revoke. Invitation acceptance also publishes
+`identity.user.role_changed.v1` and `identity.user.email_verified.v1`;
+first-login and recovered password replacements publish
+`identity.password.changed.v1`.
 
 ## Academy Events
 
@@ -73,6 +96,9 @@ Consumers must be idempotent by event ID.
 ## Delivery Rules
 
 - Business data and outbox records commit in the same PostgreSQL transaction.
+- Identity security audit records commit in the same transaction as the state
+  they describe. Invalid-login audit records use their own bounded transaction
+  because rejected authentication has no business-state transaction.
 - Domain adapters enqueue through the Platform outbox repository using the
   transaction supplied by `database.Pool.WithinTransaction`; the repository
   does not open or commit transactions.

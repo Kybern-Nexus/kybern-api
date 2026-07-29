@@ -43,6 +43,23 @@ func (stub *authenticationUseCasesStub) ChangeFirstLoginPassword(context.Context
 
 type invitationUseCasesStub struct{}
 
+type identitySecurityTelemetryStub struct {
+	operation string
+	outcome   string
+	reason    string
+}
+
+func (stub *identitySecurityTelemetryStub) RecordIdentitySecurity(
+	_ context.Context,
+	operation string,
+	outcome string,
+	reason string,
+) {
+	stub.operation = operation
+	stub.outcome = outcome
+	stub.reason = reason
+}
+
 func (*invitationUseCasesStub) Issue(context.Context, identity.IssueInvitationInput) (identity.CreatedInvitation, error) {
 	return identity.CreatedInvitation{}, nil
 }
@@ -221,7 +238,7 @@ func newIdentityHTTPHandler(
 		t.Fatalf("NewSessionMiddleware() error = %v", err)
 	}
 	api, err := NewIdentityAPI(
-		logger, policy, sessions, authentication, &invitationUseCasesStub{}, recovery, delivery,
+		logger, policy, sessions, authentication, &invitationUseCasesStub{}, recovery, delivery, nil,
 	)
 	if err != nil {
 		t.Fatalf("NewIdentityAPI() error = %v", err)
@@ -243,6 +260,41 @@ func identityHTTPCreatedSession(t *testing.T) identity.CreatedSession {
 	return identity.CreatedSession{
 		Secret: secret, CSRFSecret: csrf,
 		Session: identity.Session{CreatedAt: now, AbsoluteExpiresAt: now.Add(12 * time.Hour)},
+	}
+}
+
+func TestIdentitySecurityObservationUsesBoundedLabelsAndSafeLogs(t *testing.T) {
+	var logs bytes.Buffer
+	telemetry := &identitySecurityTelemetryStub{}
+	api := &IdentityAPI{
+		logger:            slog.New(slog.NewJSONHandler(&logs, nil)),
+		securityTelemetry: telemetry,
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/login", nil)
+	api.observeSecurity(
+		request,
+		identity.SecurityOperationLogin,
+		identity.SecurityReasonAuthenticated,
+		identity.ErrInvalidCredentials,
+	)
+	if telemetry.operation != "login" || telemetry.outcome != "failure" ||
+		telemetry.reason != "invalid_credentials" {
+		t.Fatalf("security metric = %+v", telemetry)
+	}
+	for _, sensitive := range []string{
+		"submitted@example.com",
+		"correct horse battery staple",
+		"raw-session-secret",
+		"raw-csrf-secret",
+		"one-time-token",
+	} {
+		if strings.Contains(logs.String(), sensitive) {
+			t.Errorf("security log contains sensitive value %q", sensitive)
+		}
+	}
+	if !strings.Contains(logs.String(), `"operation":"login"`) ||
+		!strings.Contains(logs.String(), `"reason":"invalid_credentials"`) {
+		t.Errorf("security log = %s", logs.String())
 	}
 }
 

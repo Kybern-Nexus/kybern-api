@@ -103,10 +103,10 @@ paths:
     get:
       tags: [Operational]
       operationId: getMetrics
-      summary: Scrape process and HTTP telemetry
+      summary: Scrape process, HTTP, and security telemetry
       responses:
         "200":
-          description: Prometheus-compatible process and HTTP metrics.
+          description: Prometheus-compatible process, HTTP, and bounded Identity security metrics.
           headers:
             X-Request-ID:
               $ref: "#/components/headers/RequestID"
