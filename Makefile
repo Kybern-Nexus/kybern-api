@@ -1,9 +1,10 @@
-.PHONY: build test test-race test-migrations test-outbox test-worker test-redis test-integration vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
+.PHONY: build test test-race test-migrations test-outbox test-worker test-redis test-integration test-identity-e2e vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
 
 MIGRATION_TEST_DATABASE_URL ?= postgres://kybern:kybern_local@localhost:5435/kybern_v2?sslmode=disable
 OUTBOX_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
 WORKER_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
 REDIS_TEST_URL ?= redis://localhost:6380/0
+IDENTITY_E2E_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
 OPENAPI_FORMAT ?= text
 
 build:
@@ -29,6 +30,9 @@ test-redis:
 
 test-integration:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -race -count=1 -run 'Against(PostgreSQL|Redis)$$' ./...
+
+test-identity-e2e:
+	TEST_DATABASE_URL='$(IDENTITY_E2E_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestIdentityAPIEndToEndAgainstPostgreSQL$$' -v ./internal/gateway/httpapi
 
 vet:
 	go vet ./...
