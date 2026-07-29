@@ -144,7 +144,7 @@ Identity, Academy, Billing, Admin, events, and notifications.
 | ENR-001 | Define course, cohort, application, and enrollment models | DONE | Milestone 2 |
 | ENR-002 | Create initial `academy` schema migrations | DONE | ENR-001 |
 | ENR-003 | Implement course and cohort administration | DONE | ENR-002 |
-| ENR-004 | Implement Academy application and enrollment workflows | IN PROGRESS | ENR-002 |
+| ENR-004 | Implement Academy application and enrollment workflows | DONE | ENR-002 |
 | BIL-001 | Define payment, transaction, receipt, and allocation models | TODO | Milestone 2 |
 | BIL-002 | Create initial `billing` schema migrations | TODO | BIL-001 |
 | BIL-003 | Implement Paystack adapter and payment initialization | TODO | BIL-002 |
@@ -293,6 +293,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 3 — Paid Enrollment Vertical Slice**
 
-Current task: **ENR-004 — Implement Academy application and enrollment workflows**
+Current task: **None — ENR-004 complete**
 
 Next queued task: **BIL-001 — Define payment, transaction, receipt, and allocation models**
