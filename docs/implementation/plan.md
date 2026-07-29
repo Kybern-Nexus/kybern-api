@@ -124,7 +124,7 @@ future product users.
 | IDN-013 | Add audit events and security telemetry | DONE | IDN-007, FND-005 |
 | IDN-014 | Add API and end-to-end Identity tests | DONE | IDN-012 |
 
-Exit criteria:
+Exit criteria: complete.
 
 - Admin and student identities use one authentication system.
 - Sessions are revocable and safely rotated.
@@ -141,7 +141,7 @@ Identity, Academy, Billing, Admin, events, and notifications.
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
-| ENR-001 | Define course, cohort, application, and enrollment models | TODO | Milestone 2 |
+| ENR-001 | Define course, cohort, application, and enrollment models | IN PROGRESS | Milestone 2 |
 | ENR-002 | Create initial `academy` schema migrations | TODO | ENR-001 |
 | ENR-003 | Implement course and cohort administration | TODO | ENR-002 |
 | ENR-004 | Implement Academy application and enrollment workflows | TODO | ENR-002 |
@@ -289,8 +289,8 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Current milestone: **Milestone 2 — Identity and Access**
+Current milestone: **Milestone 3 — Paid Enrollment Vertical Slice**
 
-Current task: **None — IDN-014 complete**
+Current task: **ENR-001 — Define course, cohort, application, and enrollment models**
 
-Next queued task: **None — complete the Milestone 2 exit review after IDN-014**
+Next queued task: **ENR-002 — Create initial `academy` schema migrations**
