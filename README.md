@@ -212,6 +212,25 @@ schema. Redis integration tests use `integration.NewRedis` and create one or
 more namespaced clients from the returned harness. Cleanup is automatic through
 the Go test lifecycle, including when a test fails.
 
+The Identity API end-to-end suite runs the real Gateway handler chain and
+production Identity services against an isolated, fully migrated PostgreSQL
+database. A capture-only notification adapter stands in for the future email
+provider, so invitation and recovery tokens are available only at the delivery
+boundary and never through HTTP responses. The suite covers administrator and
+student sessions, CSRF and cookie rotation, privileged instructor invitations,
+first-login password replacement, authorization denial and invitation
+revocation, email verification, password reset, session revocation, single-use
+tokens, durable audit/domain events, and secret-safe responses and logs.
+
+With Compose PostgreSQL available on port `5435`, run only this journey with:
+
+```sh
+make test-identity-e2e
+```
+
+The test creates and force-drops its own temporary database; it does not add
+users, sessions, tokens, or outbox events to the main `kybern_v2` database.
+
 GitHub Actions runs three independent CI jobs on pull requests and pushes to
 `main`:
 

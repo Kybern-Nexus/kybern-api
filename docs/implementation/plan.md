@@ -122,7 +122,7 @@ future product users.
 | IDN-011 | Implement password reset and email verification | DONE | IDN-007 |
 | IDN-012 | Publish Identity OpenAPI contracts | DONE | IDN-007, FND-012 |
 | IDN-013 | Add audit events and security telemetry | DONE | IDN-007, FND-005 |
-| IDN-014 | Add API and end-to-end Identity tests | TODO | IDN-012 |
+| IDN-014 | Add API and end-to-end Identity tests | IN PROGRESS | IDN-012 |
 
 Exit criteria:
 
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 2 — Identity and Access**
 
-Current task: **None — IDN-013 complete**
+Current task: **IDN-014 — Add API and end-to-end Identity tests**
 
-Next queued task: **IDN-014 — Add API and end-to-end Identity tests**
+Next queued task: **None — complete the Milestone 2 exit review after IDN-014**
