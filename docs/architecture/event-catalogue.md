@@ -54,6 +54,15 @@ first-login and recovered password replacements publish
 
 | Event | Purpose |
 |---|---|
+| `academy.cohort.created.v1` | An administrator created a draft cohort |
+| `academy.cohort.status_changed.v1` | An administrator advanced or cancelled a cohort lifecycle |
+| `academy.course.created.v1` | An administrator created a cohort-owned draft course |
+| `academy.course.status_changed.v1` | An administrator published or archived a course |
+| `academy.course.instructor_assigned.v1` | An administrator attached a lead or assistant instructor to a course |
+| `academy.course.lead_replaced.v1` | An administrator atomically revoked and replaced the current course lead |
+| `academy.curriculum.version_created.v1` | An assigned instructor created an independent draft or approved-source clone |
+| `academy.curriculum.submitted.v1` | An assigned curriculum author submitted or resubmitted a version for review |
+| `academy.curriculum.reviewed.v1` | An authorized reviewer requested changes or approved a submitted version |
 | `academy.application.submitted.v1` | A user selected a course within an open cohort |
 | `academy.enrollment.created.v1` | A user was attached to a course within a cohort |
 | `academy.enrollment.activated.v1` | Enrollment became usable |
@@ -66,6 +75,13 @@ first-login and recovered password replacements publish
 | `academy.attendance.recorded.v1` | Student attendance was recorded |
 | `academy.capstone.submitted.v1` | A capstone entered review |
 | `academy.graduation.approved.v1` | A student graduated |
+
+Academy administration payloads contain the operation, actor ID, affected
+Academy IDs, resulting status or review decision, and instructor/source IDs when
+applicable. They deliberately exclude Identity profiles, email addresses,
+curriculum content, and free-form review feedback. The state mutation and event
+insert share one PostgreSQL transaction; a failed event insert rolls the
+administration mutation back.
 
 ## Billing Events
 
