@@ -169,6 +169,30 @@ while ENR-004 adds applicant and learner workflows.
 ENR-005 activates pending enrollment only from a verified, idempotently consumed
 Billing outcome.
 
+## Application and enrollment workflow boundary
+
+`ApplicationEnrollmentService` implements ENR-004. It verifies an applicant is
+an active Identity user through a narrow port, then atomically persists a
+course-scoped application and `academy.application.submitted.v1`. Migration
+`000006_academy_application_uniqueness` makes one application per user and
+course a database invariant, including under concurrent submissions. Only the
+applicant may withdraw their submitted application.
+
+Application review uses `academy.application.review`. Acceptance locks the
+cohort, enforces its capacity against all non-cancelled enrollments, updates the
+application, creates exactly one pending enrollment, and enqueues both status
+and creation events in one transaction. Rejection requires a bounded reason and
+does not create an enrollment.
+
+Post-activation lifecycle administration uses
+`academy.enrollment.administer`, optimistic `updated_at` comparisons, and
+atomic status events. It covers suspension, reactivation, completion, and
+cancellation. The service deliberately refuses to turn a pending enrollment
+active: first activation belongs exclusively to ENR-005 after a verified
+Billing event. Repository list reads are capped at 100 records until ENR-007
+defines public pagination. Event payloads contain stable IDs and bounded status
+metadata, not email addresses or application prose.
+
 ## Administration application boundary
 
 `AdministrationService` implements the ENR-003 course/cohort control plane. It

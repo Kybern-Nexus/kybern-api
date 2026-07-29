@@ -34,6 +34,8 @@ Rules:
 - `000005_academy_models` creates cohorts, per-cohort courses and instructor
   assignments, curriculum versions and immutable review decisions,
   course-scoped applications, and enrollments in `academy`.
+- `000006_academy_application_uniqueness` prevents concurrent duplicate
+  applications by the same Identity user for the same cohort-owned course.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -58,6 +60,9 @@ cross-module references without foreign keys from `academy` to `auth`.
 Rolling back `000005` removes only the Academy tables, triggers, and functions;
 the `academy` schema remains owned by `000001`, and Identity and platform data
 are unchanged.
+
+Rolling back `000006` removes only the course/applicant uniqueness constraint;
+it preserves all Academy rows and the rest of the Academy schema.
 
 ## PostgreSQL validation
 

@@ -10,25 +10,26 @@ import (
 )
 
 const (
-	testAcademyCohortID           = "10000000-0000-4000-8000-000000000001"
-	testAcademyCourseID           = "20000000-0000-4000-8000-000000000002"
-	testAcademyLeadAssignmentID   = "30000000-0000-4000-8000-000000000003"
-	testAcademyInstructorID       = "40000000-0000-4000-8000-000000000004"
-	testAcademyAdminID            = "50000000-0000-4000-8000-000000000005"
-	testAcademyCurriculumID       = "60000000-0000-4000-8000-000000000006"
-	testAcademyChangeReviewID     = "70000000-0000-4000-8000-000000000007"
-	testAcademyApprovalReviewID   = "80000000-0000-4000-8000-000000000008"
-	testAcademyApplicationID      = "90000000-0000-4000-8000-000000000009"
-	testAcademyApplicantID        = "a0000000-0000-4000-8000-00000000000a"
-	testAcademyEnrollmentID       = "b0000000-0000-4000-8000-00000000000b"
-	testAcademyOtherCourseID      = "c0000000-0000-4000-8000-00000000000c"
-	testAcademyOtherAssignmentID  = "d0000000-0000-4000-8000-00000000000d"
-	testAcademyOtherCurriculumID  = "e0000000-0000-4000-8000-00000000000e"
-	testAcademyOtherApplicationID = "f0000000-0000-4000-8000-00000000000f"
-	testAcademyReplacementLeadID  = "11000000-0000-4000-8000-000000000011"
-	testAcademyOtherInstructorID  = "12000000-0000-4000-8000-000000000012"
-	testAcademyDraftSourceID      = "13000000-0000-4000-8000-000000000013"
-	testAcademyInvalidCloneID     = "14000000-0000-4000-8000-000000000014"
+	testAcademyCohortID            = "10000000-0000-4000-8000-000000000001"
+	testAcademyCourseID            = "20000000-0000-4000-8000-000000000002"
+	testAcademyLeadAssignmentID    = "30000000-0000-4000-8000-000000000003"
+	testAcademyInstructorID        = "40000000-0000-4000-8000-000000000004"
+	testAcademyAdminID             = "50000000-0000-4000-8000-000000000005"
+	testAcademyCurriculumID        = "60000000-0000-4000-8000-000000000006"
+	testAcademyChangeReviewID      = "70000000-0000-4000-8000-000000000007"
+	testAcademyApprovalReviewID    = "80000000-0000-4000-8000-000000000008"
+	testAcademyApplicationID       = "90000000-0000-4000-8000-000000000009"
+	testAcademyApplicantID         = "a0000000-0000-4000-8000-00000000000a"
+	testAcademyEnrollmentID        = "b0000000-0000-4000-8000-00000000000b"
+	testAcademyOtherCourseID       = "c0000000-0000-4000-8000-00000000000c"
+	testAcademyOtherAssignmentID   = "d0000000-0000-4000-8000-00000000000d"
+	testAcademyOtherCurriculumID   = "e0000000-0000-4000-8000-00000000000e"
+	testAcademyOtherApplicationID  = "f0000000-0000-4000-8000-00000000000f"
+	testAcademyReplacementLeadID   = "11000000-0000-4000-8000-000000000011"
+	testAcademyOtherInstructorID   = "12000000-0000-4000-8000-000000000012"
+	testAcademyDraftSourceID       = "13000000-0000-4000-8000-000000000013"
+	testAcademyInvalidCloneID      = "14000000-0000-4000-8000-000000000014"
+	testAcademyMismatchApplicantID = "15000000-0000-4000-8000-000000000015"
 )
 
 var academyTables = []string{
@@ -843,7 +844,7 @@ func assertAcademyApplicationConstraints(
 		) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $4, $4)`,
 		testAcademyOtherCourseID,
 		testAcademyCourseID,
-		testAcademyApplicantID,
+		testAcademyMismatchApplicantID,
 		applicationAt,
 	)
 	assertPostgreSQLCode(t, err, "23503", "application course/cohort mismatch")
