@@ -23,6 +23,18 @@ type sessionVerifierStub struct {
 	err       error
 	secret    string
 	calls     int
+	csrf      string
+}
+
+func (stub *sessionVerifierStub) VerifyBrowserMutation(
+	_ context.Context,
+	rawSessionSecret string,
+	rawCSRFSecret string,
+) (gatewayauth.Principal, error) {
+	stub.calls++
+	stub.secret = rawSessionSecret
+	stub.csrf = rawCSRFSecret
+	return stub.principal, stub.err
 }
 
 func (stub *sessionVerifierStub) VerifySession(

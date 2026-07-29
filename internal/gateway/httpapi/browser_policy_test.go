@@ -184,6 +184,7 @@ func TestBrowserMutationRequiresTrustedOriginAndSessionBoundCSRF(t *testing.T) {
 	}{
 		{name: "safe request", method: http.MethodGet},
 		{name: "trusted mutation", method: http.MethodPost, origin: "https://admin.example.com", fetchSite: "same-site", csrf: testCSRFSecret},
+		{name: "same-origin mutation", method: http.MethodPost, origin: "https://api.example.com", fetchSite: "same-origin", csrf: testCSRFSecret},
 		{name: "missing origin", method: http.MethodPost, csrf: testCSRFSecret, wantErr: ErrUntrustedBrowserOrigin},
 		{name: "untrusted origin", method: http.MethodPost, origin: "https://attacker.example", csrf: testCSRFSecret, wantErr: ErrUntrustedBrowserOrigin},
 		{name: "cross-site metadata", method: http.MethodPost, origin: "https://admin.example.com", fetchSite: "cross-site", csrf: testCSRFSecret, wantErr: ErrUntrustedBrowserOrigin},
@@ -247,6 +248,16 @@ func TestCORSEnforcesExactCredentialedOriginAndBoundedPreflight(t *testing.T) {
 		t.Error("credentialed CORS used a wildcard origin")
 	}
 
+	sameOrigin := httptest.NewRecorder()
+	sameOriginRequest := httptest.NewRequest(http.MethodGet, "https://api.example.com/docs", nil)
+	sameOriginRequest.Header.Set("Origin", "https://api.example.com")
+	sameOriginRequest.Header.Set("X-Forwarded-Host", "attacker.example")
+	handler.ServeHTTP(sameOrigin, sameOriginRequest)
+	if sameOrigin.Code != http.StatusOK ||
+		sameOrigin.Header().Get("Access-Control-Allow-Origin") != "https://api.example.com" {
+		t.Errorf("same-origin CORS response = %d, %v", sameOrigin.Code, sameOrigin.Header())
+	}
+
 	preflight := httptest.NewRecorder()
 	preflightRequest := httptest.NewRequest(http.MethodOptions, "/v1/resource", nil)
 	preflightRequest.Header.Set("Origin", "https://admin.example.com")
@@ -283,8 +294,8 @@ func TestCORSEnforcesExactCredentialedOriginAndBoundedPreflight(t *testing.T) {
 			t.Errorf("denied CORS status = %d, want 403", recorder.Code)
 		}
 	}
-	if nextCalls != 1 {
-		t.Errorf("next handler calls = %d, want 1", nextCalls)
+	if nextCalls != 2 {
+		t.Errorf("next handler calls = %d, want 2", nextCalls)
 	}
 }
 

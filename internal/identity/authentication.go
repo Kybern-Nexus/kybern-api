@@ -20,6 +20,7 @@ var (
 	// incorrectly authenticated account.
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrInvalidSession     = errors.New("identity session is invalid")
+	ErrInvalidCSRF        = errors.New("identity CSRF token is invalid")
 	ErrAuthenticationBusy = errors.New(
 		"identity password verification capacity is unavailable",
 	)
@@ -509,6 +510,51 @@ func (service *AuthenticationService) VerifySession(
 	session, err := service.verifySession(ctx, rawSessionSecret)
 	if err != nil {
 		return AuthenticatedPrincipal{}, err
+	}
+	return AuthenticatedPrincipal{
+		UserID:    session.UserID,
+		SessionID: session.ID,
+	}, nil
+}
+
+// VerifyBrowserMutation verifies both the durable session and its independent
+// synchronizer token. The CSRF digest remains owned by Identity and is never
+// exposed through the Gateway principal or an API response.
+func (service *AuthenticationService) VerifyBrowserMutation(
+	ctx context.Context,
+	rawSessionSecret string,
+	rawCSRFSecret string,
+) (AuthenticatedPrincipal, error) {
+	if err := service.available(); err != nil {
+		return AuthenticatedPrincipal{}, err
+	}
+	csrfSecret, err := NewCSRFSecret(rawCSRFSecret)
+	if err != nil {
+		return AuthenticatedPrincipal{}, ErrInvalidCSRF
+	}
+	sessionSecret, err := NewSessionSecret(rawSessionSecret)
+	if err != nil {
+		return AuthenticatedPrincipal{}, ErrInvalidSession
+	}
+	session, err := service.store.VerifyBrowserMutation(
+		ctx,
+		sessionSecret,
+		csrfSecret,
+		service.clock.Now().UTC(),
+		service.config.MinimumActivityUpdateInterval,
+	)
+	if errors.Is(err, ErrInvalidCSRF) {
+		return AuthenticatedPrincipal{}, ErrInvalidCSRF
+	}
+	if errors.Is(err, ErrSessionNotUsable) || errors.Is(err, ErrSessionNotFound) {
+		return AuthenticatedPrincipal{}, ErrInvalidSession
+	}
+	if err != nil {
+		return AuthenticatedPrincipal{}, fmt.Errorf(
+			"%w: verify browser session: %w",
+			ErrAuthenticationUnavailable,
+			err,
+		)
 	}
 	return AuthenticatedPrincipal{
 		UserID:    session.UserID,

@@ -26,6 +26,8 @@ type authenticationStoreStub struct {
 	verifiedSession    Session
 	verifyErr          error
 	verifyInterval     time.Duration
+	verifyCSRF         CSRFSecret
+	verifyBrowserErr   error
 	rotateResult       CreatedSession
 	rotateErr          error
 	rotations          []RotateSessionParams
@@ -40,6 +42,21 @@ type authenticationStoreStub struct {
 	changedRevoked     int64
 	changeErr          error
 	passwordChanges    int
+}
+
+func (store *authenticationStoreStub) VerifyBrowserMutation(
+	_ context.Context,
+	_ SessionSecret,
+	csrfSecret CSRFSecret,
+	_ time.Time,
+	interval time.Duration,
+) (Session, error) {
+	store.verifyCSRF = csrfSecret
+	store.verifyInterval = interval
+	if store.verifyBrowserErr != nil {
+		return Session{}, store.verifyBrowserErr
+	}
+	return store.verifiedSession, nil
 }
 
 func (store *authenticationStoreStub) FindLoginIdentity(
@@ -583,6 +600,41 @@ func TestCurrentUserAndPrincipalUseAuthoritativeSessionVerification(t *testing.T
 	}
 	if store.verifyInterval != 5*time.Minute {
 		t.Errorf("activity update interval = %v", store.verifyInterval)
+	}
+}
+
+func TestBrowserMutationVerifiesSessionBoundCSRFDigest(t *testing.T) {
+	now := time.Date(2026, 7, 22, 10, 0, 0, 0, time.UTC)
+	sessionSecret, csrfSecret, err := NewSessionSecretGenerator().Generate()
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	store := &authenticationStoreStub{verifiedSession: Session{
+		ID: SessionID(authTestSessionID), UserID: authTestUserID,
+	}}
+	service := newAuthenticationServiceForTest(
+		t, store, &passwordEngineStub{}, &sequenceIDGenerator{},
+		&fixedAuthenticationClock{now: now}, DefaultAuthenticationConfig(),
+	)
+	principal, err := service.VerifyBrowserMutation(
+		context.Background(), sessionSecret.Encoded(), csrfSecret.Encoded(),
+	)
+	if err != nil || principal.UserID != authTestUserID {
+		t.Fatalf("VerifyBrowserMutation() = %+v, %v", principal, err)
+	}
+	if store.verifyCSRF.Encoded() != csrfSecret.Encoded() {
+		t.Fatal("authentication service did not pass CSRF secret to the store")
+	}
+	_, wrongCSRF, err := NewSessionSecretGenerator().Generate()
+	if err != nil {
+		t.Fatalf("Generate() wrong CSRF error = %v", err)
+	}
+	store.verifyBrowserErr = ErrInvalidCSRF
+	_, err = service.VerifyBrowserMutation(
+		context.Background(), sessionSecret.Encoded(), wrongCSRF.Encoded(),
+	)
+	if !errors.Is(err, ErrInvalidCSRF) {
+		t.Fatalf("wrong CSRF error = %v, want ErrInvalidCSRF", err)
 	}
 }
 

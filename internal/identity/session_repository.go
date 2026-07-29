@@ -285,6 +285,45 @@ func (repository *SessionRepository) VerifyAndRecordActivity(
 	at time.Time,
 	minimumUpdateInterval time.Duration,
 ) (Session, error) {
+	return repository.verifyAndRecordActivity(
+		ctx,
+		secret,
+		nil,
+		at,
+		minimumUpdateInterval,
+	)
+}
+
+// VerifyBrowserMutationAndRecordActivity validates the independent CSRF
+// secret while the durable session row is locked, then records activity only
+// after both credentials pass. A rejected CSRF attempt therefore cannot keep
+// an idle session alive.
+func (repository *SessionRepository) VerifyBrowserMutationAndRecordActivity(
+	ctx context.Context,
+	secret SessionSecret,
+	csrfSecret CSRFSecret,
+	at time.Time,
+	minimumUpdateInterval time.Duration,
+) (Session, error) {
+	if csrfSecret.empty() {
+		return Session{}, ErrInvalidCSRF
+	}
+	return repository.verifyAndRecordActivity(
+		ctx,
+		secret,
+		&csrfSecret,
+		at,
+		minimumUpdateInterval,
+	)
+}
+
+func (repository *SessionRepository) verifyAndRecordActivity(
+	ctx context.Context,
+	secret SessionSecret,
+	csrfSecret *CSRFSecret,
+	at time.Time,
+	minimumUpdateInterval time.Duration,
+) (Session, error) {
 	if err := repository.available(); err != nil {
 		return Session{}, err
 	}
@@ -316,6 +355,10 @@ func (repository *SessionRepository) VerifyAndRecordActivity(
 				current.credentialStatus != CredentialStatusActive ||
 				!current.session.UsableAt(at) {
 				return ErrSessionNotUsable
+			}
+			if csrfSecret != nil &&
+				!csrfSecret.MatchesDigest(current.session.CSRFSecretDigest) {
+				return ErrInvalidCSRF
 			}
 			verified = current.session
 			if at.Sub(current.session.LastSeenAt) < minimumUpdateInterval {

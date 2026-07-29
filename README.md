@@ -274,7 +274,36 @@ Session secrets are read only from the configured cookie. Unsafe browser
 requests must additionally pass exact origin validation and provide the
 session-bound CSRF secret in `X-CSRF-Token`; an explicit `Sec-Fetch-Site:
 cross-site` is rejected as defense in depth. Authentication routes will invoke
-these transport operations when they are introduced by IDN-012.
+these transport operations before invoking state-changing Identity use cases.
+
+## Identity HTTP API
+
+The Gateway publishes the Identity surface under `/v1/auth` and
+`/v1/identity/invitations`. Login and refresh responses return a session-bound
+CSRF token while the independent opaque session secret is written only to the
+configured `HttpOnly` cookie. Current-user reads require the cookie;
+refresh, logout, first-login password changes, invitation issue, and invitation
+revocation additionally require the API's own origin or an explicitly trusted
+frontend origin and a matching
+`X-CSRF-Token`. Identity verifies the CSRF token against the digest stored with
+the durable PostgreSQL session, so neither the digest nor session state crosses
+into Gateway transport models.
+
+Invitation, password-reset, and email-verification raw tokens are handed only
+to the `IdentityDelivery` port. They are never encoded in an HTTP response or
+written to logs. The API Gateway currently starts without a notification
+adapter: token-issuing endpoints therefore fail closed with HTTP 503 before
+creating state, while login, current-user, refresh, logout, invitation
+acceptance, password-reset confirmation, and email-verification confirmation
+remain available. A later notification adapter can satisfy the port without
+changing the Identity HTTP contract.
+
+All Identity request bodies are bounded and decoded strictly as
+`application/json`; unknown fields and multiple JSON values are rejected. The
+Gateway derives client addresses only from the direct network peer and ignores
+forwarded-address headers until a trusted-proxy policy exists. Identity
+responses use `Cache-Control: no-store`, standard API envelopes, and stable
+transport-safe error codes.
 
 ## Distributed Rate Limiting
 

@@ -1,0 +1,538 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+
+	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
+	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+)
+
+const maximumIdentityRequestBytes = 16 * 1024
+
+var (
+	ErrInvalidIdentityAPI      = errors.New("invalid Gateway Identity API")
+	ErrIdentityDeliveryOffline = errors.New("identity delivery is unavailable")
+)
+
+type AuthenticationUseCases interface {
+	Login(context.Context, identity.LoginInput) (identity.LoginResult, error)
+	Refresh(context.Context, identity.RefreshInput) (identity.CreatedSession, error)
+	Logout(context.Context, string) error
+	CurrentUser(context.Context, string) (identity.CurrentUserResult, error)
+	ChangeFirstLoginPassword(
+		context.Context,
+		identity.FirstLoginPasswordChangeInput,
+	) (identity.FirstLoginPasswordChangeResult, error)
+}
+
+type InvitationUseCases interface {
+	Issue(context.Context, identity.IssueInvitationInput) (identity.CreatedInvitation, error)
+	Accept(context.Context, identity.AcceptInvitationInput) (identity.User, error)
+	Revoke(context.Context, identity.RevokeInvitationInput) error
+}
+
+type RecoveryUseCases interface {
+	RequestPasswordReset(context.Context, string) (*identity.PasswordResetDelivery, error)
+	ResetPassword(
+		context.Context,
+		string,
+		[]byte,
+	) (identity.PasswordResetCompletion, error)
+	RequestEmailVerification(
+		context.Context,
+		string,
+	) (*identity.EmailVerificationDelivery, error)
+	VerifyEmail(context.Context, string) (identity.User, error)
+}
+
+// IdentityDelivery is the notification boundary for raw one-time secrets.
+// Implementations must never log or retain the token beyond accepted delivery.
+type IdentityDelivery interface {
+	Ready(context.Context) error
+	DeliverInvitation(context.Context, identity.CreatedInvitation) error
+	DeliverPasswordReset(context.Context, identity.PasswordResetDelivery) error
+	DeliverEmailVerification(context.Context, identity.EmailVerificationDelivery) error
+}
+
+type IdentityAPI struct {
+	logger      *slog.Logger
+	policy      *BrowserPolicy
+	sessions    *SessionMiddleware
+	auth        AuthenticationUseCases
+	invitations InvitationUseCases
+	recovery    RecoveryUseCases
+	delivery    IdentityDelivery
+}
+
+func NewIdentityAPI(
+	logger *slog.Logger,
+	policy *BrowserPolicy,
+	sessions *SessionMiddleware,
+	auth AuthenticationUseCases,
+	invitations InvitationUseCases,
+	recovery RecoveryUseCases,
+	delivery IdentityDelivery,
+) (*IdentityAPI, error) {
+	switch {
+	case logger == nil:
+		return nil, fmt.Errorf("%w: logger is required", ErrInvalidIdentityAPI)
+	case policy == nil:
+		return nil, fmt.Errorf("%w: browser policy is required", ErrInvalidIdentityAPI)
+	case sessions == nil:
+		return nil, fmt.Errorf("%w: session middleware is required", ErrInvalidIdentityAPI)
+	case auth == nil:
+		return nil, fmt.Errorf("%w: authentication use cases are required", ErrInvalidIdentityAPI)
+	case invitations == nil:
+		return nil, fmt.Errorf("%w: invitation use cases are required", ErrInvalidIdentityAPI)
+	case recovery == nil:
+		return nil, fmt.Errorf("%w: recovery use cases are required", ErrInvalidIdentityAPI)
+	default:
+		return &IdentityAPI{
+			logger: logger, policy: policy, sessions: sessions, auth: auth,
+			invitations: invitations, recovery: recovery, delivery: delivery,
+		}, nil
+	}
+}
+
+func (api *IdentityAPI) Register(mux *http.ServeMux) error {
+	if api == nil || mux == nil {
+		return ErrInvalidIdentityAPI
+	}
+	api.route(mux, "POST /v1/auth/login", http.MethodPost, http.HandlerFunc(api.login))
+	api.route(mux, "POST /v1/auth/refresh", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.refresh)))
+	api.route(mux, "POST /v1/auth/logout", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.logout)))
+	api.route(mux, "GET /v1/auth/me", http.MethodGet, api.sessions.Require(http.HandlerFunc(api.currentUser)))
+	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
+	api.route(mux, "POST /v1/auth/password-reset/request", http.MethodPost, http.HandlerFunc(api.requestPasswordReset))
+	api.route(mux, "POST /v1/auth/password-reset/confirm", http.MethodPost, http.HandlerFunc(api.confirmPasswordReset))
+	api.route(mux, "POST /v1/auth/email-verification/request", http.MethodPost, http.HandlerFunc(api.requestEmailVerification))
+	api.route(mux, "POST /v1/auth/email-verification/confirm", http.MethodPost, http.HandlerFunc(api.confirmEmailVerification))
+	api.route(mux, "POST /v1/identity/invitations", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.issueInvitation)))
+	api.route(mux, "POST /v1/identity/invitations/accept", http.MethodPost, http.HandlerFunc(api.acceptInvitation))
+	api.route(mux, "POST /v1/identity/invitations/{invitationID}/revoke", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.revokeInvitation)))
+	return nil
+}
+
+func (api *IdentityAPI) route(
+	mux *http.ServeMux,
+	pattern string,
+	method string,
+	handler http.Handler,
+) {
+	next := handler
+	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	}))
+	path := strings.TrimPrefix(pattern, method+" ")
+	mux.HandleFunc(path, methodNotAllowed(method))
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func (api *IdentityAPI) login(w http.ResponseWriter, r *http.Request) {
+	var request loginRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	password := []byte(request.Password)
+	request.Password = ""
+	defer clear(password)
+	result, err := api.auth.Login(r.Context(), identity.LoginInput{
+		Email: request.Email, Password: password,
+		ClientIP: directPeerIP(r), UserAgent: r.UserAgent(),
+	})
+	if err != nil {
+		api.writeError(w, r, "login", err)
+		return
+	}
+	if err := api.writeCreatedSession(w, result.Session); err != nil {
+		_ = api.auth.Logout(r.Context(), result.Session.Secret.Encoded())
+		api.writeUnavailable(w, r, "write_login_cookie", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, map[string]any{
+		"user":               userResponse(result.User),
+		"csrfToken":          result.Session.CSRFSecret.Encoded(),
+		"sessionExpiresAt":   result.Session.Session.AbsoluteExpiresAt,
+		"mustChangePassword": result.MustChangePassword,
+	})
+}
+
+func (api *IdentityAPI) refresh(w http.ResponseWriter, r *http.Request) {
+	rawSession, err := api.policy.ReadSessionSecret(r)
+	if err != nil {
+		api.writeError(w, r, "read_refresh_cookie", identity.ErrInvalidSession)
+		return
+	}
+	created, err := api.auth.Refresh(r.Context(), identity.RefreshInput{
+		SessionSecret: rawSession,
+		ClientIP:      directPeerIP(r), UserAgent: r.UserAgent(),
+	})
+	if err != nil {
+		api.writeError(w, r, "refresh", err)
+		return
+	}
+	if err := api.writeCreatedSession(w, created); err != nil {
+		_ = api.auth.Logout(r.Context(), created.Secret.Encoded())
+		api.writeUnavailable(w, r, "write_refresh_cookie", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, map[string]any{
+		"csrfToken":        created.CSRFSecret.Encoded(),
+		"sessionExpiresAt": created.Session.AbsoluteExpiresAt,
+	})
+}
+
+func (api *IdentityAPI) logout(w http.ResponseWriter, r *http.Request) {
+	rawSession, _ := api.policy.ReadSessionSecret(r)
+	if err := api.auth.Logout(r.Context(), rawSession); err != nil {
+		api.writeError(w, r, "logout", err)
+		return
+	}
+	if err := api.policy.ClearSessionCookie(w); err != nil {
+		api.writeUnavailable(w, r, "clear_logout_cookie", err)
+		return
+	}
+	WriteSuccess(w, http.StatusNoContent, nil)
+}
+
+func (api *IdentityAPI) currentUser(w http.ResponseWriter, r *http.Request) {
+	rawSession, _ := api.policy.ReadSessionSecret(r)
+	result, err := api.auth.CurrentUser(r.Context(), rawSession)
+	if err != nil {
+		api.writeError(w, r, "current_user", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, map[string]any{
+		"user": userResponse(result.User), "sessionId": string(result.SessionID),
+	})
+}
+
+type firstLoginPasswordRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
+func (api *IdentityAPI) changeFirstLoginPassword(w http.ResponseWriter, r *http.Request) {
+	principal, ok := gatewayauth.PrincipalFromContext(r.Context())
+	if !ok {
+		api.writeUnavailable(w, r, "missing_principal", ErrInvalidIdentityAPI)
+		return
+	}
+	var request firstLoginPasswordRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	currentPassword := []byte(request.CurrentPassword)
+	newPassword := []byte(request.NewPassword)
+	request.CurrentPassword, request.NewPassword = "", ""
+	defer clear(currentPassword)
+	defer clear(newPassword)
+	_, err := api.auth.ChangeFirstLoginPassword(r.Context(), identity.FirstLoginPasswordChangeInput{
+		UserID:          identity.UserID(principal.UserID),
+		CurrentPassword: currentPassword, NewPassword: newPassword,
+	})
+	if err != nil {
+		api.writeError(w, r, "change_first_login_password", err)
+		return
+	}
+	if err := api.policy.ClearSessionCookie(w); err != nil {
+		api.writeUnavailable(w, r, "clear_changed_password_cookie", err)
+		return
+	}
+	WriteSuccess(w, http.StatusNoContent, nil)
+}
+
+type emailRequest struct {
+	Email string `json:"email"`
+}
+
+func (api *IdentityAPI) requestPasswordReset(w http.ResponseWriter, r *http.Request) {
+	var request emailRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	if !api.deliveryReady(w, r, "password_reset_delivery_ready") {
+		return
+	}
+	delivery, err := api.recovery.RequestPasswordReset(r.Context(), request.Email)
+	if err != nil {
+		api.writeError(w, r, "request_password_reset", err)
+		return
+	}
+	if delivery != nil {
+		if err := api.delivery.DeliverPasswordReset(r.Context(), *delivery); err != nil {
+			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "password_reset", "error", err)...)
+		}
+	}
+	writeAccepted(w)
+}
+
+type tokenPasswordRequest struct {
+	Token       string `json:"token"`
+	NewPassword string `json:"newPassword"`
+}
+
+func (api *IdentityAPI) confirmPasswordReset(w http.ResponseWriter, r *http.Request) {
+	var request tokenPasswordRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	password := []byte(request.NewPassword)
+	token := request.Token
+	request.NewPassword, request.Token = "", ""
+	defer clear(password)
+	_, err := api.recovery.ResetPassword(r.Context(), token, password)
+	token = ""
+	if err != nil {
+		api.writeError(w, r, "confirm_password_reset", err)
+		return
+	}
+	WriteSuccess(w, http.StatusNoContent, nil)
+}
+
+func (api *IdentityAPI) requestEmailVerification(w http.ResponseWriter, r *http.Request) {
+	var request emailRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	if !api.deliveryReady(w, r, "email_verification_delivery_ready") {
+		return
+	}
+	delivery, err := api.recovery.RequestEmailVerification(r.Context(), request.Email)
+	if err != nil {
+		api.writeError(w, r, "request_email_verification", err)
+		return
+	}
+	if delivery != nil {
+		if err := api.delivery.DeliverEmailVerification(r.Context(), *delivery); err != nil {
+			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "email_verification", "error", err)...)
+		}
+	}
+	writeAccepted(w)
+}
+
+type tokenRequest struct {
+	Token string `json:"token"`
+}
+
+func (api *IdentityAPI) confirmEmailVerification(w http.ResponseWriter, r *http.Request) {
+	var request tokenRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	user, err := api.recovery.VerifyEmail(r.Context(), request.Token)
+	request.Token = ""
+	if err != nil {
+		api.writeError(w, r, "confirm_email_verification", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, map[string]any{"user": userResponse(user)})
+}
+
+type issueInvitationRequest struct {
+	Email  string                    `json:"email"`
+	Target identity.InvitationTarget `json:"target"`
+}
+
+func (api *IdentityAPI) issueInvitation(w http.ResponseWriter, r *http.Request) {
+	principal, ok := gatewayauth.PrincipalFromContext(r.Context())
+	if !ok {
+		api.writeUnavailable(w, r, "missing_principal", ErrInvalidIdentityAPI)
+		return
+	}
+	var request issueInvitationRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	if !api.deliveryReady(w, r, "invitation_delivery_ready") {
+		return
+	}
+	created, err := api.invitations.Issue(r.Context(), identity.IssueInvitationInput{
+		InvitedBy: identity.UserID(principal.UserID), Email: request.Email, Target: request.Target,
+	})
+	if err != nil {
+		api.writeError(w, r, "issue_invitation", err)
+		return
+	}
+	if err := api.delivery.DeliverInvitation(r.Context(), created); err != nil {
+		api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "invitation", "error", err)...)
+		api.writeUnavailable(w, r, "deliver_invitation", ErrIdentityDeliveryOffline)
+		return
+	}
+	WriteSuccess(w, http.StatusCreated, map[string]any{
+		"invitation": map[string]any{
+			"id":        string(created.Invitation.OneTimeSecretID),
+			"user":      userResponse(created.User),
+			"role":      map[string]string{"key": created.Role.Key, "name": created.Role.Name},
+			"expiresAt": created.Secret.ExpiresAt,
+		},
+	})
+}
+
+type acceptInvitationRequest struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+func (api *IdentityAPI) acceptInvitation(w http.ResponseWriter, r *http.Request) {
+	var request acceptInvitationRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	password := []byte(request.Password)
+	token := request.Token
+	request.Password, request.Token = "", ""
+	defer clear(password)
+	user, err := api.invitations.Accept(r.Context(), identity.AcceptInvitationInput{
+		Token: token, Password: password,
+	})
+	token = ""
+	if err != nil {
+		api.writeError(w, r, "accept_invitation", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, map[string]any{
+		"user": userResponse(user), "mustChangePassword": true,
+	})
+}
+
+type revokeInvitationRequest struct {
+	Reason string `json:"reason"`
+}
+
+func (api *IdentityAPI) revokeInvitation(w http.ResponseWriter, r *http.Request) {
+	principal, ok := gatewayauth.PrincipalFromContext(r.Context())
+	if !ok {
+		api.writeUnavailable(w, r, "missing_principal", ErrInvalidIdentityAPI)
+		return
+	}
+	var request revokeInvitationRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	err := api.invitations.Revoke(r.Context(), identity.RevokeInvitationInput{
+		RevokedBy:    identity.UserID(principal.UserID),
+		InvitationID: identity.OneTimeSecretID(r.PathValue("invitationID")),
+		Reason:       request.Reason,
+	})
+	if err != nil {
+		api.writeError(w, r, "revoke_invitation", err)
+		return
+	}
+	WriteSuccess(w, http.StatusNoContent, nil)
+}
+
+func (api *IdentityAPI) writeCreatedSession(w http.ResponseWriter, created identity.CreatedSession) error {
+	return api.policy.WriteSessionCookie(
+		w, created.Secret.Encoded(), created.Session.CreatedAt, created.Session.AbsoluteExpiresAt,
+	)
+}
+
+func (api *IdentityAPI) deliveryReady(w http.ResponseWriter, r *http.Request, operation string) bool {
+	if api.delivery == nil {
+		api.writeUnavailable(w, r, operation, ErrIdentityDeliveryOffline)
+		return false
+	}
+	if err := api.delivery.Ready(r.Context()); err != nil {
+		api.writeUnavailable(w, r, operation, err)
+		return false
+	}
+	return true
+}
+
+func (api *IdentityAPI) writeError(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	switch {
+	case errors.Is(err, identity.ErrInvalidModel),
+		errors.Is(err, identity.ErrNewPasswordTooShort),
+		errors.Is(err, identity.ErrNewPasswordTooLong),
+		errors.Is(err, identity.ErrCompromisedPassword),
+		errors.Is(err, identity.ErrInvalidCurrentPassword),
+		errors.Is(err, identity.ErrPasswordReuse),
+		errors.Is(err, identity.ErrPasswordChangeNotRequired):
+		WriteError(w, http.StatusBadRequest, APIError{Code: "VALIDATION_FAILED", Message: "The request is invalid."})
+	case errors.Is(err, identity.ErrInvalidCredentials):
+		WriteError(w, http.StatusUnauthorized, APIError{Code: "INVALID_CREDENTIALS", Message: "The email or password is invalid."})
+	case errors.Is(err, identity.ErrInvalidSession), errors.Is(err, identity.ErrSessionReplayDetected):
+		_ = api.policy.ClearSessionCookie(w)
+		WriteError(w, http.StatusUnauthorized, APIError{Code: ErrorCodeAuthenticationRequired, Message: "Authentication is required."})
+	case errors.Is(err, identity.ErrInvitationForbidden):
+		WriteError(w, http.StatusForbidden, APIError{Code: "INVITATION_FORBIDDEN", Message: "You are not permitted to manage this invitation."})
+	case errors.Is(err, identity.ErrInvitationConflict), errors.Is(err, identity.ErrAuthenticationConflict):
+		WriteError(w, http.StatusConflict, APIError{Code: "IDENTITY_CONFLICT", Message: "Identity state changed or conflicts with an existing record."})
+	case errors.Is(err, identity.ErrInvalidInvitation):
+		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_INVITATION", Message: "The invitation is invalid or expired."})
+	case errors.Is(err, identity.ErrInvalidPasswordReset):
+		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_PASSWORD_RESET", Message: "The password reset is invalid or expired."})
+	case errors.Is(err, identity.ErrInvalidEmailVerification):
+		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
+	default:
+		api.writeUnavailable(w, r, operation, err)
+	}
+}
+
+func (api *IdentityAPI) writeUnavailable(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	api.logger.Error("identity HTTP operation unavailable", append(requestLogAttributes(r), "operation", operation, "error", err)...)
+	WriteError(w, http.StatusServiceUnavailable, APIError{Code: "IDENTITY_UNAVAILABLE", Message: "Identity is temporarily unavailable."})
+}
+
+func decodeIdentityJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		WriteError(w, http.StatusUnsupportedMediaType, APIError{Code: "UNSUPPORTED_MEDIA_TYPE", Message: "Content-Type must be application/json."})
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maximumIdentityRequestBytes)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_JSON", Message: "The JSON request body is invalid."})
+		return false
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_JSON", Message: "The JSON request body must contain exactly one value."})
+		return false
+	}
+	return true
+}
+
+func directPeerIP(r *http.Request) string {
+	value := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		value = host
+	}
+	address, err := netip.ParseAddr(value)
+	if err != nil {
+		return ""
+	}
+	return address.Unmap().String()
+}
+
+func userResponse(user identity.User) map[string]any {
+	response := map[string]any{
+		"id": string(user.ID), "email": user.Email, "status": string(user.Status),
+		"createdAt": user.CreatedAt, "updatedAt": user.UpdatedAt,
+	}
+	if user.EmailVerifiedAt != nil {
+		response["emailVerifiedAt"] = *user.EmailVerifiedAt
+	}
+	return response
+}
+
+func writeAccepted(w http.ResponseWriter) {
+	WriteSuccess(w, http.StatusAccepted, map[string]bool{"accepted": true})
+}

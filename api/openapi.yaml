@@ -13,6 +13,12 @@ tags:
     description: Health, dependency readiness, and metrics endpoints.
   - name: Documentation
     description: Machine-readable and interactive API documentation.
+  - name: Authentication
+    description: Browser login, durable session, and credential operations.
+  - name: Invitations
+    description: Privileged administrator and instructor invitation workflows.
+  - name: Recovery
+    description: Non-enumerating password reset and email verification workflows.
 paths:
   /healthz:
     parameters:
@@ -162,7 +168,363 @@ paths:
                 type: string
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
+  /v1/auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Start a browser session
+      description: >-
+        Verifies the supplied credentials, writes the opaque session secret to
+        the configured HttpOnly cookie, and returns the independent CSRF token.
+        Invalid and unknown accounts produce the same response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authentication succeeded and the session cookie was written.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SessionCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginSuccess"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "403":
+          $ref: "#/components/responses/BrowserOriginDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/refresh:
+    post:
+      tags: [Authentication]
+      operationId: refreshSession
+      summary: Rotate the browser session
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "200":
+          description: The old session was superseded and a replacement cookie was written.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SessionCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRefreshSuccess"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/BrowserMutationDenied"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: Revoke the current session
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "204":
+          description: The session was revoked and its cookie cleared.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/ClearedSessionCookie"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/BrowserMutationDenied"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/me:
+    get:
+      tags: [Authentication]
+      operationId: getCurrentUser
+      summary: Read the current user and session identifier
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The current durable session is valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserSuccess"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/password/first-login:
+    post:
+      tags: [Authentication]
+      operationId: changeFirstLoginPassword
+      summary: Replace a temporary invitation password
+      description: Revokes all sessions, including the current browser session.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FirstLoginPasswordRequest"
+      responses:
+        "204":
+          description: The password was changed and all session cookies are no longer usable.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/ClearedSessionCookie"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/BrowserMutationDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/password-reset/request:
+    post:
+      tags: [Recovery]
+      operationId: requestPasswordReset
+      summary: Request password-reset delivery
+      description: >-
+        Always returns the same accepted response for syntactically valid
+        requests, whether or not the account is eligible.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailRequest"
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/BrowserOriginDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/password-reset/confirm:
+    post:
+      tags: [Recovery]
+      operationId: confirmPasswordReset
+      summary: Set a new password with a one-time token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenPasswordRequest"
+      responses:
+        "204":
+          description: The password was reset and all sessions were revoked.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/BrowserOriginDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/email-verification/request:
+    post:
+      tags: [Recovery]
+      operationId: requestEmailVerification
+      summary: Request email-verification delivery
+      description: >-
+        Always returns the same accepted response for syntactically valid
+        requests, whether or not the account is eligible.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailRequest"
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/BrowserOriginDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/email-verification/confirm:
+    post:
+      tags: [Recovery]
+      operationId: confirmEmailVerification
+      summary: Verify an email with a one-time token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+      responses:
+        "200":
+          description: The email was verified.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSuccess"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/BrowserOriginDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/identity/invitations:
+    post:
+      tags: [Invitations]
+      operationId: issueInvitation
+      summary: Invite an administrator or instructor
+      description: Requires the role-specific invitation permission.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueInvitationRequest"
+      responses:
+        "201":
+          description: The invitation was created and accepted by the delivery adapter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationSuccess"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/IdentityConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/identity/invitations/accept:
+    post:
+      tags: [Invitations]
+      operationId: acceptInvitation
+      summary: Accept a privileged invitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptInvitationRequest"
+      responses:
+        "200":
+          description: The invited identity and temporary credential are active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedInvitationSuccess"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/BrowserOriginDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
+  /v1/identity/invitations/{invitationID}/revoke:
+    parameters:
+      - name: invitationID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Invitations]
+      operationId: revokeInvitation
+      summary: Revoke a pending privileged invitation
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevokeInvitationRequest"
+      responses:
+        "204":
+          description: The invitation was revoked.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
 components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: kybern_local_session
+      description: >-
+        Opaque HttpOnly session cookie. Deployments may configure a different
+        cookie name; browser clients receive it through Set-Cookie.
   parameters:
     TraceParent:
       name: traceparent
@@ -185,6 +547,13 @@ components:
       description: W3C baggage propagated with the request trace context.
       schema:
         type: string
+    CSRFToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Session-bound 256-bit base64url synchronizer token.
+      schema:
+        $ref: "#/components/schemas/OpaqueSecret"
   headers:
     RequestID:
       description: Request correlation identifier generated or preserved by the Gateway.
@@ -211,6 +580,14 @@ components:
       schema:
         type: integer
         minimum: 1
+    SessionCookie:
+      description: Opaque HttpOnly session cookie with Path, SameSite, and expiry attributes.
+      schema:
+        type: string
+    ClearedSessionCookie:
+      description: Expired session cookie that removes the browser credential.
+      schema:
+        type: string
   responses:
     NotFound:
       description: The requested resource was not found.
@@ -263,7 +640,364 @@ components:
             error:
               code: RATE_LIMIT_EXCEEDED
               message: Too many requests. Retry later.
+    InvalidRequest:
+      description: The JSON document or one of its values is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: VALIDATION_FAILED
+              message: The request is invalid.
+    UnsupportedMediaType:
+      description: The request body is not JSON.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: UNSUPPORTED_MEDIA_TYPE
+              message: Content-Type must be application/json.
+    InvalidCredentials:
+      description: The credentials are invalid or the account cannot authenticate.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: INVALID_CREDENTIALS
+              message: The email or password is invalid.
+    AuthenticationRequired:
+      description: The session cookie is missing, malformed, expired, or revoked.
+      headers:
+        Set-Cookie:
+          $ref: "#/components/headers/ClearedSessionCookie"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: AUTHENTICATION_REQUIRED
+              message: Authentication is required.
+    BrowserMutationDenied:
+      description: The browser origin or session-bound CSRF token was rejected.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          examples:
+            csrf:
+              value:
+                error:
+                  code: CSRF_VALIDATION_FAILED
+                  message: CSRF validation failed.
+            origin:
+              value:
+                error:
+                  code: ORIGIN_DENIED
+                  message: The browser origin is not trusted.
+    BrowserOriginDenied:
+      description: The browser origin is not trusted by the Gateway.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: ORIGIN_DENIED
+              message: The browser request is not allowed by Gateway security policy.
+    Forbidden:
+      description: >-
+        The authenticated user lacks the required permission, or browser-origin
+        and session-bound CSRF validation failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    IdentityConflict:
+      description: Identity state conflicts with an existing or concurrent record.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    IdentityUnavailable:
+      description: Identity storage, password processing, or token delivery is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: IDENTITY_UNAVAILABLE
+              message: Identity is temporarily unavailable.
+    Accepted:
+      description: The non-enumerating delivery request was accepted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AcceptedSuccess"
   schemas:
+    OpaqueSecret:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]{43}$"
+      writeOnly: true
+    BrowserCSRFToken:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]{43}$"
+    Password:
+      type: string
+      format: password
+      minLength: 15
+      maxLength: 1024
+      writeOnly: true
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, email, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        status:
+          type: string
+          enum: [pending, active, suspended, deactivated]
+        emailVerifiedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          format: password
+          maxLength: 1024
+          writeOnly: true
+    FirstLoginPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          maxLength: 1024
+          writeOnly: true
+        newPassword:
+          $ref: "#/components/schemas/Password"
+    EmailRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    TokenRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          $ref: "#/components/schemas/OpaqueSecret"
+    TokenPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [token, newPassword]
+      properties:
+        token:
+          $ref: "#/components/schemas/OpaqueSecret"
+        newPassword:
+          $ref: "#/components/schemas/Password"
+    IssueInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [email, target]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        target:
+          type: string
+          enum: [administrator, instructor]
+    AcceptInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token:
+          $ref: "#/components/schemas/OpaqueSecret"
+        password:
+          $ref: "#/components/schemas/Password"
+    RevokeInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 160
+    LoginData:
+      type: object
+      additionalProperties: false
+      required: [user, csrfToken, sessionExpiresAt, mustChangePassword]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        csrfToken:
+          $ref: "#/components/schemas/BrowserCSRFToken"
+        sessionExpiresAt:
+          type: string
+          format: date-time
+        mustChangePassword:
+          type: boolean
+    SessionRefreshData:
+      type: object
+      additionalProperties: false
+      required: [csrfToken, sessionExpiresAt]
+      properties:
+        csrfToken:
+          $ref: "#/components/schemas/BrowserCSRFToken"
+        sessionExpiresAt:
+          type: string
+          format: date-time
+    CurrentUserData:
+      type: object
+      additionalProperties: false
+      required: [user, sessionId]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        sessionId:
+          type: string
+          format: uuid
+    Invitation:
+      type: object
+      additionalProperties: false
+      required: [id, user, role, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user:
+          $ref: "#/components/schemas/User"
+        role:
+          type: object
+          additionalProperties: false
+          required: [key, name]
+          properties:
+            key:
+              type: string
+            name:
+              type: string
+        expiresAt:
+          type: string
+          format: date-time
+    AcceptedInvitationData:
+      type: object
+      additionalProperties: false
+      required: [user, mustChangePassword]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        mustChangePassword:
+          type: boolean
+          const: true
+    AcceptedData:
+      type: object
+      additionalProperties: false
+      required: [accepted]
+      properties:
+        accepted:
+          type: boolean
+          const: true
+    LoginSuccess:
+      $ref: "#/components/schemas/LoginEnvelope"
+    LoginEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/LoginData"
+    SessionRefreshSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/SessionRefreshData"
+    CurrentUserSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/CurrentUserData"
+    UserSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [user]
+          properties:
+            user:
+              $ref: "#/components/schemas/User"
+    InvitationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [invitation]
+          properties:
+            invitation:
+              $ref: "#/components/schemas/Invitation"
+    AcceptedInvitationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/AcceptedInvitationData"
+    AcceptedSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/AcceptedData"
     HealthData:
       type: object
       additionalProperties: false

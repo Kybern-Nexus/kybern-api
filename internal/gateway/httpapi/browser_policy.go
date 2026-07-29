@@ -198,37 +198,55 @@ func (policy *BrowserPolicy) ValidateBrowserMutation(
 	r *http.Request,
 	expectedCSRFSecret string,
 ) error {
-	if err := policy.available(); err != nil {
+	provided, err := policy.ReadBrowserMutationCSRF(r)
+	if err != nil {
 		return err
 	}
-	if r == nil {
-		return ErrUntrustedBrowserOrigin
-	}
-	if safeHTTPMethod(r.Method) {
+	if provided == "" {
 		return nil
 	}
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		return ErrUntrustedBrowserOrigin
-	}
-	origin, present := browserRequestOrigin(r)
-	if !present || !policy.trustsOrigin(origin) {
-		return ErrUntrustedBrowserOrigin
-	}
-	providedValues := r.Header.Values(CSRFHeaderName)
-	if len(providedValues) == 0 || strings.TrimSpace(providedValues[0]) == "" {
-		return ErrMissingCSRFToken
-	}
-	if len(providedValues) != 1 || !validBrowserSecret(expectedCSRFSecret) ||
-		!validBrowserSecret(providedValues[0]) {
+	if !validBrowserSecret(expectedCSRFSecret) {
 		return ErrInvalidCSRFToken
 	}
 	if subtle.ConstantTimeCompare(
-		[]byte(providedValues[0]),
+		[]byte(provided),
 		[]byte(expectedCSRFSecret),
 	) != 1 {
 		return ErrInvalidCSRFToken
 	}
 	return nil
+}
+
+// ReadBrowserMutationCSRF validates the browser-origin requirements and
+// returns the submitted synchronizer token. Identity performs the digest
+// comparison so the Gateway never receives a durable CSRF digest.
+func (policy *BrowserPolicy) ReadBrowserMutationCSRF(
+	r *http.Request,
+) (string, error) {
+	if err := policy.available(); err != nil {
+		return "", err
+	}
+	if r == nil {
+		return "", ErrUntrustedBrowserOrigin
+	}
+	if safeHTTPMethod(r.Method) {
+		return "", nil
+	}
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		return "", ErrUntrustedBrowserOrigin
+	}
+	origin, present := browserRequestOrigin(r)
+	if !present || !policy.trustsRequestOrigin(r, origin) {
+		return "", ErrUntrustedBrowserOrigin
+	}
+	providedValues := r.Header.Values(CSRFHeaderName)
+	if len(providedValues) == 0 || strings.TrimSpace(providedValues[0]) == "" {
+		return "", ErrMissingCSRFToken
+	}
+	if len(providedValues) != 1 || !validBrowserSecret(providedValues[0]) {
+		return "", ErrInvalidCSRFToken
+	}
+	return providedValues[0], nil
 }
 
 func (policy *BrowserPolicy) CORS(next http.Handler) http.Handler {
@@ -239,7 +257,7 @@ func (policy *BrowserPolicy) CORS(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		trustedOrigin, trusted := policy.trustedOrigin(origin)
+		trustedOrigin, trusted := policy.trustedRequestOrigin(r, origin)
 		if !present || !trusted {
 			writeBrowserPolicyDenied(w, ErrorCodeOriginDenied)
 			return
@@ -278,6 +296,30 @@ func (policy *BrowserPolicy) CORS(next http.Handler) http.Handler {
 func (policy *BrowserPolicy) trustsOrigin(value string) bool {
 	_, trusted := policy.trustedOrigin(value)
 	return trusted
+}
+
+func (policy *BrowserPolicy) trustsRequestOrigin(r *http.Request, value string) bool {
+	_, trusted := policy.trustedRequestOrigin(r, value)
+	return trusted
+}
+
+func (policy *BrowserPolicy) trustedRequestOrigin(
+	r *http.Request,
+	value string,
+) (string, bool) {
+	origin, trusted := policy.trustedOrigin(value)
+	if trusted || r == nil || r.Host == "" {
+		return origin, trusted
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	requestOrigin, err := normalizeOrigin(scheme + "://" + r.Host)
+	if err != nil {
+		return origin, false
+	}
+	return origin, origin == requestOrigin
 }
 
 func (policy *BrowserPolicy) trustedOrigin(value string) (string, bool) {

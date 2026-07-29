@@ -41,6 +41,13 @@ type serverConfig struct {
 	rateLimitPolicy ratelimit.Policy
 	telemetry       Telemetry
 	browserPolicy   *BrowserPolicy
+	identityAPI     *IdentityAPI
+}
+
+func WithIdentityAPI(api *IdentityAPI) Option {
+	return func(config *serverConfig) {
+		config.identityAPI = api
+	}
 }
 
 func WithDependencies(dependencies ...DependencyCheck) Option {
@@ -96,6 +103,11 @@ func NewServer(
 	if config.telemetry != nil {
 		mux.Handle("GET /metrics", config.telemetry.MetricsHandler())
 		mux.HandleFunc("/metrics", methodNotAllowed(http.MethodGet))
+	}
+	if config.identityAPI != nil {
+		if err := config.identityAPI.Register(mux); err != nil {
+			logger.Error("Identity routes unavailable", "error", err)
+		}
 	}
 	mux.HandleFunc("/", notFound)
 
