@@ -10,6 +10,7 @@ import (
 var (
 	ErrMissingSession                 = errors.New("session is missing")
 	ErrInvalidSession                 = errors.New("session is invalid")
+	ErrInvalidCSRF                    = errors.New("CSRF token is invalid")
 	ErrSessionVerificationUnavailable = errors.New(
 		"session verification is unavailable",
 	)
@@ -33,6 +34,11 @@ func (principal Principal) Valid() bool {
 // The Gateway never reads Identity tables directly.
 type SessionVerifier interface {
 	VerifySession(ctx context.Context, rawSessionSecret string) (Principal, error)
+	VerifyBrowserMutation(
+		ctx context.Context,
+		rawSessionSecret string,
+		rawCSRFSecret string,
+	) (Principal, error)
 }
 
 type contextKey string

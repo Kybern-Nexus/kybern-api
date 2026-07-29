@@ -16,6 +16,27 @@ type IdentitySessionService interface {
 		ctx context.Context,
 		rawSessionSecret string,
 	) (identity.AuthenticatedPrincipal, error)
+	VerifyBrowserMutation(
+		ctx context.Context,
+		rawSessionSecret string,
+		rawCSRFSecret string,
+	) (identity.AuthenticatedPrincipal, error)
+}
+
+func (verifier *IdentitySessionVerifier) VerifyBrowserMutation(
+	ctx context.Context,
+	rawSessionSecret string,
+	rawCSRFSecret string,
+) (Principal, error) {
+	if verifier == nil || verifier.service == nil {
+		return Principal{}, ErrSessionVerificationUnavailable
+	}
+	verified, err := verifier.service.VerifyBrowserMutation(
+		ctx,
+		rawSessionSecret,
+		rawCSRFSecret,
+	)
+	return verifier.mapPrincipal(verified, err)
 }
 
 // IdentitySessionVerifier adapts Identity's application result and errors to
@@ -39,8 +60,18 @@ func (verifier *IdentitySessionVerifier) VerifySession(
 	}
 
 	verified, err := verifier.service.VerifySession(ctx, rawSessionSecret)
+	return verifier.mapPrincipal(verified, err)
+}
+
+func (verifier *IdentitySessionVerifier) mapPrincipal(
+	verified identity.AuthenticatedPrincipal,
+	err error,
+) (Principal, error) {
 	if errors.Is(err, identity.ErrInvalidSession) {
 		return Principal{}, ErrInvalidSession
+	}
+	if errors.Is(err, identity.ErrInvalidCSRF) {
+		return Principal{}, ErrInvalidCSRF
 	}
 	if err != nil {
 		return Principal{}, fmt.Errorf(

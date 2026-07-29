@@ -17,6 +17,17 @@ type identitySessionServiceStub struct {
 	principal identity.AuthenticatedPrincipal
 	err       error
 	secret    string
+	csrf      string
+}
+
+func (stub *identitySessionServiceStub) VerifyBrowserMutation(
+	_ context.Context,
+	rawSessionSecret string,
+	rawCSRFSecret string,
+) (identity.AuthenticatedPrincipal, error) {
+	stub.secret = rawSessionSecret
+	stub.csrf = rawCSRFSecret
+	return stub.principal, stub.err
 }
 
 func (stub *identitySessionServiceStub) VerifySession(

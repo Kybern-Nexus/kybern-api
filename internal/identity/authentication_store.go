@@ -26,6 +26,13 @@ type AuthenticationStore interface {
 		at time.Time,
 		minimumActivityUpdateInterval time.Duration,
 	) (Session, error)
+	VerifyBrowserMutation(
+		ctx context.Context,
+		secret SessionSecret,
+		csrfSecret CSRFSecret,
+		at time.Time,
+		minimumActivityUpdateInterval time.Duration,
+	) (Session, error)
 	RotateSession(
 		ctx context.Context,
 		params RotateSessionParams,
@@ -236,6 +243,25 @@ func (store *PostgreSQLAuthenticationStore) VerifySession(
 	return store.sessions.VerifyAndRecordActivity(
 		ctx,
 		secret,
+		at,
+		minimumActivityUpdateInterval,
+	)
+}
+
+func (store *PostgreSQLAuthenticationStore) VerifyBrowserMutation(
+	ctx context.Context,
+	secret SessionSecret,
+	csrfSecret CSRFSecret,
+	at time.Time,
+	minimumActivityUpdateInterval time.Duration,
+) (Session, error) {
+	if err := store.available(); err != nil {
+		return Session{}, err
+	}
+	return store.sessions.VerifyBrowserMutationAndRecordActivity(
+		ctx,
+		secret,
+		csrfSecret,
 		at,
 		minimumActivityUpdateInterval,
 	)

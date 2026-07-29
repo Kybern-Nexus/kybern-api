@@ -8,8 +8,10 @@ import (
 	"syscall"
 	"time"
 
+	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/httpapi"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
+	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
@@ -60,6 +62,56 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+	authentication, err := identity.NewPostgreSQLAuthenticationService(
+		db,
+		identity.DefaultAuthenticationConfig(),
+	)
+	if err != nil {
+		logger.Error("Identity authentication startup failed", "error", err)
+		os.Exit(1)
+	}
+	invitations, err := identity.NewPostgreSQLInvitationService(
+		db,
+		identity.DefaultInvitationConfig(),
+	)
+	if err != nil {
+		logger.Error("Identity invitation startup failed", "error", err)
+		os.Exit(1)
+	}
+	recovery, err := identity.NewPostgreSQLRecoveryService(
+		db,
+		identity.DefaultRecoveryConfig(),
+	)
+	if err != nil {
+		logger.Error("Identity recovery startup failed", "error", err)
+		os.Exit(1)
+	}
+	sessionMiddleware, err := httpapi.NewSessionMiddleware(
+		logger,
+		browserPolicy,
+		gatewayauth.NewIdentitySessionVerifier(authentication),
+	)
+	if err != nil {
+		logger.Error("Identity session middleware startup failed", "error", err)
+		os.Exit(1)
+	}
+	identityAPI, err := httpapi.NewIdentityAPI(
+		logger,
+		browserPolicy,
+		sessionMiddleware,
+		authentication,
+		invitations,
+		recovery,
+		nil,
+	)
+	if err != nil {
+		logger.Error("Identity HTTP API startup failed", "error", err)
+		os.Exit(1)
+	}
+	logger.Warn(
+		"Identity one-time-secret delivery disabled",
+		"reason", "a notification adapter is not configured",
+	)
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -78,6 +130,7 @@ func main() {
 	serverOptions := []httpapi.Option{
 		httpapi.WithTelemetry(telemetryRuntime),
 		httpapi.WithBrowserPolicy(browserPolicy),
+		httpapi.WithIdentityAPI(identityAPI),
 	}
 	if cfg.RedisURL != "" {
 		redisClient, err := platformredis.Open(cfg.RedisURL)

@@ -46,6 +46,19 @@ func NewSessionMiddleware(
 // Require verifies the opaque session cookie and adds the minimal Gateway
 // principal to the request context before the protected handler is called.
 func (middleware *SessionMiddleware) Require(next http.Handler) http.Handler {
+	return middleware.require(next, false)
+}
+
+// RequireMutation additionally enforces trusted-origin and session-bound CSRF
+// validation before propagating the authenticated principal.
+func (middleware *SessionMiddleware) RequireMutation(next http.Handler) http.Handler {
+	return middleware.require(next, true)
+}
+
+func (middleware *SessionMiddleware) require(
+	next http.Handler,
+	mutation bool,
+) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		protectAuthenticatedResponse(w.Header())
 		if middleware == nil || middleware.logger == nil ||
@@ -71,11 +84,38 @@ func (middleware *SessionMiddleware) Require(next http.Handler) http.Handler {
 			return
 		}
 
-		principal, err := middleware.verifier.VerifySession(
-			r.Context(),
-			rawSessionSecret,
-		)
+		var principal gatewayauth.Principal
+		if mutation {
+			rawCSRFSecret, csrfErr := middleware.policy.ReadBrowserMutationCSRF(r)
+			switch {
+			case errors.Is(csrfErr, ErrUntrustedBrowserOrigin):
+				WriteError(w, http.StatusForbidden, APIError{
+					Code: "ORIGIN_DENIED", Message: "The browser origin is not trusted.",
+				})
+				return
+			case errors.Is(csrfErr, ErrMissingCSRFToken), errors.Is(csrfErr, ErrInvalidCSRFToken):
+				WriteError(w, http.StatusForbidden, APIError{
+					Code: "CSRF_VALIDATION_FAILED", Message: "CSRF validation failed.",
+				})
+				return
+			case csrfErr != nil:
+				middleware.unavailable(w, r, "validate_csrf", csrfErr)
+				return
+			}
+			principal, err = middleware.verifier.VerifyBrowserMutation(
+				r.Context(), rawSessionSecret, rawCSRFSecret,
+			)
+		} else {
+			principal, err = middleware.verifier.VerifySession(
+				r.Context(), rawSessionSecret,
+			)
+		}
 		switch {
+		case errors.Is(err, gatewayauth.ErrInvalidCSRF):
+			WriteError(w, http.StatusForbidden, APIError{
+				Code: "CSRF_VALIDATION_FAILED", Message: "CSRF validation failed.",
+			})
+			return
 		case errors.Is(err, gatewayauth.ErrMissingSession),
 			errors.Is(err, gatewayauth.ErrInvalidSession):
 			middleware.reject(w, r, "invalid_session", true)
