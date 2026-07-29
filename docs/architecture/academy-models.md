@@ -1,0 +1,166 @@
+# Academy Domain Models
+
+## Purpose
+
+This document records the persistence-neutral Academy contract implemented in
+`internal/academy`. ENR-002 must preserve these relationships and invariants in
+the `academy` schema. Database rows, HTTP payloads, event payloads, and Identity
+principals remain separate representations mapped through explicit adapters.
+
+## Ownership and hierarchy
+
+Kybern uses a cohort as a global intake that offers one or more independently
+managed courses:
+
+```text
+Cohort
+  `-- Course -- CourseInstructorAssignment -- stable Identity user IDs
+        |-- CurriculumVersion -- CurriculumReview
+        `-- Application -- stable applicant user ID
+              `-- Enrollment
+```
+
+Every cohort has its own course records. For example, Cohort 2 DevOps and
+Cohort 3 DevOps are distinct courses even when Cohort 3 starts from a clone of
+Cohort 2's approved curriculum. A course code is therefore unique within its
+cohort rather than being a global reusable course definition.
+
+Academy defines its own identifier types and never imports Identity domain
+entities. User IDs are stable cross-module references, not copied user records.
+ENR-003 must verify administrator and instructor capabilities through a narrow
+Identity port; Academy does not query `auth` tables or create cross-schema user
+foreign keys.
+
+Billing remains the only financial source of truth. Academy contains no payment
+amount, transaction, gateway reference, webhook receipt, or Paystack state. A
+later use case consumes a verified Billing event and activates enrollment.
+
+## Cohorts
+
+A `Cohort` is an intake and calendar shared by its available courses. It has a
+bounded code, name, optional description, overall capacity, application window,
+and delivery window. Capacity is between 1 and 10,000. Applications close no
+later than delivery begins, and delivery has a non-empty interval.
+
+The normal lifecycle is:
+
+```text
+draft -> accepting_applications -> applications_closed -> active -> completed
+   \                 \                    \                \
+    +-----------------+--------------------+----------------> cancelled
+```
+
+The configured application interval is half-open: the opening instant is
+included and the closing instant is excluded. Completion and cancellation are
+terminal. ENR-003 must refuse to open a cohort that has no published course.
+
+## Courses and instructor assignments
+
+A `Course` belongs to exactly one cohort. It starts in `draft`, may become
+`published`, and may then become terminal `archived`. A published course can
+accept applications only while its parent cohort is also accepting them.
+
+Every new course requires an active `lead` instructor assignment. The assignment
+records the stable instructor user ID, stable assigning-admin user ID, role,
+assignment time, and optional revocation actor, reason, and time. `assistant`
+assignments are also supported, while exactly one active lead is the persistence
+and administration invariant. Replacing a lead must create the replacement,
+point the course at it, and revoke the previous assignment atomically.
+
+An active assignment authorizes only its specific user and course. The Academy
+use case must additionally verify the user's active `academy.instructor` Identity
+role. Administrators create cohorts and courses, assign instructors, review
+curriculum, and control course/cohort lifecycle. Assigned instructors manage the
+curriculum of their own courses but cannot approve their own work.
+
+A course can be published only with an approved curriculum version belonging to
+that course. Publication cannot be backdated before approval.
+
+## Curriculum versions, cloning, and review
+
+`CurriculumVersion` is the version and review envelope required before detailed
+weeks and materials arrive in ACY-001. It belongs to one course, has a positive
+version number, records its instructor author, and optionally points to the
+approved version from which it was cloned.
+
+The review lifecycle is:
+
+```text
+draft -> in_review -> approved
+             |
+             v
+      changes_requested -> in_review
+```
+
+Only the instructor who authored the version may submit or resubmit it. A
+reviewer must be a different stable user. A change request requires bounded
+feedback; approval records a separate immutable `CurriculumReview`. Each review
+has its own ID so resubmission and later approval do not erase the earlier
+feedback. Authorization that the reviewer is an administrator belongs to the
+application use case.
+
+The hybrid reuse rule is:
+
+1. Create a new course record under the new cohort and assign its instructor.
+2. Select any approved curriculum version as the source.
+3. Create a new, independent `draft` version for the new course with
+   `SourceVersionID` pointing at that source.
+4. Copy the source's ordered curriculum content in the ACY-001 repository
+   transaction; immutable media object references may be reused.
+5. Let the new instructor edit and submit the draft through the normal review
+   process.
+
+Cloning never creates another approved version and never mutates or live-links
+the source. It may clone the most recent approved version or a specifically
+selected historical approved version, including a version from another cohort.
+ACY-001 owns weeks, modules, lessons, materials, assignments, physical content
+copying, and the corresponding database/API implementation.
+
+## Applications and enrollments
+
+An `Application` records a stable Identity user selecting one published course
+inside one application-accepting cohort. Its constructor validates both sides of
+that relationship and captures both stable IDs. A submitted application can be
+accepted or rejected by a stable decision-maker user ID, or withdrawn by the
+applicant. Rejection requires a bounded reason; decision and withdrawal fields
+are mutually exclusive.
+
+An `Enrollment` is created only from an accepted application and retains the
+application, cohort, course, and applicant IDs. It starts as pending access:
+
+```text
+pending -> active -> completed
+   |          |  \
+   |          v   +--> cancelled
+   |       suspended
+   |          |
+   |          +--> active
+   +-----------------> cancelled
+```
+
+Only active enrollment permits access to the selected course. Suspension and
+cancellation require bounded operational reasons. Reactivation clears current
+suspension details but retains the original activation timestamp. Completion
+and cancellation are terminal.
+
+## Validation and persistence requirements
+
+All identifiers are canonical UUID strings. Text is bounded and rejects
+surrounding whitespace. State-specific timestamps must be present, mutually
+consistent, and within their model timeline. Invalid stored models return
+`ErrInvalidModel`; illegal lifecycle commands return `ErrInvalidTransition`
+without partially mutating the entity.
+
+ENR-002 must add reversible constraints for at least:
+
+- courses referencing cohorts, with course codes unique inside a cohort;
+- one active lead assignment per course and a required lead pointer on every
+  course, inserted atomically with deferrable relationship checks if necessary;
+- no cross-schema foreign keys to Identity user rows;
+- curriculum versions and immutable review rows, with source-version lineage;
+- applications whose course belongs to their recorded cohort; and
+- enrollments retaining the accepted application, course, cohort, and user.
+
+ENR-003 and ENR-004 add repositories and authorized application use cases.
+ENR-005 activates pending enrollment only from a verified, idempotently consumed
+Billing outcome.

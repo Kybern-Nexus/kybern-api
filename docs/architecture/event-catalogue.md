@@ -54,8 +54,8 @@ first-login and recovered password replacements publish
 
 | Event | Purpose |
 |---|---|
-| `academy.application.submitted.v1` | A cohort application was received |
-| `academy.enrollment.created.v1` | A user was attached to a cohort |
+| `academy.application.submitted.v1` | A user selected a course within an open cohort |
+| `academy.enrollment.created.v1` | A user was attached to a course within a cohort |
 | `academy.enrollment.activated.v1` | Enrollment became usable |
 | `academy.enrollment.suspended.v1` | Academy access was suspended |
 | `academy.assignment.submitted.v1` | An assignment was submitted |
