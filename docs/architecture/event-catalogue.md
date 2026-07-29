@@ -64,9 +64,11 @@ first-login and recovered password replacements publish
 | `academy.curriculum.submitted.v1` | An assigned curriculum author submitted or resubmitted a version for review |
 | `academy.curriculum.reviewed.v1` | An authorized reviewer requested changes or approved a submitted version |
 | `academy.application.submitted.v1` | A user selected a course within an open cohort |
+| `academy.application.status_changed.v1` | An application was accepted, rejected, or withdrawn |
 | `academy.enrollment.created.v1` | A user was attached to a course within a cohort |
 | `academy.enrollment.activated.v1` | Enrollment became usable |
 | `academy.enrollment.suspended.v1` | Academy access was suspended |
+| `academy.enrollment.status_changed.v1` | An authorized administrator suspended, reactivated, completed, or cancelled an enrollment |
 | `academy.assignment.submitted.v1` | An assignment was submitted |
 | `academy.assignment.graded.v1` | A submission received a grade |
 | `academy.lab.submitted.v1` | A Break-It Lab solution was submitted |

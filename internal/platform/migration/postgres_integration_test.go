@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 5})
+	}), migration.State{Version: 6})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -62,14 +62,28 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertRecoveryPurposeBinding(t, ctx, database)
 	assertAcademyStorage(t, ctx, database)
 	assertAcademyConstraints(t, ctx, database)
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 5})
+	}), migration.State{Version: 6})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
 		Steps:     1,
+	}), migration.State{Version: 5})
+	assertAcademyStorage(t, ctx, database)
+	assertAcademyApplicationUniqueness(t, ctx, database, false)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 6})
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown,
+		Steps:     2,
 	}), migration.State{Version: 4})
 	assertAcademyRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
@@ -80,30 +94,55 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-		Steps:     1,
-	}), migration.State{Version: 5})
+		Steps:     2,
+	}), migration.State{Version: 6})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
 	assertInvitationStorage(t, ctx, database)
 	assertRecoveryStorage(t, ctx, database)
 	assertAcademyStorage(t, ctx, database)
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     5,
+		Steps:     6,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 5})
+	}), migration.State{Version: 6})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
 	assertInvitationStorage(t, ctx, database)
 	assertRecoveryStorage(t, ctx, database)
 	assertAcademyStorage(t, ctx, database)
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
+}
+
+func assertAcademyApplicationUniqueness(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+	want bool,
+) {
+	t.Helper()
+	var exists bool
+	if err := database.QueryRow(ctx, `
+		SELECT EXISTS (
+		    SELECT 1
+		    FROM pg_constraint
+		    WHERE connamespace = 'academy'::regnamespace
+		      AND conname = 'applications_course_applicant_key'
+		      AND contype = 'u'
+		)`).Scan(&exists); err != nil {
+		t.Fatalf("query Academy application uniqueness constraint: %v", err)
+	}
+	if exists != want {
+		t.Errorf("Academy application uniqueness exists = %t, want %t", exists, want)
+	}
 }
 
 func assertRecoveryStorage(
