@@ -342,6 +342,25 @@ func (service *AuthenticationService) Login(
 	if !found || !verification.Verified || !user.CanAuthenticate() ||
 		!credential.IsActive() {
 		service.releasePasswordSlot()
+		if recorder, ok := service.store.(loginFailureAuditStore); ok {
+			var userID *UserID
+			if found {
+				userID = &user.ID
+			}
+			if auditErr := recorder.RecordLoginFailure(
+				ctx,
+				userID,
+				input.ClientIP,
+				input.UserAgent,
+				service.clock.Now().UTC(),
+			); auditErr != nil {
+				return LoginResult{}, fmt.Errorf(
+					"%w: record rejected login: %w",
+					ErrAuthenticationUnavailable,
+					auditErr,
+				)
+			}
+		}
 		return LoginResult{}, ErrInvalidCredentials
 	}
 	var replacement PasswordHash
@@ -384,6 +403,7 @@ func (service *AuthenticationService) Login(
 	created, err := service.store.CommitLogin(ctx, LoginCommit{
 		Credential:                  credential,
 		ExpectedCredentialUpdatedAt: expectedUpdatedAt,
+		PasswordHashUpgraded:        verification.NeedsRehash,
 		Session: CreateSessionParams{
 			FamilyID:          SessionFamilyID(familyID),
 			SessionID:         SessionID(sessionID),

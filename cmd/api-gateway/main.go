@@ -103,6 +103,7 @@ func main() {
 		invitations,
 		recovery,
 		nil,
+		telemetryRuntime,
 	)
 	if err != nil {
 		logger.Error("Identity HTTP API startup failed", "error", err)

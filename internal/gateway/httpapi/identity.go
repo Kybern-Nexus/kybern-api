@@ -64,14 +64,24 @@ type IdentityDelivery interface {
 	DeliverEmailVerification(context.Context, identity.EmailVerificationDelivery) error
 }
 
+type IdentitySecurityTelemetry interface {
+	RecordIdentitySecurity(
+		ctx context.Context,
+		operation string,
+		outcome string,
+		reason string,
+	)
+}
+
 type IdentityAPI struct {
-	logger      *slog.Logger
-	policy      *BrowserPolicy
-	sessions    *SessionMiddleware
-	auth        AuthenticationUseCases
-	invitations InvitationUseCases
-	recovery    RecoveryUseCases
-	delivery    IdentityDelivery
+	logger            *slog.Logger
+	policy            *BrowserPolicy
+	sessions          *SessionMiddleware
+	auth              AuthenticationUseCases
+	invitations       InvitationUseCases
+	recovery          RecoveryUseCases
+	delivery          IdentityDelivery
+	securityTelemetry IdentitySecurityTelemetry
 }
 
 func NewIdentityAPI(
@@ -82,6 +92,7 @@ func NewIdentityAPI(
 	invitations InvitationUseCases,
 	recovery RecoveryUseCases,
 	delivery IdentityDelivery,
+	securityTelemetry IdentitySecurityTelemetry,
 ) (*IdentityAPI, error) {
 	switch {
 	case logger == nil:
@@ -97,9 +108,11 @@ func NewIdentityAPI(
 	case recovery == nil:
 		return nil, fmt.Errorf("%w: recovery use cases are required", ErrInvalidIdentityAPI)
 	default:
+		sessions.securityTelemetry = securityTelemetry
 		return &IdentityAPI{
 			logger: logger, policy: policy, sessions: sessions, auth: auth,
 			invitations: invitations, recovery: recovery, delivery: delivery,
+			securityTelemetry: securityTelemetry,
 		}, nil
 	}
 }
@@ -156,14 +169,22 @@ func (api *IdentityAPI) login(w http.ResponseWriter, r *http.Request) {
 		ClientIP: directPeerIP(r), UserAgent: r.UserAgent(),
 	})
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationLogin, identity.SecurityReasonAuthenticated, err)
 		api.writeError(w, r, "login", err)
 		return
 	}
 	if err := api.writeCreatedSession(w, result.Session); err != nil {
 		_ = api.auth.Logout(r.Context(), result.Session.Secret.Encoded())
+		api.observeSecurity(r, identity.SecurityOperationLogin, identity.SecurityReasonAuthenticated, err)
 		api.writeUnavailable(w, r, "write_login_cookie", err)
 		return
 	}
+	api.observeSecurity(
+		r, identity.SecurityOperationLogin, identity.SecurityReasonAuthenticated, nil,
+		"user_id", result.User.ID,
+		"session_id", result.Session.Session.ID,
+		"session_family_id", result.Session.Session.FamilyID,
+	)
 	WriteSuccess(w, http.StatusOK, map[string]any{
 		"user":               userResponse(result.User),
 		"csrfToken":          result.Session.CSRFSecret.Encoded(),
@@ -183,14 +204,22 @@ func (api *IdentityAPI) refresh(w http.ResponseWriter, r *http.Request) {
 		ClientIP:      directPeerIP(r), UserAgent: r.UserAgent(),
 	})
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationSessionRefresh, identity.SecurityReasonSessionRotated, err)
 		api.writeError(w, r, "refresh", err)
 		return
 	}
 	if err := api.writeCreatedSession(w, created); err != nil {
 		_ = api.auth.Logout(r.Context(), created.Secret.Encoded())
+		api.observeSecurity(r, identity.SecurityOperationSessionRefresh, identity.SecurityReasonSessionRotated, err)
 		api.writeUnavailable(w, r, "write_refresh_cookie", err)
 		return
 	}
+	api.observeSecurity(
+		r, identity.SecurityOperationSessionRefresh, identity.SecurityReasonSessionRotated, nil,
+		"user_id", created.Session.UserID,
+		"session_id", created.Session.ID,
+		"session_family_id", created.Session.FamilyID,
+	)
 	WriteSuccess(w, http.StatusOK, map[string]any{
 		"csrfToken":        created.CSRFSecret.Encoded(),
 		"sessionExpiresAt": created.Session.AbsoluteExpiresAt,
@@ -198,15 +227,22 @@ func (api *IdentityAPI) refresh(w http.ResponseWriter, r *http.Request) {
 }
 
 func (api *IdentityAPI) logout(w http.ResponseWriter, r *http.Request) {
+	principal, _ := gatewayauth.PrincipalFromContext(r.Context())
 	rawSession, _ := api.policy.ReadSessionSecret(r)
 	if err := api.auth.Logout(r.Context(), rawSession); err != nil {
+		api.observeSecurity(r, identity.SecurityOperationSessionLogout, identity.SecurityReasonSessionRevoked, err)
 		api.writeError(w, r, "logout", err)
 		return
 	}
 	if err := api.policy.ClearSessionCookie(w); err != nil {
+		api.observeSecurity(r, identity.SecurityOperationSessionLogout, identity.SecurityReasonSessionRevoked, err)
 		api.writeUnavailable(w, r, "clear_logout_cookie", err)
 		return
 	}
+	api.observeSecurity(
+		r, identity.SecurityOperationSessionLogout, identity.SecurityReasonSessionRevoked, nil,
+		"user_id", principal.UserID, "session_id", principal.SessionID,
+	)
 	WriteSuccess(w, http.StatusNoContent, nil)
 }
 
@@ -247,13 +283,16 @@ func (api *IdentityAPI) changeFirstLoginPassword(w http.ResponseWriter, r *http.
 		CurrentPassword: currentPassword, NewPassword: newPassword,
 	})
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationFirstLoginPasswordChange, identity.SecurityReasonPasswordChanged, err, "user_id", principal.UserID)
 		api.writeError(w, r, "change_first_login_password", err)
 		return
 	}
 	if err := api.policy.ClearSessionCookie(w); err != nil {
+		api.observeSecurity(r, identity.SecurityOperationFirstLoginPasswordChange, identity.SecurityReasonPasswordChanged, err, "user_id", principal.UserID)
 		api.writeUnavailable(w, r, "clear_changed_password_cookie", err)
 		return
 	}
+	api.observeSecurity(r, identity.SecurityOperationFirstLoginPasswordChange, identity.SecurityReasonPasswordChanged, nil, "user_id", principal.UserID)
 	WriteSuccess(w, http.StatusNoContent, nil)
 }
 
@@ -267,10 +306,12 @@ func (api *IdentityAPI) requestPasswordReset(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if !api.deliveryReady(w, r, "password_reset_delivery_ready") {
+		api.observeSecurity(r, identity.SecurityOperationPasswordResetRequest, identity.SecurityReasonRequestAccepted, ErrIdentityDeliveryOffline)
 		return
 	}
 	delivery, err := api.recovery.RequestPasswordReset(r.Context(), request.Email)
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationPasswordResetRequest, identity.SecurityReasonRequestAccepted, err)
 		api.writeError(w, r, "request_password_reset", err)
 		return
 	}
@@ -279,6 +320,7 @@ func (api *IdentityAPI) requestPasswordReset(w http.ResponseWriter, r *http.Requ
 			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "password_reset", "error", err)...)
 		}
 	}
+	api.observeSecurity(r, identity.SecurityOperationPasswordResetRequest, identity.SecurityReasonRequestAccepted, nil)
 	writeAccepted(w)
 }
 
@@ -299,9 +341,11 @@ func (api *IdentityAPI) confirmPasswordReset(w http.ResponseWriter, r *http.Requ
 	_, err := api.recovery.ResetPassword(r.Context(), token, password)
 	token = ""
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationPasswordResetConfirm, identity.SecurityReasonPasswordChanged, err)
 		api.writeError(w, r, "confirm_password_reset", err)
 		return
 	}
+	api.observeSecurity(r, identity.SecurityOperationPasswordResetConfirm, identity.SecurityReasonPasswordChanged, nil)
 	WriteSuccess(w, http.StatusNoContent, nil)
 }
 
@@ -311,10 +355,12 @@ func (api *IdentityAPI) requestEmailVerification(w http.ResponseWriter, r *http.
 		return
 	}
 	if !api.deliveryReady(w, r, "email_verification_delivery_ready") {
+		api.observeSecurity(r, identity.SecurityOperationEmailVerificationRequest, identity.SecurityReasonRequestAccepted, ErrIdentityDeliveryOffline)
 		return
 	}
 	delivery, err := api.recovery.RequestEmailVerification(r.Context(), request.Email)
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationEmailVerificationRequest, identity.SecurityReasonRequestAccepted, err)
 		api.writeError(w, r, "request_email_verification", err)
 		return
 	}
@@ -323,6 +369,7 @@ func (api *IdentityAPI) requestEmailVerification(w http.ResponseWriter, r *http.
 			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "email_verification", "error", err)...)
 		}
 	}
+	api.observeSecurity(r, identity.SecurityOperationEmailVerificationRequest, identity.SecurityReasonRequestAccepted, nil)
 	writeAccepted(w)
 }
 
@@ -338,9 +385,11 @@ func (api *IdentityAPI) confirmEmailVerification(w http.ResponseWriter, r *http.
 	user, err := api.recovery.VerifyEmail(r.Context(), request.Token)
 	request.Token = ""
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationEmailVerificationConfirm, identity.SecurityReasonEmailVerified, err)
 		api.writeError(w, r, "confirm_email_verification", err)
 		return
 	}
+	api.observeSecurity(r, identity.SecurityOperationEmailVerificationConfirm, identity.SecurityReasonEmailVerified, nil, "user_id", user.ID)
 	WriteSuccess(w, http.StatusOK, map[string]any{"user": userResponse(user)})
 }
 
@@ -360,20 +409,24 @@ func (api *IdentityAPI) issueInvitation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !api.deliveryReady(w, r, "invitation_delivery_ready") {
+		api.observeSecurity(r, identity.SecurityOperationInvitationIssue, identity.SecurityReasonInvitationIssued, ErrIdentityDeliveryOffline, "actor_id", principal.UserID)
 		return
 	}
 	created, err := api.invitations.Issue(r.Context(), identity.IssueInvitationInput{
 		InvitedBy: identity.UserID(principal.UserID), Email: request.Email, Target: request.Target,
 	})
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationInvitationIssue, identity.SecurityReasonInvitationIssued, err, "actor_id", principal.UserID)
 		api.writeError(w, r, "issue_invitation", err)
 		return
 	}
 	if err := api.delivery.DeliverInvitation(r.Context(), created); err != nil {
 		api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "invitation", "error", err)...)
+		api.observeSecurity(r, identity.SecurityOperationInvitationIssue, identity.SecurityReasonInvitationIssued, ErrIdentityDeliveryOffline, "actor_id", principal.UserID, "user_id", created.User.ID, "invitation_id", created.Invitation.OneTimeSecretID)
 		api.writeUnavailable(w, r, "deliver_invitation", ErrIdentityDeliveryOffline)
 		return
 	}
+	api.observeSecurity(r, identity.SecurityOperationInvitationIssue, identity.SecurityReasonInvitationIssued, nil, "actor_id", principal.UserID, "user_id", created.User.ID, "invitation_id", created.Invitation.OneTimeSecretID)
 	WriteSuccess(w, http.StatusCreated, map[string]any{
 		"invitation": map[string]any{
 			"id":        string(created.Invitation.OneTimeSecretID),
@@ -403,9 +456,11 @@ func (api *IdentityAPI) acceptInvitation(w http.ResponseWriter, r *http.Request)
 	})
 	token = ""
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationInvitationAccept, identity.SecurityReasonInvitationAccepted, err)
 		api.writeError(w, r, "accept_invitation", err)
 		return
 	}
+	api.observeSecurity(r, identity.SecurityOperationInvitationAccept, identity.SecurityReasonInvitationAccepted, nil, "user_id", user.ID)
 	WriteSuccess(w, http.StatusOK, map[string]any{
 		"user": userResponse(user), "mustChangePassword": true,
 	})
@@ -431,9 +486,11 @@ func (api *IdentityAPI) revokeInvitation(w http.ResponseWriter, r *http.Request)
 		Reason:       request.Reason,
 	})
 	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationInvitationRevoke, identity.SecurityReasonInvitationRevoked, err, "actor_id", principal.UserID)
 		api.writeError(w, r, "revoke_invitation", err)
 		return
 	}
+	api.observeSecurity(r, identity.SecurityOperationInvitationRevoke, identity.SecurityReasonInvitationRevoked, nil, "actor_id", principal.UserID, "invitation_id", r.PathValue("invitationID"))
 	WriteSuccess(w, http.StatusNoContent, nil)
 }
 
@@ -508,6 +565,82 @@ func decodeIdentityJSON(w http.ResponseWriter, r *http.Request, target any) bool
 		return false
 	}
 	return true
+}
+
+func (api *IdentityAPI) observeSecurity(
+	r *http.Request,
+	operation identity.SecurityOperation,
+	successReason string,
+	err error,
+	stableAttributes ...any,
+) {
+	outcome := identity.SecurityOutcomeSuccess
+	reason := successReason
+	if err != nil {
+		outcome = identity.SecurityOutcomeFailure
+		reason = identitySecurityReason(err)
+		if errors.Is(err, identity.ErrSessionReplayDetected) {
+			outcome = identity.SecurityOutcomeDetected
+		}
+	}
+	if api.securityTelemetry != nil {
+		api.securityTelemetry.RecordIdentitySecurity(
+			r.Context(), string(operation), string(outcome), reason,
+		)
+	}
+	attributes := append(
+		requestLogAttributes(r),
+		"operation", string(operation),
+		"outcome", string(outcome),
+		"reason", reason,
+	)
+	attributes = append(attributes, stableAttributes...)
+	if outcome == identity.SecurityOutcomeSuccess {
+		api.logger.Info("identity security operation", attributes...)
+		return
+	}
+	api.logger.Warn("identity security operation", attributes...)
+}
+
+func identitySecurityReason(err error) string {
+	switch {
+	case errors.Is(err, identity.ErrInvalidCredentials),
+		errors.Is(err, identity.ErrInvalidCurrentPassword):
+		return identity.SecurityReasonInvalidCredentials
+	case errors.Is(err, identity.ErrSessionReplayDetected):
+		return identity.SecurityReasonRefreshReplay
+	case errors.Is(err, identity.ErrInvalidCSRF):
+		return identity.SecurityReasonInvalidCSRF
+	case errors.Is(err, identity.ErrInvalidSession):
+		return identity.SecurityReasonInvalidSession
+	case errors.Is(err, identity.ErrInvalidInvitation):
+		return identity.SecurityReasonInvalidInvitation
+	case errors.Is(err, identity.ErrInvalidPasswordReset):
+		return identity.SecurityReasonInvalidPasswordReset
+	case errors.Is(err, identity.ErrInvalidEmailVerification):
+		return identity.SecurityReasonInvalidEmailVerification
+	case errors.Is(err, identity.ErrInvitationForbidden):
+		return identity.SecurityReasonForbidden
+	case errors.Is(err, identity.ErrAuthenticationConflict),
+		errors.Is(err, identity.ErrInvitationConflict):
+		return identity.SecurityReasonConflict
+	case errors.Is(err, identity.ErrAuthenticationBusy):
+		return identity.SecurityReasonCapacity
+	case errors.Is(err, identity.ErrInvalidModel),
+		errors.Is(err, identity.ErrNewPasswordTooShort),
+		errors.Is(err, identity.ErrNewPasswordTooLong),
+		errors.Is(err, identity.ErrCompromisedPassword),
+		errors.Is(err, identity.ErrPasswordReuse),
+		errors.Is(err, identity.ErrPasswordChangeNotRequired):
+		return identity.SecurityReasonValidation
+	case errors.Is(err, identity.ErrAuthenticationUnavailable),
+		errors.Is(err, identity.ErrInvitationUnavailable),
+		errors.Is(err, identity.ErrRecoveryUnavailable),
+		errors.Is(err, ErrIdentityDeliveryOffline):
+		return identity.SecurityReasonUnavailable
+	default:
+		return identity.SecurityReasonUnexpected
+	}
 }
 
 func directPeerIP(r *http.Request) string {

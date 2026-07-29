@@ -53,6 +53,8 @@ func TestSessionMiddlewarePropagatesVerifiedPrincipal(t *testing.T) {
 		SessionID: sessionMiddlewareSessionID,
 	}}
 	middleware := newTestSessionMiddleware(t, &logs, verifier)
+	securityTelemetry := &identitySecurityTelemetryStub{}
+	middleware.securityTelemetry = securityTelemetry
 	handler := middleware.Require(http.HandlerFunc(func(
 		w http.ResponseWriter,
 		r *http.Request,
@@ -82,6 +84,11 @@ func TestSessionMiddlewarePropagatesVerifiedPrincipal(t *testing.T) {
 	}
 	if logs.Len() != 0 {
 		t.Errorf("successful authentication logs = %s", logs.String())
+	}
+	if securityTelemetry.operation != "session_verify" ||
+		securityTelemetry.outcome != "success" ||
+		securityTelemetry.reason != "authenticated" {
+		t.Errorf("session security metric = %+v", securityTelemetry)
 	}
 }
 

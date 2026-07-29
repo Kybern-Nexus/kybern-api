@@ -63,6 +63,17 @@ type LoginCommit struct {
 	Credential                  Credential
 	ExpectedCredentialUpdatedAt time.Time
 	Session                     CreateSessionParams
+	PasswordHashUpgraded        bool
+}
+
+type loginFailureAuditStore interface {
+	RecordLoginFailure(
+		ctx context.Context,
+		userID *UserID,
+		clientIP string,
+		userAgent string,
+		occurredAt time.Time,
+	) error
 }
 
 // PostgreSQLAuthenticationStore composes the identity repositories into the
@@ -222,13 +233,50 @@ func (store *PostgreSQLAuthenticationStore) CommitLogin(
 		if createErr != nil {
 			return fmt.Errorf("commit authenticated session: %w", createErr)
 		}
-		return nil
+		record := SecurityAuditRecord{
+			Operation:       SecurityOperationLogin,
+			Outcome:         SecurityOutcomeSuccess,
+			Reason:          SecurityReasonAuthenticated,
+			UserID:          &created.Session.UserID,
+			CredentialID:    &created.Session.AuthenticatedBy,
+			SessionID:       &created.Session.ID,
+			SessionFamilyID: &created.Session.FamilyID,
+			ClientIP:        created.Session.ClientIP,
+			UserAgent:       created.Session.UserAgent,
+			HashUpgraded:    commit.PasswordHashUpgraded,
+			OccurredAt:      created.Session.CreatedAt,
+		}
+		return enqueueSecurityAudit(ctx, tx, record)
 	})
 	if err != nil {
 		created.clearSecrets()
 		return CreatedSession{}, err
 	}
 	return created, nil
+}
+
+func (store *PostgreSQLAuthenticationStore) RecordLoginFailure(
+	ctx context.Context,
+	userID *UserID,
+	clientIP string,
+	userAgent string,
+	occurredAt time.Time,
+) error {
+	if err := store.available(); err != nil {
+		return err
+	}
+	record := SecurityAuditRecord{
+		Operation:  SecurityOperationLogin,
+		Outcome:    SecurityOutcomeFailure,
+		Reason:     SecurityReasonInvalidCredentials,
+		UserID:     userID,
+		ClientIP:   clientIP,
+		UserAgent:  userAgent,
+		OccurredAt: occurredAt,
+	}
+	return store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		return enqueueSecurityAudit(ctx, tx, record)
+	})
 }
 
 func (store *PostgreSQLAuthenticationStore) VerifySession(
@@ -342,7 +390,32 @@ func (store *PostgreSQLAuthenticationStore) CommitFirstLoginPasswordChange(
 			changedAt,
 			SessionRevocationReasonPasswordChanged,
 		)
-		return updateErr
+		if updateErr != nil {
+			return updateErr
+		}
+		record := SecurityAuditRecord{
+			Operation:       SecurityOperationFirstLoginPasswordChange,
+			Outcome:         SecurityOutcomeSuccess,
+			Reason:          SecurityReasonPasswordChanged,
+			UserID:          &updated.UserID,
+			CredentialID:    &updated.ID,
+			RevokedSessions: revoked,
+			OccurredAt:      changedAt,
+		}
+		if updateErr = enqueueSecurityAudit(ctx, tx, record); updateErr != nil {
+			return updateErr
+		}
+		return enqueueIdentityEvent(
+			ctx,
+			tx,
+			passwordChangedEventType,
+			string(updated.UserID),
+			changedAt,
+			passwordChangedPayload{
+				UserID: updated.UserID, CredentialID: updated.ID,
+				Reason: SecurityReasonPasswordChanged, RevokedSessions: revoked,
+			},
+		)
 	})
 	if err != nil {
 		return Credential{}, 0, err

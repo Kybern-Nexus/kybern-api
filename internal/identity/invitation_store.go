@@ -99,7 +99,20 @@ func (store *PostgreSQLInvitationStore) CreateInvitation(
 		result.Role, createErr = NewAuthorizationRepository(tx).FindRoleByID(
 			ctx, invitation.RoleID,
 		)
-		return createErr
+		if createErr != nil {
+			return createErr
+		}
+		record := SecurityAuditRecord{
+			Operation:    SecurityOperationInvitationIssue,
+			Outcome:      SecurityOutcomeSuccess,
+			Reason:       SecurityReasonInvitationIssued,
+			ActorID:      &invitation.InvitedBy,
+			UserID:       &user.ID,
+			InvitationID: &invitation.OneTimeSecretID,
+			RoleID:       &invitation.RoleID,
+			OccurredAt:   invitation.CreatedAt,
+		}
+		return enqueueSecurityAudit(ctx, tx, record)
 	})
 	if err != nil {
 		return CreatedInvitation{}, err
@@ -268,7 +281,42 @@ func (store *PostgreSQLInvitationStore) AcceptInvitation(
 		); updateErr != nil {
 			return updateErr
 		}
-		return nil
+		record := SecurityAuditRecord{
+			Operation:    SecurityOperationInvitationAccept,
+			Outcome:      SecurityOutcomeSuccess,
+			Reason:       SecurityReasonInvitationAccepted,
+			ActorID:      &pending.InvitedBy,
+			UserID:       &user.ID,
+			CredentialID: &credential.ID,
+			InvitationID: &pending.Secret.ID,
+			RoleID:       &pending.Role.ID,
+			OccurredAt:   acceptedAt,
+		}
+		if updateErr = enqueueSecurityAudit(ctx, tx, record); updateErr != nil {
+			return updateErr
+		}
+		if updateErr = enqueueIdentityEvent(
+			ctx,
+			tx,
+			userRoleChangedEventType,
+			string(user.ID),
+			acceptedAt,
+			userRoleChangedPayload{
+				UserID: user.ID, RoleID: pending.Role.ID,
+				GrantedBy: &pending.InvitedBy, Assignment: assignment.ID,
+				Change: "granted",
+			},
+		); updateErr != nil {
+			return updateErr
+		}
+		return enqueueIdentityEvent(
+			ctx,
+			tx,
+			emailVerifiedEventType,
+			string(user.ID),
+			acceptedAt,
+			emailVerifiedPayload{UserID: user.ID},
+		)
 	})
 	if err != nil {
 		return User{}, err
@@ -312,19 +360,44 @@ func (store *PostgreSQLInvitationStore) FindInvitationRole(
 func (store *PostgreSQLInvitationStore) RevokeInvitation(
 	ctx context.Context,
 	invitationID OneTimeSecretID,
+	revokedBy UserID,
 	revokedAt time.Time,
 	reason string,
 ) (OneTimeSecret, error) {
 	if err := store.available(); err != nil {
 		return OneTimeSecret{}, err
 	}
-	return NewOneTimeSecretRepository(store.db).Revoke(
-		ctx,
-		invitationID,
-		OneTimeSecretPurposeInvitation,
-		revokedAt,
-		reason,
-	)
+	if err := validateUserID(revokedBy); err != nil {
+		return OneTimeSecret{}, err
+	}
+	var revoked OneTimeSecret
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		var revokeErr error
+		revoked, revokeErr = NewOneTimeSecretRepository(tx).Revoke(
+			ctx,
+			invitationID,
+			OneTimeSecretPurposeInvitation,
+			revokedAt,
+			reason,
+		)
+		if revokeErr != nil {
+			return revokeErr
+		}
+		record := SecurityAuditRecord{
+			Operation:    SecurityOperationInvitationRevoke,
+			Outcome:      SecurityOutcomeSuccess,
+			Reason:       SecurityReasonInvitationRevoked,
+			ActorID:      &revokedBy,
+			UserID:       &revoked.UserID,
+			InvitationID: &revoked.ID,
+			OccurredAt:   revokedAt,
+		}
+		return enqueueSecurityAudit(ctx, tx, record)
+	})
+	if err != nil {
+		return OneTimeSecret{}, err
+	}
+	return revoked, nil
 }
 
 func mapInvitationWriteError(operation string, err error) error {

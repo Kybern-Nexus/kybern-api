@@ -61,7 +61,7 @@ func TestIdentityHTTPAuthenticationAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("construct session middleware: %v", err)
 	}
 	api, err := httpapi.NewIdentityAPI(
-		logger, policy, sessions, authentication, invitations, recovery, nil,
+		logger, policy, sessions, authentication, invitations, recovery, nil, nil,
 	)
 	if err != nil {
 		t.Fatalf("construct Identity API: %v", err)

@@ -83,7 +83,20 @@ func (store *PostgreSQLRecoveryStore) IssuePasswordReset(
 			secret.ID, user.ID, credential.ID, credential.UpdatedAt,
 			user.NormalizedEmail, issue.IssuedAt,
 		)
-		return mapRecoveryWriteError("create identity password reset binding", createErr)
+		if createErr = mapRecoveryWriteError(
+			"create identity password reset binding", createErr,
+		); createErr != nil {
+			return createErr
+		}
+		record := SecurityAuditRecord{
+			Operation:    SecurityOperationPasswordResetRequest,
+			Outcome:      SecurityOutcomeSuccess,
+			Reason:       SecurityReasonRecoveryIssued,
+			UserID:       &user.ID,
+			CredentialID: &credential.ID,
+			OccurredAt:   issue.IssuedAt,
+		}
+		return enqueueSecurityAudit(ctx, tx, record)
 	})
 	if err != nil {
 		return User{}, OneTimeSecret{}, err
@@ -262,7 +275,29 @@ func (store *PostgreSQLRecoveryStore) CompletePasswordReset(
 		result = PasswordResetCompletion{
 			Credential: updatedCredential, RevokedSessions: revoked,
 		}
-		return nil
+		record := SecurityAuditRecord{
+			Operation:       SecurityOperationPasswordResetConfirm,
+			Outcome:         SecurityOutcomeSuccess,
+			Reason:          SecurityReasonPasswordChanged,
+			UserID:          &updatedCredential.UserID,
+			CredentialID:    &updatedCredential.ID,
+			RevokedSessions: revoked,
+			OccurredAt:      completedAt,
+		}
+		if updateErr = enqueueSecurityAudit(ctx, tx, record); updateErr != nil {
+			return updateErr
+		}
+		return enqueueIdentityEvent(
+			ctx,
+			tx,
+			passwordChangedEventType,
+			string(updatedCredential.UserID),
+			completedAt,
+			passwordChangedPayload{
+				UserID: updatedCredential.UserID, CredentialID: updatedCredential.ID,
+				Reason: "password_reset", RevokedSessions: revoked,
+			},
+		)
 	})
 	if err != nil {
 		return PasswordResetCompletion{}, err
@@ -320,9 +355,19 @@ func (store *PostgreSQLRecoveryStore) IssueEmailVerification(
 			)`,
 			secret.ID, user.ID, user.NormalizedEmail, issue.IssuedAt,
 		)
-		return mapRecoveryWriteError(
+		if createErr = mapRecoveryWriteError(
 			"create identity email verification binding", createErr,
-		)
+		); createErr != nil {
+			return createErr
+		}
+		record := SecurityAuditRecord{
+			Operation:  SecurityOperationEmailVerificationRequest,
+			Outcome:    SecurityOutcomeSuccess,
+			Reason:     SecurityReasonRecoveryIssued,
+			UserID:     &user.ID,
+			OccurredAt: issue.IssuedAt,
+		}
+		return enqueueSecurityAudit(ctx, tx, record)
 	})
 	if err != nil {
 		return User{}, OneTimeSecret{}, err
@@ -476,7 +521,27 @@ func (store *PostgreSQLRecoveryStore) CompleteEmailVerification(
 		verified, updateErr = NewUserRepository(tx).Update(
 			ctx, updated, user.UpdatedAt,
 		)
-		return updateErr
+		if updateErr != nil {
+			return updateErr
+		}
+		record := SecurityAuditRecord{
+			Operation:  SecurityOperationEmailVerificationConfirm,
+			Outcome:    SecurityOutcomeSuccess,
+			Reason:     SecurityReasonEmailVerified,
+			UserID:     &verified.ID,
+			OccurredAt: completedAt,
+		}
+		if updateErr = enqueueSecurityAudit(ctx, tx, record); updateErr != nil {
+			return updateErr
+		}
+		return enqueueIdentityEvent(
+			ctx,
+			tx,
+			emailVerifiedEventType,
+			string(verified.ID),
+			completedAt,
+			emailVerifiedPayload{UserID: verified.ID},
+		)
 	})
 	if err != nil {
 		return User{}, err

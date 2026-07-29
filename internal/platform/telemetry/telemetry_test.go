@@ -65,6 +65,18 @@ func TestRuntimePropagatesTraceContextAndExportsHTTPMetrics(t *testing.T) {
 	if handlerBaggage != "academy" {
 		t.Errorf("handler baggage = %q, want academy", handlerBaggage)
 	}
+	runtime.RecordIdentitySecurity(
+		context.Background(),
+		"login",
+		"failure",
+		"invalid_credentials",
+	)
+	runtime.RecordIdentitySecurity(
+		context.Background(),
+		"unbounded_operation_from_input",
+		"failure",
+		"unexpected",
+	)
 
 	metricsRecorder := httptest.NewRecorder()
 	runtime.MetricsHandler().ServeHTTP(
@@ -84,6 +96,10 @@ func TestRuntimePropagatesTraceContextAndExportsHTTPMetrics(t *testing.T) {
 		`server_address="telemetry-test"`,
 		`server_port="8080"`,
 		"target_info",
+		"kybern_identity_security_operations_total",
+		`identity_operation="login"`,
+		`identity_outcome="failure"`,
+		`identity_reason="invalid_credentials"`,
 	} {
 		if !strings.Contains(string(metricsBody), want) {
 			t.Errorf("metrics body does not contain %q", want)
@@ -91,6 +107,22 @@ func TestRuntimePropagatesTraceContextAndExportsHTTPMetrics(t *testing.T) {
 	}
 	if strings.Contains(string(metricsBody), "untrusted.example") {
 		t.Error("metrics body contains the untrusted request Host")
+	}
+	if strings.Contains(string(metricsBody), "unbounded_operation_from_input") {
+		t.Error("metrics body contains a non-allow-listed Identity operation")
+	}
+	var identityMetricLine string
+	for _, line := range strings.Split(string(metricsBody), "\n") {
+		if strings.HasPrefix(line, "kybern_identity_security_operations_total{") {
+			identityMetricLine = line
+			break
+		}
+	}
+	if identityMetricLine == "" {
+		t.Fatal("Identity security metric sample is missing")
+	}
+	if strings.Contains(identityMetricLine, "otel_scope") {
+		t.Errorf("Identity security metric contains scope labels: %s", identityMetricLine)
 	}
 }
 

@@ -237,7 +237,10 @@ logs include `trace_id` and `span_id` whenever a valid trace context is present;
 
 The Gateway exposes Prometheus-compatible metrics at `/metrics`, including Go
 runtime, process, and standard OpenTelemetry HTTP server metrics such as request
-duration and active requests. Health, readiness, and metrics routes are exempt
+duration and active requests. Identity security outcomes are exposed as
+`kybern_identity_security_operations_total`, labelled only by bounded operation,
+outcome, and safe reason code; identifiers, IP addresses, user agents, emails,
+and secrets never become metric labels. Health, readiness, and metrics routes are exempt
 from public rate limiting so platform probes and scrapes cannot consume a user
 quota. `OTEL_SERVICE_NAME` configures the telemetry resource name and defaults
 to `kybern-api-gateway`; `APP_ENV` supplies the deployment environment.

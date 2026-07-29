@@ -478,6 +478,21 @@ func (repository *SessionRepository) Rotate(
 				); revokeErr != nil {
 					return revokeErr
 				}
+				record := SecurityAuditRecord{
+					Operation:       SecurityOperationSessionReplay,
+					Outcome:         SecurityOutcomeDetected,
+					Reason:          SecurityReasonRefreshReplay,
+					UserID:          &current.session.UserID,
+					CredentialID:    &current.session.AuthenticatedBy,
+					SessionID:       &current.session.ID,
+					SessionFamilyID: &current.session.FamilyID,
+					ClientIP:        params.ClientIP,
+					UserAgent:       params.UserAgent,
+					OccurredAt:      params.RotatedAt,
+				}
+				if revokeErr := enqueueSecurityAudit(ctx, tx, record); revokeErr != nil {
+					return revokeErr
+				}
 				replayDetected = true
 				return nil
 			}
@@ -515,6 +530,21 @@ func (repository *SessionRepository) Rotate(
 				storedReplacement.ID,
 				params.RotatedAt,
 			); createErr != nil {
+				return createErr
+			}
+			record := SecurityAuditRecord{
+				Operation:       SecurityOperationSessionRefresh,
+				Outcome:         SecurityOutcomeSuccess,
+				Reason:          SecurityReasonSessionRotated,
+				UserID:          &storedReplacement.UserID,
+				CredentialID:    &storedReplacement.AuthenticatedBy,
+				SessionID:       &storedReplacement.ID,
+				SessionFamilyID: &storedReplacement.FamilyID,
+				ClientIP:        storedReplacement.ClientIP,
+				UserAgent:       storedReplacement.UserAgent,
+				OccurredAt:      params.RotatedAt,
+			}
+			if createErr = enqueueSecurityAudit(ctx, tx, record); createErr != nil {
 				return createErr
 			}
 			result = CreatedSession{
@@ -584,7 +614,22 @@ func (repository *SessionRepository) RevokeCurrent(
 				revokedAt,
 				reason,
 			)
-			return lockErr
+			if lockErr != nil {
+				return lockErr
+			}
+			record := SecurityAuditRecord{
+				Operation:       SecurityOperationSessionLogout,
+				Outcome:         SecurityOutcomeSuccess,
+				Reason:          SecurityReasonSessionRevoked,
+				UserID:          &revoked.UserID,
+				CredentialID:    &revoked.AuthenticatedBy,
+				SessionID:       &revoked.ID,
+				SessionFamilyID: &revoked.FamilyID,
+				ClientIP:        revoked.ClientIP,
+				UserAgent:       revoked.UserAgent,
+				OccurredAt:      revokedAt,
+			}
+			return enqueueSecurityAudit(ctx, tx, record)
 		},
 	)
 	if err != nil {

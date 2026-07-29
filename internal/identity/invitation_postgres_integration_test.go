@@ -3,12 +3,14 @@ package identity_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
 	"github.com/Kybern-Nexus/kybern-api/migrations"
 	"github.com/jackc/pgx/v5"
@@ -186,6 +188,63 @@ func TestPrivilegedInvitationLifecycleAgainstPostgreSQL(t *testing.T) {
 	})
 	if !errors.Is(err, identity.ErrInvitationForbidden) {
 		t.Errorf("unauthorized administrator invitation error = %v", err)
+	}
+	assertInvitationSecurityEvents(t, ctx, pool)
+}
+
+func assertInvitationSecurityEvents(
+	t *testing.T,
+	ctx context.Context,
+	pool *database.Pool,
+) {
+	t.Helper()
+	rows, err := pool.Query(ctx, `
+		SELECT payload->>'operation', payload::text
+		FROM shared.outbox_events
+		WHERE event_type = $1`, identity.SecurityAuditEventType)
+	if err != nil {
+		t.Fatalf("query invitation security events: %v", err)
+	}
+	defer rows.Close()
+	operations := make(map[string]int)
+	for rows.Next() {
+		var operation, payload string
+		if err := rows.Scan(&operation, &payload); err != nil {
+			t.Fatalf("scan invitation security event: %v", err)
+		}
+		operations[operation]++
+		for _, sensitive := range []string{
+			"instructor@example.com", "new-admin@example.com",
+			"temporary-copper-harbor-91", "orchid-summit-compass-57",
+		} {
+			if strings.Contains(payload, sensitive) {
+				t.Errorf("invitation security payload contains %q: %s", sensitive, payload)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate invitation security events: %v", err)
+	}
+	for operation, minimum := range map[string]int{
+		"invitation_issue": 2, "invitation_accept": 1, "invitation_revoke": 1,
+		"login": 3, "first_login_password_change": 1,
+	} {
+		if operations[operation] < minimum {
+			t.Errorf("security operation %q count = %d, want >= %d", operation, operations[operation], minimum)
+		}
+	}
+	for _, eventType := range []string{
+		"identity.user.role_changed.v1",
+		"identity.user.email_verified.v1",
+		"identity.password.changed.v1",
+	} {
+		var count int
+		if err := pool.QueryRow(
+			ctx, `SELECT COUNT(*) FROM shared.outbox_events WHERE event_type = $1`,
+			eventType,
+		).Scan(&count); err != nil || count == 0 {
+			t.Errorf("domain event %q count/error = %d/%v", eventType, count, err)
+		}
 	}
 }
 

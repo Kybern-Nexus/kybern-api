@@ -13,7 +13,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
 	otelprom "go.opentelemetry.io/otel/exporters/prometheus"
+	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -28,12 +30,13 @@ type Config struct {
 }
 
 type Runtime struct {
-	serviceName    string
-	serverName     string
-	meterProvider  *metric.MeterProvider
-	tracerProvider *sdktrace.TracerProvider
-	propagator     propagation.TextMapPropagator
-	metricsHandler http.Handler
+	serviceName                string
+	serverName                 string
+	meterProvider              *metric.MeterProvider
+	tracerProvider             *sdktrace.TracerProvider
+	propagator                 propagation.TextMapPropagator
+	metricsHandler             http.Handler
+	identitySecurityOperations otelmetric.Int64Counter
 }
 
 func New(ctx context.Context, config Config) (*Runtime, error) {
@@ -75,7 +78,10 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 		}
 	}
 
-	exporter, err := otelprom.New(otelprom.WithRegisterer(registry))
+	exporter, err := otelprom.New(
+		otelprom.WithRegisterer(registry),
+		otelprom.WithoutScopeInfo(),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("create Prometheus metric exporter: %w", err)
 	}
@@ -87,6 +93,16 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	tracerProvider := sdktrace.NewTracerProvider(
 		sdktrace.WithResource(res),
 	)
+
+	identitySecurityOperations, err := meterProvider.Meter(
+		"github.com/Kybern-Nexus/kybern-api/internal/identity",
+	).Int64Counter(
+		"kybern.identity.security.operations",
+		otelmetric.WithDescription("Identity security operations by bounded outcome and reason"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create identity security operation counter: %w", err)
+	}
 
 	return &Runtime{
 		serviceName: serviceName,
@@ -104,7 +120,65 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 			registry,
 			promhttp.HandlerOpts{EnableOpenMetrics: true},
 		),
+		identitySecurityOperations: identitySecurityOperations,
 	}, nil
+}
+
+func (runtime *Runtime) RecordIdentitySecurity(
+	ctx context.Context,
+	operation string,
+	outcome string,
+	reason string,
+) {
+	if runtime == nil || runtime.identitySecurityOperations == nil {
+		return
+	}
+	if !validIdentitySecurityOperation(operation) ||
+		!validIdentitySecurityOutcome(outcome) ||
+		!validIdentitySecurityReason(reason) {
+		return
+	}
+	runtime.identitySecurityOperations.Add(
+		ctx,
+		1,
+		otelmetric.WithAttributes(
+			attribute.String("identity.operation", operation),
+			attribute.String("identity.outcome", outcome),
+			attribute.String("identity.reason", reason),
+		),
+	)
+}
+
+func validIdentitySecurityOperation(value string) bool {
+	switch value {
+	case "login", "session_refresh", "session_logout", "session_replay",
+		"first_login_password_change", "password_reset_request",
+		"password_reset_confirm", "email_verification_request",
+		"email_verification_confirm", "invitation_issue",
+		"invitation_accept", "invitation_revoke", "session_verify", "csrf_verify":
+		return true
+	default:
+		return false
+	}
+}
+
+func validIdentitySecurityOutcome(value string) bool {
+	return value == "success" || value == "failure" || value == "detected"
+}
+
+func validIdentitySecurityReason(value string) bool {
+	switch value {
+	case "authenticated", "invalid_credentials", "session_rotated",
+		"session_revoked", "refresh_replay", "password_changed",
+		"recovery_issued", "request_accepted", "email_verified", "invitation_issued",
+		"invitation_accepted", "invitation_revoked", "invalid_session",
+		"invalid_csrf", "csrf_missing", "origin_denied", "invalid_invitation",
+		"invalid_password_reset", "invalid_email_verification", "forbidden",
+		"conflict", "capacity", "validation", "unavailable", "unexpected":
+		return true
+	default:
+		return false
+	}
 }
 
 func (runtime *Runtime) WrapHTTPHandler(

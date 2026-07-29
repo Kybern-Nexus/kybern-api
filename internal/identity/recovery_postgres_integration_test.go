@@ -3,6 +3,7 @@ package identity_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -145,6 +146,61 @@ func TestRecoveryLifecycleAgainstPostgreSQL(t *testing.T) {
 		t, ctx, pool, users, service, baseTime,
 	)
 	assertExpiredVerificationRejected(t, ctx, pool, users, baseTime)
+	assertRecoverySecurityEvents(t, ctx, pool)
+}
+
+func assertRecoverySecurityEvents(
+	t *testing.T,
+	ctx context.Context,
+	pool *database.Pool,
+) {
+	t.Helper()
+	rows, err := pool.Query(ctx, `
+		SELECT payload->>'operation', payload::text
+		FROM shared.outbox_events
+		WHERE event_type = $1`, identity.SecurityAuditEventType)
+	if err != nil {
+		t.Fatalf("query recovery security events: %v", err)
+	}
+	defer rows.Close()
+	operations := make(map[string]bool)
+	for rows.Next() {
+		var operation, payload string
+		if err := rows.Scan(&operation, &payload); err != nil {
+			t.Fatalf("scan recovery security event: %v", err)
+		}
+		operations[operation] = true
+		for _, sensitive := range []string{
+			"reset@example.com", "verify@example.com",
+			"amber-forest-compass-47", "violet-harbor-summit-83",
+		} {
+			if strings.Contains(payload, sensitive) {
+				t.Errorf("recovery security payload contains %q: %s", sensitive, payload)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate recovery security events: %v", err)
+	}
+	for _, operation := range []string{
+		"password_reset_request", "password_reset_confirm",
+		"email_verification_request", "email_verification_confirm",
+	} {
+		if !operations[operation] {
+			t.Errorf("missing recovery security operation %q in %v", operation, operations)
+		}
+	}
+	for _, eventType := range []string{
+		"identity.password.changed.v1", "identity.user.email_verified.v1",
+	} {
+		var count int
+		if err := pool.QueryRow(
+			ctx, `SELECT COUNT(*) FROM shared.outbox_events WHERE event_type = $1`,
+			eventType,
+		).Scan(&count); err != nil || count == 0 {
+			t.Errorf("domain event %q count/error = %d/%v", eventType, count, err)
+		}
+	}
 }
 
 func createRecoveryUser(
