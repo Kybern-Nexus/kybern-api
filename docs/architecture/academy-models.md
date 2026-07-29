@@ -3,9 +3,10 @@
 ## Purpose
 
 This document records the persistence-neutral Academy contract implemented in
-`internal/academy`. ENR-002 must preserve these relationships and invariants in
-the `academy` schema. Database rows, HTTP payloads, event payloads, and Identity
-principals remain separate representations mapped through explicit adapters.
+`internal/academy`. Migration `000005_academy_models` preserves these
+relationships and invariants in the `academy` schema. Database rows, HTTP
+payloads, event payloads, and Identity principals remain separate
+representations mapped through explicit adapters.
 
 ## Ownership and hierarchy
 
@@ -151,16 +152,19 @@ consistent, and within their model timeline. Invalid stored models return
 `ErrInvalidModel`; illegal lifecycle commands return `ErrInvalidTransition`
 without partially mutating the entity.
 
-ENR-002 must add reversible constraints for at least:
+Migration `000005_academy_models` adds reversible constraints for:
 
 - courses referencing cohorts, with course codes unique inside a cohort;
 - one active lead assignment per course and a required lead pointer on every
-  course, inserted atomically with deferrable relationship checks if necessary;
+  course, inserted or replaced atomically through deferred relationship checks;
 - no cross-schema foreign keys to Identity user rows;
-- curriculum versions and immutable review rows, with source-version lineage;
+- curriculum versions and database-enforced immutable review rows, with
+  approved-source lineage;
 - applications whose course belongs to their recorded cohort; and
 - enrollments retaining the accepted application, course, cohort, and user.
 
-ENR-003 and ENR-004 add repositories and authorized application use cases.
+Database constraints enforce structural relationships and lifecycle consistency;
+ENR-003 and ENR-004 add repositories plus administrator, instructor, applicant,
+and learner authorization use cases.
 ENR-005 activates pending enrollment only from a verified, idempotently consumed
 Billing outcome.
