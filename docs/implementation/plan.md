@@ -141,7 +141,7 @@ Identity, Academy, Billing, Admin, events, and notifications.
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
-| ENR-001 | Define course, cohort, application, and enrollment models | IN PROGRESS | Milestone 2 |
+| ENR-001 | Define course, cohort, application, and enrollment models | DONE | Milestone 2 |
 | ENR-002 | Create initial `academy` schema migrations | TODO | ENR-001 |
 | ENR-003 | Implement course and cohort administration | TODO | ENR-002 |
 | ENR-004 | Implement Academy application and enrollment workflows | TODO | ENR-002 |
@@ -291,6 +291,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 3 — Paid Enrollment Vertical Slice**
 
-Current task: **ENR-001 — Define course, cohort, application, and enrollment models**
+Current task: **None — ENR-001 complete**
 
 Next queued task: **ENR-002 — Create initial `academy` schema migrations**
