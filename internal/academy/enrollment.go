@@ -33,6 +33,7 @@ type Enrollment struct {
 	ID                 EnrollmentID
 	ApplicationID      ApplicationID
 	CohortID           CohortID
+	CourseID           CourseID
 	UserID             UserID
 	Status             EnrollmentStatus
 	StatusChangedAt    time.Time
@@ -61,6 +62,7 @@ func NewEnrollment(id EnrollmentID, application Application, createdAt time.Time
 		ID:              id,
 		ApplicationID:   application.ID,
 		CohortID:        application.CohortID,
+		CourseID:        application.CourseID,
 		UserID:          application.ApplicantUserID,
 		Status:          EnrollmentStatusPending,
 		StatusChangedAt: createdAt,
@@ -81,6 +83,9 @@ func (enrollment Enrollment) Validate() error {
 		return err
 	}
 	if err := validateCohortID(enrollment.CohortID); err != nil {
+		return err
+	}
+	if err := validateCourseID(enrollment.CourseID); err != nil {
 		return err
 	}
 	if err := validateUserID("user_id", enrollment.UserID); err != nil {

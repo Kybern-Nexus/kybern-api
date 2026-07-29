@@ -25,6 +25,7 @@ func (status ApplicationStatus) valid() bool {
 type Application struct {
 	ID              ApplicationID
 	CohortID        CohortID
+	CourseID        CourseID
 	ApplicantUserID UserID
 	Status          ApplicationStatus
 	SubmittedAt     time.Time
@@ -36,10 +37,33 @@ type Application struct {
 	UpdatedAt       time.Time
 }
 
-func NewApplication(id ApplicationID, cohortID CohortID, applicantUserID UserID, submittedAt time.Time) (Application, error) {
+func NewApplication(
+	id ApplicationID,
+	cohort Cohort,
+	course Course,
+	applicantUserID UserID,
+	submittedAt time.Time,
+) (Application, error) {
+	if err := cohort.Validate(); err != nil {
+		return Application{}, err
+	}
+	if err := course.Validate(); err != nil {
+		return Application{}, err
+	}
+	if course.CohortID != cohort.ID {
+		return Application{}, invalidField("course_id", "must belong to the selected cohort")
+	}
+	if !cohort.AcceptsApplicationsAt(submittedAt) {
+		return Application{}, invalidField("cohort_status", "must accept applications at submission time")
+	}
+	if !course.AcceptsApplications() {
+		return Application{}, invalidField("course_status", "must be published for applications")
+	}
+
 	application := Application{
 		ID:              id,
-		CohortID:        cohortID,
+		CohortID:        cohort.ID,
+		CourseID:        course.ID,
 		ApplicantUserID: applicantUserID,
 		Status:          ApplicationStatusSubmitted,
 		SubmittedAt:     submittedAt,
@@ -57,6 +81,9 @@ func (application Application) Validate() error {
 		return err
 	}
 	if err := validateCohortID(application.CohortID); err != nil {
+		return err
+	}
+	if err := validateCourseID(application.CourseID); err != nil {
 		return err
 	}
 	if err := validateUserID("applicant_user_id", application.ApplicantUserID); err != nil {

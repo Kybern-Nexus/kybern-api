@@ -21,36 +21,56 @@ func (status CourseStatus) valid() bool {
 }
 
 type Course struct {
-	ID              CourseID
-	Code            string
-	Name            string
-	Description     string
-	Status          CourseStatus
-	StatusChangedAt time.Time
-	PublishedAt     *time.Time
-	ArchivedAt      *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID                           CourseID
+	CohortID                     CohortID
+	LeadInstructorAssignmentID   CourseInstructorAssignmentID
+	Code                         string
+	Name                         string
+	Description                  string
+	Status                       CourseStatus
+	StatusChangedAt              time.Time
+	PublishedCurriculumVersionID *CurriculumVersionID
+	PublishedAt                  *time.Time
+	ArchivedAt                   *time.Time
+	CreatedAt                    time.Time
+	UpdatedAt                    time.Time
 }
 
 type NewCourseParams struct {
-	ID          CourseID
-	Code        string
-	Name        string
-	Description string
-	CreatedAt   time.Time
+	ID             CourseID
+	CohortID       CohortID
+	LeadInstructor CourseInstructorAssignment
+	Code           string
+	Name           string
+	Description    string
+	CreatedAt      time.Time
 }
 
 func NewCourse(params NewCourseParams) (Course, error) {
+	if err := params.LeadInstructor.Validate(); err != nil {
+		return Course{}, err
+	}
+	if params.LeadInstructor.CourseID != params.ID {
+		return Course{}, invalidField("lead_instructor_assignment", "must belong to the course")
+	}
+	if params.LeadInstructor.Role != CourseInstructorRoleLead {
+		return Course{}, invalidField("lead_instructor_assignment", "must have the lead role")
+	}
+	if !params.LeadInstructor.ActiveAt(params.CreatedAt) {
+		return Course{}, invalidField("lead_instructor_assignment", "must be active when the course is created")
+	}
+
 	course := Course{
-		ID:              params.ID,
-		Code:            params.Code,
-		Name:            params.Name,
-		Description:     params.Description,
-		Status:          CourseStatusDraft,
-		StatusChangedAt: params.CreatedAt,
-		CreatedAt:       params.CreatedAt,
-		UpdatedAt:       params.CreatedAt,
+		ID:                         params.ID,
+		CohortID:                   params.CohortID,
+		LeadInstructorAssignmentID: params.LeadInstructor.ID,
+		Code:                       params.Code,
+		Name:                       params.Name,
+		Description:                params.Description,
+		Status:                     CourseStatusDraft,
+		StatusChangedAt:            params.CreatedAt,
+		CreatedAt:                  params.CreatedAt,
+		UpdatedAt:                  params.CreatedAt,
 	}
 	if err := course.Validate(); err != nil {
 		return Course{}, err
@@ -60,6 +80,12 @@ func NewCourse(params NewCourseParams) (Course, error) {
 
 func (course Course) Validate() error {
 	if err := validateCourseID(course.ID); err != nil {
+		return err
+	}
+	if err := validateCohortID(course.CohortID); err != nil {
+		return err
+	}
+	if err := validateCourseInstructorAssignmentID(course.LeadInstructorAssignmentID); err != nil {
 		return err
 	}
 	if err := validateCode("course_code", course.Code); err != nil {
@@ -86,18 +112,23 @@ func (course Course) Validate() error {
 	if err := validateOptionalWithinTimeline("archived_at", course.ArchivedAt, course.CreatedAt, course.UpdatedAt); err != nil {
 		return err
 	}
+	if course.PublishedCurriculumVersionID != nil {
+		if err := validateCurriculumVersionID(*course.PublishedCurriculumVersionID); err != nil {
+			return err
+		}
+	}
 
 	switch course.Status {
 	case CourseStatusDraft:
-		if course.PublishedAt != nil || course.ArchivedAt != nil {
+		if course.PublishedCurriculumVersionID != nil || course.PublishedAt != nil || course.ArchivedAt != nil {
 			return invalidField("course_status", "conflicts with lifecycle timestamps")
 		}
 	case CourseStatusPublished:
-		if course.PublishedAt == nil || course.ArchivedAt != nil {
+		if course.PublishedCurriculumVersionID == nil || course.PublishedAt == nil || course.ArchivedAt != nil {
 			return invalidField("course_status", "conflicts with lifecycle timestamps")
 		}
 	case CourseStatusArchived:
-		if course.PublishedAt == nil || course.ArchivedAt == nil {
+		if course.PublishedCurriculumVersionID == nil || course.PublishedAt == nil || course.ArchivedAt == nil {
 			return invalidField("course_status", "requires publication and archive timestamps")
 		}
 		if course.ArchivedAt.Before(*course.PublishedAt) {
@@ -107,15 +138,35 @@ func (course Course) Validate() error {
 	return nil
 }
 
-func (course *Course) Publish(at time.Time) error {
-	return course.transition(CourseStatusPublished, at)
+func (course *Course) Publish(curriculum CurriculumVersion, at time.Time) error {
+	if course == nil {
+		return invalidField("course", "is required")
+	}
+	if err := curriculum.Validate(); err != nil {
+		return err
+	}
+	if curriculum.CourseID != course.ID {
+		return invalidField("curriculum_version", "must belong to the course")
+	}
+	if curriculum.Status != CurriculumVersionStatusApproved {
+		return invalidField("curriculum_version_status", "must be approved before course publication")
+	}
+	if at.Before(curriculum.UpdatedAt) {
+		return invalidField("published_at", "must not precede curriculum approval")
+	}
+	curriculumID := curriculum.ID
+	return course.transition(CourseStatusPublished, &curriculumID, at)
 }
 
 func (course *Course) Archive(at time.Time) error {
-	return course.transition(CourseStatusArchived, at)
+	return course.transition(CourseStatusArchived, nil, at)
 }
 
-func (course *Course) transition(next CourseStatus, at time.Time) error {
+func (course *Course) transition(
+	next CourseStatus,
+	publishedCurriculumVersionID *CurriculumVersionID,
+	at time.Time,
+) error {
 	if course == nil {
 		return invalidField("course", "is required")
 	}
@@ -137,6 +188,7 @@ func (course *Course) transition(next CourseStatus, at time.Time) error {
 	candidate.UpdatedAt = at
 	if next == CourseStatusPublished {
 		candidate.PublishedAt = &at
+		candidate.PublishedCurriculumVersionID = publishedCurriculumVersionID
 	}
 	if next == CourseStatusArchived {
 		candidate.ArchivedAt = &at
@@ -148,6 +200,6 @@ func (course *Course) transition(next CourseStatus, at time.Time) error {
 	return nil
 }
 
-func (course Course) CanHostCohorts() bool {
+func (course Course) AcceptsApplications() bool {
 	return course.Status == CourseStatusPublished
 }

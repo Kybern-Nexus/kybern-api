@@ -141,7 +141,7 @@ Identity, Academy, Billing, Admin, events, and notifications.
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
-| ENR-001 | Define course, cohort, application, and enrollment models | DONE | Milestone 2 |
+| ENR-001 | Define course, cohort, application, and enrollment models | IN PROGRESS | Milestone 2 |
 | ENR-002 | Create initial `academy` schema migrations | TODO | ENR-001 |
 | ENR-003 | Implement course and cohort administration | TODO | ENR-002 |
 | ENR-004 | Implement Academy application and enrollment workflows | TODO | ENR-002 |
@@ -158,14 +158,16 @@ Identity, Academy, Billing, Admin, events, and notifications.
 Exit criteria:
 
 ```text
-Admin creates course and cohort
-→ applicant registers
+Admin creates a cohort and its courses
+→ admin assigns an instructor to every course
+→ instructor submits curriculum and admin approves it
+→ applicant registers and selects a published course
 → Paystack payment completes
 → Billing records the transaction
 → outbox delivers PaymentReceived
 → Academy activates enrollment
 → notification is sent
-→ student can access the cohort
+→ student can access the selected course within the cohort
 ```
 
 ---
@@ -291,6 +293,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 3 — Paid Enrollment Vertical Slice**
 
-Current task: **None — ENR-001 complete**
+Current task: **ENR-001 — Revise Academy hierarchy, instructor assignment, and curriculum lineage**
 
 Next queued task: **ENR-002 — Create initial `academy` schema migrations**

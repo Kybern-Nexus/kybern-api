@@ -33,7 +33,6 @@ func (status CohortStatus) valid() bool {
 
 type Cohort struct {
 	ID                  CohortID
-	CourseID            CourseID
 	Code                string
 	Name                string
 	Description         string
@@ -52,7 +51,6 @@ type Cohort struct {
 
 type NewCohortParams struct {
 	ID                  CohortID
-	CourseID            CourseID
 	Code                string
 	Name                string
 	Description         string
@@ -67,7 +65,6 @@ type NewCohortParams struct {
 func NewCohort(params NewCohortParams) (Cohort, error) {
 	cohort := Cohort{
 		ID:                  params.ID,
-		CourseID:            params.CourseID,
 		Code:                params.Code,
 		Name:                params.Name,
 		Description:         params.Description,
@@ -89,9 +86,6 @@ func NewCohort(params NewCohortParams) (Cohort, error) {
 
 func (cohort Cohort) Validate() error {
 	if err := validateCohortID(cohort.ID); err != nil {
-		return err
-	}
-	if err := validateCourseID(cohort.CourseID); err != nil {
 		return err
 	}
 	if err := validateCode("cohort_code", cohort.Code); err != nil {

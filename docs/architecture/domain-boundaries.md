@@ -123,7 +123,10 @@ Owns:
 
 - Courses
 - Cohorts
+- Course instructor assignments
+- Course applications
 - Enrollments
+- Curriculum versions and reviews
 - Curriculum weeks and materials
 - Class sessions
 - Attendance

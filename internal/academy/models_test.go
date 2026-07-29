@@ -9,27 +9,40 @@ import (
 )
 
 const (
-	testCourseID      CourseID      = "11111111-1111-4111-8111-111111111111"
-	testCohortID      CohortID      = "22222222-2222-4222-8222-222222222222"
-	testApplicationID ApplicationID = "33333333-3333-4333-8333-333333333333"
-	testEnrollmentID  EnrollmentID  = "44444444-4444-4444-8444-444444444444"
-	testApplicantID   UserID        = "55555555-5555-4555-8555-555555555555"
-	testReviewerID    UserID        = "66666666-6666-4666-8666-666666666666"
+	testCourseID             CourseID                     = "11111111-1111-4111-8111-111111111111"
+	testCohortID             CohortID                     = "22222222-2222-4222-8222-222222222222"
+	testApplicationID        ApplicationID                = "33333333-3333-4333-8333-333333333333"
+	testEnrollmentID         EnrollmentID                 = "44444444-4444-4444-8444-444444444444"
+	testApplicantID          UserID                       = "55555555-5555-4555-8555-555555555555"
+	testReviewerID           UserID                       = "66666666-6666-4666-8666-666666666666"
+	testInstructorID         UserID                       = "77777777-7777-4777-8777-777777777777"
+	testInstructorAssignment CourseInstructorAssignmentID = "88888888-8888-4888-8888-888888888888"
+	testCurriculumVersionID  CurriculumVersionID          = "99999999-9999-4999-8999-999999999999"
+	testCurriculumReviewID   CurriculumReviewID           = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	testOtherCohortID        CohortID                     = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	testOtherCourseID        CourseID                     = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	testOtherAssignmentID    CourseInstructorAssignmentID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	testOtherCurriculumID    CurriculumVersionID          = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 )
 
 func TestCourseConstructionAndLifecycle(t *testing.T) {
 	createdAt := testAcademyTime()
 	course := newTestCourse(t)
-	if course.Status != CourseStatusDraft || course.CanHostCohorts() {
-		t.Fatalf("new course status/hostable = %q/%t", course.Status, course.CanHostCohorts())
+	if course.Status != CourseStatusDraft || course.AcceptsApplications() {
+		t.Fatalf("new course status/accepting = %q/%t", course.Status, course.AcceptsApplications())
+	}
+	if course.CohortID != testCohortID || course.LeadInstructorAssignmentID != testInstructorAssignment {
+		t.Fatalf("new course hierarchy/lead = %q/%q", course.CohortID, course.LeadInstructorAssignmentID)
 	}
 
 	publishedAt := createdAt.Add(time.Hour)
-	if err := course.Publish(publishedAt); err != nil {
+	curriculum := newApprovedCurriculum(t, course, newTestInstructorAssignment(t, course.ID, testInstructorAssignment), createdAt)
+	if err := course.Publish(curriculum, publishedAt); err != nil {
 		t.Fatalf("Publish() error = %v", err)
 	}
-	if course.Status != CourseStatusPublished || !course.CanHostCohorts() ||
-		course.PublishedAt == nil || !course.PublishedAt.Equal(publishedAt) {
+	if course.Status != CourseStatusPublished || !course.AcceptsApplications() ||
+		course.PublishedAt == nil || !course.PublishedAt.Equal(publishedAt) ||
+		course.PublishedCurriculumVersionID == nil || *course.PublishedCurriculumVersionID != curriculum.ID {
 		t.Errorf("published course = %+v", course)
 	}
 
@@ -37,7 +50,7 @@ func TestCourseConstructionAndLifecycle(t *testing.T) {
 	if err := course.Archive(archivedAt); err != nil {
 		t.Fatalf("Archive() error = %v", err)
 	}
-	if course.Status != CourseStatusArchived || course.CanHostCohorts() ||
+	if course.Status != CourseStatusArchived || course.AcceptsApplications() ||
 		course.ArchivedAt == nil || !course.ArchivedAt.Equal(archivedAt) {
 		t.Errorf("archived course = %+v", course)
 	}
@@ -51,6 +64,8 @@ func TestCourseRejectsInvalidModelsAndTransitions(t *testing.T) {
 		field  string
 	}{
 		{name: "ID", mutate: func(course *Course) { course.ID = "bad" }, field: "course_id"},
+		{name: "cohort ID", mutate: func(course *Course) { course.CohortID = "bad" }, field: "cohort_id"},
+		{name: "lead assignment ID", mutate: func(course *Course) { course.LeadInstructorAssignmentID = "bad" }, field: "course_instructor_assignment_id"},
 		{name: "uppercase code", mutate: func(course *Course) { course.Code = "Cloud-101" }, field: "course_code"},
 		{name: "adjacent code separators", mutate: func(course *Course) { course.Code = "cloud--101" }, field: "course_code"},
 		{name: "blank name", mutate: func(course *Course) { course.Name = " " }, field: "course_name"},
@@ -74,11 +89,12 @@ func TestCourseRejectsInvalidModelsAndTransitions(t *testing.T) {
 		t.Errorf("failed transition mutated course: before=%+v after=%+v", before, valid)
 	}
 
-	if err := valid.Publish(valid.UpdatedAt.Add(time.Minute)); err != nil {
+	curriculum := newApprovedCurriculum(t, valid, newTestInstructorAssignment(t, valid.ID, testInstructorAssignment), valid.CreatedAt)
+	if err := valid.Publish(curriculum, curriculum.UpdatedAt.Add(time.Minute)); err != nil {
 		t.Fatalf("Publish() error = %v", err)
 	}
 	before = valid
-	err = valid.Publish(valid.UpdatedAt.Add(time.Minute))
+	err = valid.Publish(curriculum, valid.UpdatedAt.Add(time.Minute))
 	assertInvalidAcademyTransition(t, err)
 	if !reflect.DeepEqual(valid, before) {
 		t.Error("repeated publish mutated course")
@@ -177,7 +193,6 @@ func TestCohortRejectsInvalidModelsAndSkippedTransitions(t *testing.T) {
 		mutate func(*Cohort)
 		field  string
 	}{
-		{name: "course ID", mutate: func(cohort *Cohort) { cohort.CourseID = "bad" }, field: "course_id"},
 		{name: "capacity zero", mutate: func(cohort *Cohort) { cohort.Capacity = 0 }, field: "capacity"},
 		{name: "capacity too high", mutate: func(cohort *Cohort) { cohort.Capacity = maxCohortCapacity + 1 }, field: "capacity"},
 		{name: "empty application window", mutate: func(cohort *Cohort) { cohort.ApplicationsCloseAt = cohort.ApplicationsOpenAt }, field: "applications_close_at"},
@@ -279,6 +294,7 @@ func TestEnrollmentRequiresAcceptedApplication(t *testing.T) {
 	}
 	if enrollment.Status != EnrollmentStatusPending || enrollment.CanAccess() ||
 		enrollment.ApplicationID != application.ID || enrollment.CohortID != application.CohortID ||
+		enrollment.CourseID != application.CourseID ||
 		enrollment.UserID != application.ApplicantUserID {
 		t.Errorf("new enrollment = %+v", enrollment)
 	}
@@ -362,6 +378,7 @@ func TestEnrollmentRejectsInvalidStateAndTransitionsAtomically(t *testing.T) {
 	}{
 		{name: "enrollment ID", mutate: func(enrollment *Enrollment) { enrollment.ID = "bad" }, field: "enrollment_id"},
 		{name: "application ID", mutate: func(enrollment *Enrollment) { enrollment.ApplicationID = "bad" }, field: "application_id"},
+		{name: "course ID", mutate: func(enrollment *Enrollment) { enrollment.CourseID = "bad" }, field: "course_id"},
 		{name: "user ID", mutate: func(enrollment *Enrollment) { enrollment.UserID = "bad" }, field: "user_id"},
 		{name: "unsupported status", mutate: func(enrollment *Enrollment) { enrollment.Status = "expired" }, field: "enrollment_status"},
 		{name: "pending activation timestamp", mutate: func(enrollment *Enrollment) { at := enrollment.UpdatedAt; enrollment.ActivatedAt = &at }, field: "enrollment_status"},
@@ -388,12 +405,25 @@ func TestEnrollmentRejectsInvalidStateAndTransitionsAtomically(t *testing.T) {
 
 func newTestCourse(t *testing.T) Course {
 	t.Helper()
+	return newTestCourseForCohort(t, testCourseID, testCohortID, testInstructorAssignment)
+}
+
+func newTestCourseForCohort(
+	t *testing.T,
+	courseID CourseID,
+	cohortID CohortID,
+	assignmentID CourseInstructorAssignmentID,
+) Course {
+	t.Helper()
+	assignment := newTestInstructorAssignment(t, courseID, assignmentID)
 	course, err := NewCourse(NewCourseParams{
-		ID:          testCourseID,
-		Code:        "cloud-engineering",
-		Name:        "Cloud Engineering",
-		Description: "Production cloud engineering foundations.",
-		CreatedAt:   testAcademyTime(),
+		ID:             courseID,
+		CohortID:       cohortID,
+		LeadInstructor: assignment,
+		Code:           "cloud-engineering",
+		Name:           "Cloud Engineering",
+		Description:    "Production cloud engineering foundations.",
+		CreatedAt:      testAcademyTime(),
 	})
 	if err != nil {
 		t.Fatalf("NewCourse() error = %v", err)
@@ -406,7 +436,6 @@ func newTestCohort(t *testing.T) Cohort {
 	createdAt := testAcademyTime()
 	cohort, err := NewCohort(NewCohortParams{
 		ID:                  testCohortID,
-		CourseID:            testCourseID,
 		Code:                "cloud-2026-09",
 		Name:                "September 2026 Cloud Cohort",
 		Description:         "Instructor-led cloud engineering cohort.",
@@ -425,11 +454,73 @@ func newTestCohort(t *testing.T) Cohort {
 
 func newTestApplication(t *testing.T) Application {
 	t.Helper()
-	application, err := NewApplication(testApplicationID, testCohortID, testApplicantID, testAcademyTime())
+	cohort := newTestCohort(t)
+	requireNoError(t, cohort.OpenApplications(cohort.CreatedAt.Add(time.Minute)))
+	course := newPublishedTestCourse(t)
+	application, err := NewApplication(
+		testApplicationID,
+		cohort,
+		course,
+		testApplicantID,
+		cohort.ApplicationsOpenAt,
+	)
 	if err != nil {
 		t.Fatalf("NewApplication() error = %v", err)
 	}
 	return application
+}
+
+func newPublishedTestCourse(t *testing.T) Course {
+	t.Helper()
+	course := newTestCourse(t)
+	assignment := newTestInstructorAssignment(t, course.ID, testInstructorAssignment)
+	curriculum := newApprovedCurriculum(t, course, assignment, course.CreatedAt)
+	requireNoError(t, course.Publish(curriculum, curriculum.UpdatedAt.Add(time.Minute)))
+	return course
+}
+
+func newTestInstructorAssignment(
+	t *testing.T,
+	courseID CourseID,
+	id CourseInstructorAssignmentID,
+) CourseInstructorAssignment {
+	t.Helper()
+	assignment, err := NewCourseInstructorAssignment(
+		id,
+		courseID,
+		testInstructorID,
+		CourseInstructorRoleLead,
+		testReviewerID,
+		testAcademyTime(),
+	)
+	if err != nil {
+		t.Fatalf("NewCourseInstructorAssignment() error = %v", err)
+	}
+	return assignment
+}
+
+func newApprovedCurriculum(
+	t *testing.T,
+	course Course,
+	instructor CourseInstructorAssignment,
+	createdAt time.Time,
+) CurriculumVersion {
+	t.Helper()
+	version, err := NewCurriculumVersion(
+		testCurriculumVersionID,
+		course,
+		instructor,
+		1,
+		createdAt,
+	)
+	if err != nil {
+		t.Fatalf("NewCurriculumVersion() error = %v", err)
+	}
+	requireNoError(t, version.Submit(instructor, createdAt.Add(time.Minute)))
+	if _, err := version.Approve(testCurriculumReviewID, testReviewerID, createdAt.Add(2*time.Minute)); err != nil {
+		t.Fatalf("Approve() error = %v", err)
+	}
+	return version
 }
 
 func newTestEnrollment(t *testing.T) Enrollment {
