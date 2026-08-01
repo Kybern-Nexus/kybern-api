@@ -105,6 +105,21 @@ experience, laptop answer, and learning goal never enter the outbox.
 | `billing.installment.overdue.v1` | An installment crossed its due policy |
 | `billing.account.settled.v1` | Required charges were fully paid |
 
+### Payment received payload
+
+`billing.payment.received.v1` uses the payment ID as its event subject. Its
+payload contains `paymentId`, `transactionId`, `receiptId`, `allocationId`,
+`payerUserId`, `purpose`, `subjectId`, `amountReceivedMinor`, `amountDueMinor`,
+`allocatedMinor`, `currency`, `paymentStatus`, and `receivedAt`.
+
+The IDs and bounded financial facts let Academy identify the paid application
+and consume the event idempotently. The payload deliberately excludes email,
+applicant profile data, provider transaction IDs and references, access codes,
+signatures, authorization data, provider fees, and raw webhook content.
+Settlement mutations, the webhook receipt, and this outbox row commit in one
+PostgreSQL transaction. A failed event insert rolls the settlement back; a
+successfully recorded webhook replay returns without publishing another event.
+
 ## Consulting Events
 
 | Event | Purpose |

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/outbox"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -124,6 +125,13 @@ func (store *PostgreSQLPaystackWebhookStore) ProcessChargeSuccess(
 		}
 		if err := insertWebhookReceipt(ctx, tx, event, transaction.ID); err != nil {
 			return err
+		}
+		paymentReceived, err := NewPaymentReceivedEvent(payment, transaction, receipt, allocation)
+		if err != nil {
+			return fmt.Errorf("build payment received event: %w", err)
+		}
+		if _, err := outbox.NewRepository(tx).Enqueue(ctx, paymentReceived); err != nil {
+			return fmt.Errorf("enqueue payment received event: %w", err)
 		}
 		result = WebhookProcessingResult{Outcome: "processed", PaymentID: payment.ID, TransactionID: transaction.ID}
 		return nil
