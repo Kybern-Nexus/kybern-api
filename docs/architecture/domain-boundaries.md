@@ -164,6 +164,11 @@ Owns:
 Billing is the only financial source of truth. Product modules may store
 derived access or entitlement state resulting from Billing events.
 
+The initial Billing core separates a business payment obligation from its
+collection attempts, immutable receipts, and settlement allocations. See
+[`billing-models.md`](billing-models.md). Provider payloads and webhook receipts
+remain adapter/persistence concerns rather than financial domain entities.
+
 ## Consulting
 
 Schema: `consulting`
