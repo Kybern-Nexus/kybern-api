@@ -39,6 +39,9 @@ Rules:
 - `000007_academy_self_service_enrollment` replaces manual application review
   with payment-pending applications, private application profiles, expiring
   capacity reservations, and idempotent Billing-confirmed enrollment creation.
+- `000008_billing_models` creates provider-neutral payment obligations,
+  collection transactions, immutable receipts, and allocation ledger entries
+  in `billing`.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -75,6 +78,20 @@ Drafts map to the old submitted state, while abandoned drafts map to withdrawn
 using their abandonment time so the older non-null timeline remains valid.
 Partial indexes bound the scheduled draft-inactivity and abandoned-retention
 scans without penalizing payment or enrollment queries.
+
+The Billing migration stores all amounts as signed 64-bit minor units and
+currently accepts only NGN/kobo. Internal composite foreign keys keep receipts
+and allocations attached to the correct payment, transaction, and currency,
+while Identity user IDs and Academy application IDs remain cross-module
+references without database foreign keys. Deferred constraint triggers lock the
+affected payment and transaction rows and require allocation ledger totals to
+match the payment snapshot at commit. Receipts and allocations are immutable,
+successful provider transaction identifiers are unique per provider, and
+terminal transaction/payment state cannot be rewritten.
+
+Rolling back `000008` removes only the Billing tables, triggers, and functions;
+the `billing` schema remains owned by `000001`, and Academy, Identity, and
+platform data are unchanged.
 
 ## PostgreSQL validation
 
