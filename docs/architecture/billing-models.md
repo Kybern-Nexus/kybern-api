@@ -171,7 +171,9 @@ The following changes commit in one PostgreSQL transaction:
 4. the payment snapshot advances to partially paid or paid;
 5. one immutable Kybern receipt is issued; and
 6. one immutable `billing.webhook_receipts` row records the provider event key
-   and SHA-256 digest.
+   and SHA-256 digest; and
+7. one `billing.payment.received.v1` record enters the shared transactional
+   outbox.
 
 The unique `(provider, event_type, provider_transaction_id)` key and locked
 transaction row make sequential and concurrent retries idempotent. Replays
@@ -186,6 +188,35 @@ authorization details, card/bank fields, IP address, gateway response text,
 and other provider payload fields are intentionally not modeled. Metrics use
 only bounded outcome and reason labels; logs contain stable local IDs after a
 successful lookup.
+
+## Payment-received event
+
+BIL-005 publishes `billing.payment.received.v1` only after a verified Paystack
+payment has produced a valid transaction, allocation, receipt, and payment
+snapshot. Its envelope uses the payment ID as `subject`, source
+`kybern-api/billing`, version `1`, and the provider settlement time as
+`occurred_at`.
+
+The versioned payload contains only stable local facts:
+
+- `paymentId`, `transactionId`, `receiptId`, and `allocationId`;
+- `payerUserId`, payment `purpose`, and the Academy application `subjectId`;
+- `amountReceivedMinor`, `amountDueMinor`, and cumulative `allocatedMinor`;
+- `currency`, resulting `paymentStatus`, and `receivedAt`.
+
+Provider transaction IDs, references, checkout access codes, customer email,
+signatures, authorization data, raw webhook content, and provider fees are not
+part of this cross-module contract. Academy therefore receives enough evidence
+to identify and verify the paid application without coupling itself to
+Paystack or receiving applicant profile data.
+
+The event insert uses the same PostgreSQL transaction as all six settlement
+writes. An outbox failure rolls the complete settlement back and returns a
+retryable webhook failure; the provider can retry without partial financial
+state. The durable webhook-receipt check returns before event creation on a
+replay, so sequential and concurrent retries cannot enqueue duplicate payment
+events. Delivery attempts, bounded retries, terminal failures, and worker
+telemetry remain owned by the Platform outbox worker.
 
 ## Receipt
 
@@ -246,8 +277,8 @@ ports, preserving exclusive schema ownership and later service extraction.
 - Signed webhook receipts and idempotent processing are implemented by
   BIL-004. Paystack retries unacknowledged webhook events, so receipt and
   transaction uniqueness are database-backed: [Paystack webhook rules](https://paystack.com/docs/payments/webhooks/).
-- Billing events belong to BIL-005 and must carry stable IDs and bounded
-  financial facts without provider secrets or personal data.
+- `billing.payment.received.v1` carries stable IDs and bounded financial facts
+  without provider secrets or personal data.
 - Domain validation produces machine-checkable errors. Structured operation
   logs and metrics belong to the application/adapter layer where outcome,
   latency, provider, and correlation IDs can be recorded safely.
@@ -261,7 +292,8 @@ ports, preserving exclusive schema ownership and later service extraction.
   checkout state, and provider-specific validation.
 - BIL-004: implemented signed, idempotent Paystack webhook settlement and
   digest-only delivery receipts.
-- BIL-005: transactional `billing.payment.received.v1` publication.
+- BIL-005: implemented transactional, privacy-bounded
+  `billing.payment.received.v1` publication.
 - ENR-007: public HTTP and OpenAPI contracts.
 - Later Academy billing work: installment schedules, overdue access policy,
   refunds, manual-payment authorization, and reconciliation projections.
