@@ -1,5 +1,8 @@
 BEGIN;
 
+DROP INDEX IF EXISTS academy.idx_applications_abandoned_retention;
+DROP INDEX IF EXISTS academy.idx_applications_inactive_drafts;
+
 DROP TRIGGER IF EXISTS seat_reservations_application_check ON academy.seat_reservations;
 DROP TRIGGER IF EXISTS applications_seat_reservation_check ON academy.applications;
 DROP FUNCTION IF EXISTS academy.enforce_application_seat_reservation();
@@ -22,6 +25,7 @@ UPDATE academy.applications
 SET
     status = CASE status
         WHEN 'draft' THEN 'submitted'
+        WHEN 'abandoned' THEN 'withdrawn'
         WHEN 'payment_pending' THEN 'submitted'
         WHEN 'seat_confirmed' THEN 'accepted'
         WHEN 'expired' THEN 'rejected'
@@ -35,6 +39,10 @@ SET
         WHEN status IN ('seat_confirmed', 'expired') THEN gen_random_uuid()
     END,
     submitted_at = COALESCE(submitted_at, started_at),
+    withdrawn_at = CASE
+        WHEN status = 'abandoned' THEN COALESCE(abandoned_at, updated_at)
+        ELSE withdrawn_at
+    END,
     decision_reason = CASE
         WHEN status = 'expired' THEN 'Payment window expired before seat confirmation.'
         ELSE ''
@@ -43,6 +51,7 @@ SET
 ALTER TABLE academy.applications
     ALTER COLUMN submitted_at SET NOT NULL,
     DROP COLUMN started_at,
+    DROP COLUMN abandoned_at,
     DROP COLUMN payment_confirmed_at,
     DROP COLUMN expired_at,
     ALTER COLUMN status SET DEFAULT 'submitted',

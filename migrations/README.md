@@ -71,6 +71,10 @@ Rolling back `000007` removes profiles and reservations and maps application
 states back to the pre-correction representation. Because the old model
 required a human decision actor, the rollback creates a synthetic UUID for
 payment-confirmed and expired rows; no Identity foreign key is introduced.
+Drafts map to the old submitted state, while abandoned drafts map to withdrawn
+using their abandonment time so the older non-null timeline remains valid.
+Partial indexes bound the scheduled draft-inactivity and abandoned-retention
+scans without penalizing payment or enrollment queries.
 
 ## PostgreSQL validation
 

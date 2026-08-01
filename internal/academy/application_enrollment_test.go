@@ -116,6 +116,42 @@ func TestApplicationDraftAutosavesAndCannotReserveBeforeProfileIsComplete(t *tes
 	}
 }
 
+func TestAbandonedApplicationRequiresExplicitEligibleRestartAndPreservesProfile(t *testing.T) {
+	cohort := newTestCohort(t)
+	requireNoError(t, cohort.OpenApplications(cohort.CreatedAt.Add(time.Minute)))
+	course := newPublishedTestCourse(t)
+	startedAt := cohort.ApplicationsOpenAt
+	application, err := NewApplicationDraft(workflowApplicationID, cohort, course, testApplicantID, startedAt)
+	if err != nil {
+		t.Fatalf("NewApplicationDraft() error = %v", err)
+	}
+	profile, err := NewApplicationProfile(workflowProfileID, application, validApplicationProfileInput(), startedAt)
+	if err != nil {
+		t.Fatalf("NewApplicationProfile() error = %v", err)
+	}
+	abandonedAt := startedAt.Add(time.Hour)
+	requireNoError(t, application.Abandon(abandonedAt))
+	store := &applicationEnrollmentStoreStub{cohort: cohort, course: course, application: application, profile: profile}
+	identity := &applicationEnrollmentIdentityStub{eligible: map[UserID]bool{testApplicantID: true}}
+	service := newApplicationEnrollmentServiceForTest(t, store, identity, nil, administrationClockStub{now: abandonedAt.Add(time.Minute)})
+
+	progress, err := service.StartOrResumeApplication(context.Background(), StartOrResumeApplicationInput{
+		ApplicantID: testApplicantID, CohortID: cohort.ID, CourseID: course.ID,
+	})
+	if err != nil || progress.NextAction != ApplicationNextActionRestartApplication || progress.Profile.FirstName != "Ada" {
+		t.Fatalf("abandoned progress = %+v, %v", progress, err)
+	}
+	restarted, err := service.RestartAbandonedApplication(context.Background(), ApplicationMutationInput{
+		ActorID: testApplicantID, ApplicationID: application.ID,
+	})
+	if err != nil || restarted.Application.Status != ApplicationStatusDraft ||
+		restarted.NextAction != ApplicationNextActionContinueToPayment || len(restarted.MissingFields) != 0 ||
+		restarted.Profile.FirstName != "Ada" || restarted.Profile.LastName != "Okafor" ||
+		store.restartApplicationCalls != 1 {
+		t.Fatalf("RestartAbandonedApplication() = %+v, %v", restarted, err)
+	}
+}
+
 func TestConfirmApplicationPaymentCreatesPendingEnrollmentWithoutAdminApprovalAndIsIdempotent(t *testing.T) {
 	application, reservation := newTestPendingApplicationReservation(t)
 	store := &applicationEnrollmentStoreStub{application: application, reservation: reservation}
@@ -269,6 +305,7 @@ type applicationEnrollmentStoreStub struct {
 	enrollment               Enrollment
 	createApplicationCalls   int
 	submitApplicationCalls   int
+	restartApplicationCalls  int
 	withdrawApplicationCalls int
 	renewApplicationCalls    int
 	confirmPaymentCalls      int
@@ -300,6 +337,11 @@ func (stub *applicationEnrollmentStoreStub) FindApplicationProfile(context.Conte
 	return stub.profile, nil
 }
 func (stub *applicationEnrollmentStoreStub) UpdateApplicationDraft(_ context.Context, application Application, profile ApplicationProfile, _ time.Time, _ time.Time) (ApplicationDraft, error) {
+	stub.application, stub.profile = application, profile
+	return ApplicationDraft{Application: application, Profile: profile}, nil
+}
+func (stub *applicationEnrollmentStoreStub) RestartApplicationDraft(_ context.Context, application Application, profile ApplicationProfile, _ time.Time, _ time.Time, _ UserID) (ApplicationDraft, error) {
+	stub.restartApplicationCalls++
 	stub.application, stub.profile = application, profile
 	return ApplicationDraft{Application: application, Profile: profile}, nil
 }

@@ -65,7 +65,8 @@ first-login and recovered password replacements publish
 | `academy.curriculum.reviewed.v1` | An authorized reviewer requested changes or approved a submitted version |
 | `academy.application.started.v1` | An eligible user started one resumable, non-capacity-holding course application draft |
 | `academy.application.submitted.v1` | An eligible user selected a course and entered payment-pending state |
-| `academy.application.status_changed.v1` | A payment confirmed the seat, a checkout expired or renewed, or the applicant withdrew |
+| `academy.application.status_changed.v1` | A draft was abandoned/restarted, payment confirmed the seat, checkout expired/renewed, or the applicant withdrew |
+| `academy.application.purged.v1` | An abandoned draft and its private profile passed retention and were deleted |
 | `academy.seat_reservation.held.v1` | Cohort capacity was reserved for a bounded checkout window |
 | `academy.seat_reservation.status_changed.v1` | A reservation was confirmed, expired, or released |
 | `academy.enrollment.created.v1` | A verified Billing outcome attached a user to a course within a cohort |

@@ -42,11 +42,27 @@ const applicationProjection = `
     status,
     started_at,
     submitted_at,
+    abandoned_at,
     payment_confirmed_at,
     expired_at,
     withdrawn_at,
     created_at,
     updated_at`
+
+const qualifiedApplicationProjection = `
+    application.id::text,
+    application.cohort_id::text,
+    application.course_id::text,
+    application.applicant_user_id::text,
+    application.status,
+    application.started_at,
+    application.submitted_at,
+    application.abandoned_at,
+    application.payment_confirmed_at,
+    application.expired_at,
+    application.withdrawn_at,
+    application.created_at,
+    application.updated_at`
 
 const applicationProfileProjection = `
     id::text,
@@ -222,12 +238,12 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplicationDraft(
 		stored.Application, insertErr = scanApplication(tx.QueryRow(ctx, `
 			INSERT INTO academy.applications (
 			    id, cohort_id, course_id, applicant_user_id, status, started_at,
-			    submitted_at, payment_confirmed_at, expired_at, withdrawn_at, created_at, updated_at
-			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12)
+			    submitted_at, abandoned_at, payment_confirmed_at, expired_at, withdrawn_at, created_at, updated_at
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 			RETURNING `+applicationProjection,
 			draft.Application.ID, draft.Application.CohortID, draft.Application.CourseID,
 			draft.Application.ApplicantUserID, draft.Application.Status, draft.Application.StartedAt,
-			draft.Application.SubmittedAt, draft.Application.PaymentConfirmedAt, draft.Application.ExpiredAt,
+			draft.Application.SubmittedAt, draft.Application.AbandonedAt, draft.Application.PaymentConfirmedAt, draft.Application.ExpiredAt,
 			draft.Application.WithdrawnAt, draft.Application.CreatedAt, draft.Application.UpdatedAt,
 		))
 		if insertErr != nil {
@@ -447,6 +463,35 @@ func (store *PostgreSQLApplicationEnrollmentStore) UpdateApplicationDraft(
 	expectedApplicationUpdatedAt time.Time,
 	expectedProfileUpdatedAt time.Time,
 ) (ApplicationDraft, error) {
+	return store.updateApplicationDraft(
+		ctx, application, profile, expectedApplicationUpdatedAt, expectedProfileUpdatedAt, nil,
+	)
+}
+
+func (store *PostgreSQLApplicationEnrollmentStore) RestartApplicationDraft(
+	ctx context.Context,
+	application Application,
+	profile ApplicationProfile,
+	expectedApplicationUpdatedAt time.Time,
+	expectedProfileUpdatedAt time.Time,
+	actorID UserID,
+) (ApplicationDraft, error) {
+	if err := validateUserID("actor_id", actorID); err != nil {
+		return ApplicationDraft{}, err
+	}
+	return store.updateApplicationDraft(
+		ctx, application, profile, expectedApplicationUpdatedAt, expectedProfileUpdatedAt, &actorID,
+	)
+}
+
+func (store *PostgreSQLApplicationEnrollmentStore) updateApplicationDraft(
+	ctx context.Context,
+	application Application,
+	profile ApplicationProfile,
+	expectedApplicationUpdatedAt time.Time,
+	expectedProfileUpdatedAt time.Time,
+	restartActorID *UserID,
+) (ApplicationDraft, error) {
 	if err := store.available(); err != nil {
 		return ApplicationDraft{}, err
 	}
@@ -487,7 +532,13 @@ func (store *PostgreSQLApplicationEnrollmentStore) UpdateApplicationDraft(
 		if errors.Is(updateErr, pgx.ErrNoRows) {
 			return ErrConcurrentApplicationEnrollmentUpdate
 		}
-		return updateErr
+		if updateErr != nil {
+			return updateErr
+		}
+		if restartActorID != nil {
+			return enqueueApplicationStatusChanged(ctx, tx, stored.Application, restartActorID)
+		}
+		return nil
 	})
 	if err != nil {
 		return ApplicationDraft{}, mapApplicationEnrollmentWriteError("update academy application draft", err)
@@ -1026,17 +1077,17 @@ func updateApplicationRow(
 ) (Application, error) {
 	stored, err := scanApplication(tx.QueryRow(ctx, `
 		UPDATE academy.applications
-		SET status = $2, submitted_at = $3, payment_confirmed_at = $4, expired_at = $5,
-		    withdrawn_at = $6, updated_at = $7
+		SET status = $2, submitted_at = $3, abandoned_at = $4, payment_confirmed_at = $5, expired_at = $6,
+		    withdrawn_at = $7, updated_at = $8
 		WHERE id = $1::uuid
-		  AND cohort_id = $8::uuid
-		  AND course_id = $9::uuid
-		  AND applicant_user_id = $10::uuid
-		  AND started_at = $11
-		  AND created_at = $12
-		  AND updated_at = $13
+		  AND cohort_id = $9::uuid
+		  AND course_id = $10::uuid
+		  AND applicant_user_id = $11::uuid
+		  AND started_at = $12
+		  AND created_at = $13
+		  AND updated_at = $14
 		RETURNING `+applicationProjection,
-		application.ID, application.Status, application.SubmittedAt, application.PaymentConfirmedAt,
+		application.ID, application.Status, application.SubmittedAt, application.AbandonedAt, application.PaymentConfirmedAt,
 		application.ExpiredAt, application.WithdrawnAt, application.UpdatedAt, application.CohortID,
 		application.CourseID, application.ApplicantUserID,
 		application.StartedAt, application.CreatedAt, expectedUpdatedAt,
@@ -1146,7 +1197,7 @@ func scanApplication(row pgx.Row) (Application, error) {
 	var application Application
 	if err := row.Scan(
 		&id, &cohortID, &courseID, &applicantID, &status,
-		&application.StartedAt, &application.SubmittedAt, &application.PaymentConfirmedAt,
+		&application.StartedAt, &application.SubmittedAt, &application.AbandonedAt, &application.PaymentConfirmedAt,
 		&application.ExpiredAt, &application.WithdrawnAt,
 		&application.CreatedAt, &application.UpdatedAt,
 	); err != nil {

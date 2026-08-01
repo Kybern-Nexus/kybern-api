@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
@@ -73,20 +74,65 @@ func main() {
 		logger.Error("worker runtime configuration failed", "error", err)
 		os.Exit(1)
 	}
+	retentionConfig := academy.DefaultApplicationDraftRetentionConfig()
+	retentionConfig.InactiveAfter = cfg.ApplicationDraftInactiveAfter
+	retentionConfig.PurgeAfter = cfg.ApplicationDraftPurgeAfter
+	retentionConfig.PollInterval = cfg.ApplicationDraftCleanupInterval
+	retentionConfig.BatchSize = cfg.ApplicationDraftCleanupBatchSize
+	retentionRuntime, err := academy.NewApplicationDraftRetentionRuntime(
+		academy.NewPostgreSQLApplicationEnrollmentStore(db), logger, retentionConfig,
+	)
+	if err != nil {
+		logger.Error("application draft retention configuration failed", "error", err)
+		os.Exit(1)
+	}
 
 	logger.Info(
 		"worker started",
 		"environment", cfg.Environment,
 		"worker_id", workerID,
 		"registered_handlers", registry.Len(),
+		"application_draft_inactive_after", retentionConfig.InactiveAfter,
+		"application_draft_purge_after", retentionConfig.PurgeAfter,
 	)
 
-	if err := runtime.Run(ctx); err != nil {
+	if err := runRuntimes(ctx, runtime, retentionRuntime); err != nil {
 		logger.Error("worker stopped unexpectedly", "error", err)
 		os.Exit(1)
 	}
 
 	logger.Info("worker stopped")
+}
+
+type backgroundRuntime interface {
+	Run(context.Context) error
+}
+
+func runRuntimes(ctx context.Context, runtimes ...backgroundRuntime) error {
+	if ctx == nil {
+		return errors.New("worker context is required")
+	}
+	if len(runtimes) == 0 {
+		return errors.New("at least one worker runtime is required")
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errorsByRuntime := make(chan error, len(runtimes))
+	for _, runtime := range runtimes {
+		if runtime == nil {
+			return errors.New("worker runtime is required")
+		}
+		go func(runtime backgroundRuntime) {
+			errorsByRuntime <- runtime.Run(runCtx)
+		}(runtime)
+	}
+	firstErr := <-errorsByRuntime
+	cancel()
+	allErrors := []error{firstErr}
+	for range len(runtimes) - 1 {
+		allErrors = append(allErrors, <-errorsByRuntime)
+	}
+	return errors.Join(allErrors...)
 }
 
 func registerHandlers(registry *platformworker.Registry) error {

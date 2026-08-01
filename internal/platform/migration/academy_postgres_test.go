@@ -104,6 +104,7 @@ func assertAcademyColumnShapes(
 	want := []academyColumnShape{
 		{TableName: "application_profiles", ColumnName: "has_laptop", DataType: "boolean", Nullable: "YES"},
 		{TableName: "application_profiles", ColumnName: "learning_goal", DataType: "text", Nullable: "NO"},
+		{TableName: "applications", ColumnName: "abandoned_at", DataType: "timestamp with time zone", Nullable: "YES"},
 		{TableName: "applications", ColumnName: "course_id", DataType: "uuid", Nullable: "NO"},
 		{TableName: "applications", ColumnName: "payment_confirmed_at", DataType: "timestamp with time zone", Nullable: "YES"},
 		{TableName: "applications", ColumnName: "started_at", DataType: "timestamp with time zone", Nullable: "NO"},
@@ -124,6 +125,7 @@ func assertAcademyColumnShapes(
 		  AND (table_name, column_name) IN (
 		      ('application_profiles', 'has_laptop'),
 		      ('application_profiles', 'learning_goal'),
+		      ('applications', 'abandoned_at'),
 		      ('applications', 'course_id'),
 		      ('applications', 'payment_confirmed_at'),
 		      ('applications', 'started_at'),
@@ -157,9 +159,11 @@ func assertAcademyIndexes(
 ) {
 	t.Helper()
 	want := []string{
+		"idx_applications_abandoned_retention",
 		"idx_applications_applicant",
 		"idx_applications_cohort_status",
 		"idx_applications_course_status",
+		"idx_applications_inactive_drafts",
 		"idx_cohorts_status_schedule",
 		"idx_course_instructors_course_history",
 		"idx_course_instructors_instructor_active",
@@ -902,6 +906,14 @@ func assertAcademyApplicationConstraints(
 	}
 	if draftStatus != "draft" || draftSubmittedAt != nil {
 		t.Errorf("application draft status/submitted_at = %q/%v", draftStatus, draftSubmittedAt)
+	}
+	abandonedAt := applicationAt.Add(time.Minute)
+	if _, err := database.Exec(ctx, `
+		UPDATE academy.applications
+		SET status = 'abandoned', abandoned_at = $2, updated_at = $2
+		WHERE id = $1::uuid`, testAcademyDraftApplicationID, abandonedAt,
+	); err != nil {
+		t.Fatalf("abandon application draft without reservation: %v", err)
 	}
 
 	_, err = database.Exec(ctx, `

@@ -43,6 +43,7 @@ type ApplicationNextAction string
 const (
 	ApplicationNextActionCompleteForm       ApplicationNextAction = "complete_application"
 	ApplicationNextActionContinueToPayment  ApplicationNextAction = "continue_to_payment"
+	ApplicationNextActionRestartApplication ApplicationNextAction = "restart_application"
 	ApplicationNextActionPaymentRequired    ApplicationNextAction = "payment_required"
 	ApplicationNextActionRenewPayment       ApplicationNextAction = "renew_payment_window"
 	ApplicationNextActionAccessProvisioning ApplicationNextAction = "access_provisioning"
@@ -69,6 +70,7 @@ type ApplicationEnrollmentStore interface {
 	FindApplication(context.Context, ApplicationID) (Application, error)
 	FindApplicationProfile(context.Context, ApplicationID) (ApplicationProfile, error)
 	UpdateApplicationDraft(context.Context, Application, ApplicationProfile, time.Time, time.Time) (ApplicationDraft, error)
+	RestartApplicationDraft(context.Context, Application, ApplicationProfile, time.Time, time.Time, UserID) (ApplicationDraft, error)
 	SubmitApplicationForPayment(context.Context, ApplicationSubmission, time.Time, time.Time, time.Time) (ApplicationSubmission, error)
 	FindSeatReservationByApplication(context.Context, ApplicationID) (SeatReservation, error)
 	ListApplicationsByApplicant(context.Context, UserID, int) ([]Application, error)
@@ -338,6 +340,79 @@ func (service *ApplicationEnrollmentService) SaveApplicationDraft(
 	return service.progressFromDraft(stored), nil
 }
 
+// RestartAbandonedApplication reactivates the same course-scoped application
+// identity and preserves its saved form snapshot. The learner must choose to
+// restart; merely reading progress never mutates or resurrects the draft.
+func (service *ApplicationEnrollmentService) RestartAbandonedApplication(
+	ctx context.Context,
+	input ApplicationMutationInput,
+) (ApplicationProgress, error) {
+	if err := service.available(); err != nil {
+		return ApplicationProgress{}, err
+	}
+	if err := validateUserID("actor_id", input.ActorID); err != nil {
+		return ApplicationProgress{}, err
+	}
+	application, err := service.store.FindApplication(ctx, input.ApplicationID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find abandoned application", err)
+	}
+	if application.ApplicantUserID != input.ActorID {
+		return ApplicationProgress{}, ErrApplicantOwnershipRequired
+	}
+	if application.Status != ApplicationStatusAbandoned {
+		return ApplicationProgress{}, ErrApplicationEnrollmentConflict
+	}
+	eligible, err := service.identity.IsEligibleApplicant(ctx, input.ActorID)
+	if err != nil {
+		return ApplicationProgress{}, fmt.Errorf("%w: verify applicant eligibility: %w", ErrApplicationEnrollmentUnavailable, err)
+	}
+	if !eligible {
+		return ApplicationProgress{}, ErrApplicantNotEligible
+	}
+	cohort, err := service.store.FindCohort(ctx, application.CohortID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find cohort", err)
+	}
+	course, err := service.store.FindCourse(ctx, application.CourseID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find course", err)
+	}
+	profile, err := service.store.FindApplicationProfile(ctx, application.ID)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("find application profile", err)
+	}
+	now, err := service.mutationTime(application.UpdatedAt, profile.UpdatedAt)
+	if err != nil {
+		return ApplicationProgress{}, err
+	}
+	if !cohort.AcceptsApplicationsAt(now) || !course.AcceptsApplications() || course.CohortID != cohort.ID {
+		return ApplicationProgress{}, ErrApplicationEnrollmentConflict
+	}
+	applicationUpdatedAt, profileUpdatedAt := application.UpdatedAt, profile.UpdatedAt
+	if err := application.Restart(now); err != nil {
+		return ApplicationProgress{}, err
+	}
+	if err := profile.Replace(ApplicationProfileInput{
+		FirstName:       profile.FirstName,
+		LastName:        profile.LastName,
+		Phone:           profile.Phone,
+		CurrentRole:     profile.CurrentRole,
+		LearningGoal:    profile.LearningGoal,
+		ExperienceLevel: profile.ExperienceLevel,
+		HasLaptop:       profile.HasLaptop,
+	}, now); err != nil {
+		return ApplicationProgress{}, err
+	}
+	stored, err := service.store.RestartApplicationDraft(
+		ctx, application, profile, applicationUpdatedAt, profileUpdatedAt, input.ActorID,
+	)
+	if err != nil {
+		return ApplicationProgress{}, service.storeFailure("restart application draft", err)
+	}
+	return service.progressFromDraft(stored), nil
+}
+
 func (service *ApplicationEnrollmentService) SubmitApplicationForPayment(
 	ctx context.Context,
 	input ApplicationMutationInput,
@@ -467,6 +542,10 @@ func (service *ApplicationEnrollmentService) loadApplicationProgress(
 		if len(progress.MissingFields) > 0 {
 			progress.NextAction = ApplicationNextActionCompleteForm
 		}
+		return progress, nil
+	}
+	if application.Status == ApplicationStatusAbandoned {
+		progress.NextAction = ApplicationNextActionRestartApplication
 		return progress, nil
 	}
 	reservation, err := service.store.FindSeatReservationByApplication(ctx, application.ID)

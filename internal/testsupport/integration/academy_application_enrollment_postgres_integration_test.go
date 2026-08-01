@@ -21,6 +21,10 @@ const (
 	workflowApplicantBID           identity.UserID        = "72000000-0000-4000-8000-000000000002"
 	workflowApplicantCID           identity.UserID        = "73000000-0000-4000-8000-000000000003"
 	workflowIneligibleID           identity.UserID        = "74000000-0000-4000-8000-000000000004"
+	workflowRetentionApplicantID   identity.UserID        = "75000000-0000-4000-8000-000000000005"
+	workflowRetentionApplicantBID  identity.UserID        = "75000000-0000-4000-8000-000000000006"
+	workflowRetentionApplicantCID  identity.UserID        = "75000000-0000-4000-8000-000000000007"
+	workflowRetentionApplicantDID  identity.UserID        = "75000000-0000-4000-8000-000000000008"
 	workflowEnrollmentPermissionID identity.PermissionID  = "76000000-0000-4000-8000-000000000006"
 	workflowCohortID                                      = "77000000-0000-4000-8000-000000000007"
 	workflowCourseID                                      = "78000000-0000-4000-8000-000000000008"
@@ -44,6 +48,10 @@ func TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL(t *testing.T) {
 	createWorkflowUserWithStatus(t, ctx, users, workflowApplicantBID, "active-b@example.com", base.Add(time.Millisecond), identity.UserStatusActive)
 	createWorkflowUserWithStatus(t, ctx, users, workflowApplicantCID, "active-c@example.com", base.Add(2*time.Millisecond), identity.UserStatusActive)
 	createWorkflowUserWithStatus(t, ctx, users, workflowIneligibleID, "suspended@example.com", base.Add(3*time.Millisecond), identity.UserStatusSuspended)
+	createWorkflowUserWithStatus(t, ctx, users, workflowRetentionApplicantID, "retention@example.com", base.Add(4*time.Millisecond), identity.UserStatusActive)
+	createWorkflowUserWithStatus(t, ctx, users, workflowRetentionApplicantBID, "retention-b@example.com", base.Add(5*time.Millisecond), identity.UserStatusActive)
+	createWorkflowUserWithStatus(t, ctx, users, workflowRetentionApplicantCID, "retention-c@example.com", base.Add(6*time.Millisecond), identity.UserStatusActive)
+	createWorkflowUserWithStatus(t, ctx, users, workflowRetentionApplicantDID, "retention-d@example.com", base.Add(7*time.Millisecond), identity.UserStatusActive)
 	grantEnrollmentAdministrationPermission(t, ctx, pool, base)
 
 	cohort, course := createPublishedWorkflowCourse(t, ctx, pool, authorization, base)
@@ -58,6 +66,7 @@ func TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewApplicationEnrollmentService() error = %v", err)
 	}
+	verifyApplicationDraftRetentionAgainstPostgreSQL(t, ctx, service, store, clock, cohort, course)
 
 	draftA, err := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
 		ApplicantID: academy.UserID(workflowApplicantAID), CohortID: cohort.ID, CourseID: course.ID,
@@ -211,6 +220,120 @@ func TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL(t *testing.T) {
 
 	assertWorkflowPersistence(t, ctx, pool, store, course.ID, completed, enrollmentB)
 	assertWorkflowEventsExcludePII(t, ctx, pool)
+}
+
+func verifyApplicationDraftRetentionAgainstPostgreSQL(
+	t *testing.T,
+	ctx context.Context,
+	service *academy.ApplicationEnrollmentService,
+	store *academy.PostgreSQLApplicationEnrollmentStore,
+	clock *mutableAcademyClock,
+	cohort academy.Cohort,
+	course academy.Course,
+) {
+	t.Helper()
+	draft, err := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
+		ApplicantID: academy.UserID(workflowRetentionApplicantID), CohortID: cohort.ID, CourseID: course.ID,
+	})
+	if err != nil {
+		t.Fatalf("start retention draft: %v", err)
+	}
+	draft, err = service.SaveApplicationDraft(ctx, academy.SaveApplicationDraftInput{
+		ActorID: academy.UserID(workflowRetentionApplicantID), ApplicationID: draft.Application.ID,
+		Profile: academy.ApplicationProfileInput{FirstName: "Retained", LearningGoal: "Return later"},
+	})
+	if err != nil {
+		t.Fatalf("save retention draft: %v", err)
+	}
+	abandonedAt := draft.Application.UpdatedAt.Add(time.Minute)
+	count, err := store.AbandonStaleApplicationDrafts(ctx, draft.Application.UpdatedAt, abandonedAt, 100)
+	if err != nil || count != 1 {
+		t.Fatalf("AbandonStaleApplicationDrafts() = %d, %v", count, err)
+	}
+	progress, err := service.GetApplicationProgress(ctx, academy.UserID(workflowRetentionApplicantID), course.ID)
+	if err != nil || progress.NextAction != academy.ApplicationNextActionRestartApplication || progress.Profile.FirstName != "Retained" {
+		t.Fatalf("abandoned retention progress = %+v, %v", progress, err)
+	}
+	clock.now = abandonedAt.Add(time.Minute)
+	restarted, err := service.RestartAbandonedApplication(ctx, academy.ApplicationMutationInput{
+		ActorID: academy.UserID(workflowRetentionApplicantID), ApplicationID: draft.Application.ID,
+	})
+	if err != nil || restarted.Application.ID != draft.Application.ID || restarted.Profile.FirstName != "Retained" ||
+		restarted.Profile.LearningGoal != "Return later" ||
+		restarted.NextAction != academy.ApplicationNextActionCompleteForm {
+		t.Fatalf("RestartAbandonedApplication() = %+v, %v", restarted, err)
+	}
+	drafts := []academy.ApplicationProgress{restarted}
+	for _, applicantID := range []identity.UserID{
+		workflowRetentionApplicantBID, workflowRetentionApplicantCID, workflowRetentionApplicantDID,
+	} {
+		started, startErr := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
+			ApplicantID: academy.UserID(applicantID), CohortID: cohort.ID, CourseID: course.ID,
+		})
+		if startErr != nil {
+			t.Fatalf("start concurrent retention draft %s: %v", applicantID, startErr)
+		}
+		drafts = append(drafts, started)
+	}
+	cutoff := drafts[0].Application.UpdatedAt
+	for _, candidate := range drafts[1:] {
+		if candidate.Application.UpdatedAt.After(cutoff) {
+			cutoff = candidate.Application.UpdatedAt
+		}
+	}
+	abandonedAgainAt := cutoff.Add(time.Minute)
+	if total := runRetentionWorkers(t, len(drafts), func() (int, error) {
+		return store.AbandonStaleApplicationDrafts(ctx, cutoff, abandonedAgainAt, 1)
+	}); total != len(drafts) {
+		t.Fatalf("concurrently abandoned drafts = %d, want %d", total, len(drafts))
+	}
+	purgedAt := abandonedAgainAt.Add(time.Minute)
+	if total := runRetentionWorkers(t, len(drafts), func() (int, error) {
+		return store.PurgeAbandonedApplications(ctx, abandonedAgainAt, purgedAt, 1)
+	}); total != len(drafts) {
+		t.Fatalf("concurrently purged drafts = %d, want %d", total, len(drafts))
+	}
+	for _, purged := range drafts {
+		if _, err = store.FindApplication(ctx, purged.Application.ID); !errors.Is(err, academy.ErrApplicationNotFound) {
+			t.Fatalf("purged application %s error = %v", purged.Application.ID, err)
+		}
+		if _, err = store.FindApplicationProfile(ctx, purged.Application.ID); !errors.Is(err, academy.ErrApplicationNotFound) {
+			t.Fatalf("purged profile %s error = %v", purged.Application.ID, err)
+		}
+	}
+	clock.now = purgedAt.Add(time.Minute)
+}
+
+func runRetentionWorkers(t *testing.T, workers int, operation func() (int, error)) int {
+	t.Helper()
+	start := make(chan struct{})
+	results := make(chan int, workers)
+	errorsByWorker := make(chan error, workers)
+	var wait sync.WaitGroup
+	for range workers {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			<-start
+			count, err := operation()
+			results <- count
+			errorsByWorker <- err
+		}()
+	}
+	close(start)
+	wait.Wait()
+	close(results)
+	close(errorsByWorker)
+	total := 0
+	for count := range results {
+		total += count
+	}
+	for err := range errorsByWorker {
+		if err != nil {
+			t.Fatalf("retention worker error = %v", err)
+		}
+	}
+	return total
 }
 
 func workflowSubmissionInput(applicant identity.UserID, cohortID academy.CohortID, courseID academy.CourseID) academy.SubmitApplicationInput {
@@ -385,6 +508,13 @@ func requireAcademyEnrollmentTransition(t *testing.T, enrollment *academy.Enroll
 
 func assertWorkflowPersistence(t *testing.T, ctx context.Context, pool academy.AdministrationDatabase, store *academy.PostgreSQLApplicationEnrollmentStore, courseID academy.CourseID, completed academy.Enrollment, second academy.Enrollment) {
 	t.Helper()
+	retentionNow := time.Now().UTC().Add(100 * 365 * 24 * time.Hour)
+	if count, err := store.AbandonStaleApplicationDrafts(ctx, retentionNow.Add(-time.Hour), retentionNow, 100); err != nil || count != 0 {
+		t.Fatalf("retention selected non-draft applications = %d, %v", count, err)
+	}
+	if count, err := store.PurgeAbandonedApplications(ctx, retentionNow.Add(-time.Hour), retentionNow, 100); err != nil || count != 0 {
+		t.Fatalf("purge selected payment/enrollment applications = %d, %v", count, err)
+	}
 	applications, err := store.ListApplicationsByCourse(ctx, courseID, 100)
 	if err != nil || len(applications) != 3 {
 		t.Fatalf("course applications = %d, %v", len(applications), err)
@@ -443,7 +573,7 @@ func assertWorkflowEventsExcludePII(t *testing.T, ctx context.Context, pool acad
 	}
 	for _, eventType := range []string{
 		academy.AcademyApplicationStartedEventType, academy.AcademyApplicationSubmittedEventType,
-		academy.AcademyApplicationStatusChangedEventType,
+		academy.AcademyApplicationStatusChangedEventType, academy.AcademyApplicationPurgedEventType,
 		academy.AcademySeatReservationHeldEventType, academy.AcademySeatReservationStatusChangedEventType,
 		academy.AcademyEnrollmentCreatedEventType, academy.AcademyEnrollmentStatusChangedEventType,
 	} {

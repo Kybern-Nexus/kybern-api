@@ -147,20 +147,33 @@ The application lifecycle is:
 
 ```text
 draft -> payment_pending -> seat_confirmed
-             |              (verified Billing outcome only)
-             +-> expired -> payment_pending (renewed checkout)
-             +-> withdrawn
+  |          |              (verified Billing outcome only)
+  v          +-> expired -> payment_pending (renewed checkout)
+abandoned    +-> withdrawn
+  |
+  +-> draft (explicit restart before purge)
+  +-> purged (after recovery retention)
 ```
 
 Repeated starts and submissions are idempotent. A returning authenticated
 learner receives one of the stable next actions `complete_application`,
-`continue_to_payment`, `payment_required`, `renew_payment_window`,
+`continue_to_payment`, `restart_application`, `payment_required`, `renew_payment_window`,
 `access_provisioning`, `enrolled`, or `withdrawn`. When payment is still due,
 Billing—not Academy—must reuse or safely recreate the provider checkout session.
 Anonymous email lookup is deliberately not exposed: Identity must first verify
 email ownership (for example with OTP or a one-time magic link), then Academy
 resumes by stable user ID. This avoids account enumeration and application
 hijacking while still allowing an email-based return journey.
+
+Draft retention is deliberately separate from payment expiry. Thirty days of
+inactivity marks only a draft as `abandoned`; no capacity changes because a
+draft has no reservation. During the next 30 days the learner may explicitly
+restart the same course-scoped record and continue with the saved form answers.
+After that recovery window, the worker atomically deletes the private profile
+and abandoned application in bounded PostgreSQL `SKIP LOCKED` batches. A later
+visit starts a new record. Payment-pending and confirmed records are excluded
+because Billing reconciliation and enrollment retention follow different
+policies.
 
 Billing remains the sole financial source of truth. Academy stores no amount,
 gateway reference, installment balance, or webhook receipt. Billing decides

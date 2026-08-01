@@ -10,6 +10,7 @@ ALTER TABLE academy.applications
 
 ALTER TABLE academy.applications
     ADD COLUMN started_at TIMESTAMPTZ,
+    ADD COLUMN abandoned_at TIMESTAMPTZ,
     ADD COLUMN payment_confirmed_at TIMESTAMPTZ,
     ADD COLUMN expired_at TIMESTAMPTZ;
 
@@ -40,27 +41,38 @@ ALTER TABLE academy.applications
     ALTER COLUMN submitted_at DROP NOT NULL,
     ALTER COLUMN status SET DEFAULT 'draft',
     ADD CONSTRAINT applications_status_check
-        CHECK (status IN ('draft', 'payment_pending', 'seat_confirmed', 'expired', 'withdrawn')),
+        CHECK (status IN ('draft', 'abandoned', 'payment_pending', 'seat_confirmed', 'expired', 'withdrawn')),
     ADD CONSTRAINT applications_timeline_check
         CHECK (
             updated_at >= created_at
             AND started_at BETWEEN created_at AND updated_at
             AND (submitted_at IS NULL OR submitted_at BETWEEN created_at AND updated_at)
+            AND (abandoned_at IS NULL OR abandoned_at BETWEEN created_at AND updated_at)
             AND (payment_confirmed_at IS NULL OR payment_confirmed_at BETWEEN created_at AND updated_at)
             AND (expired_at IS NULL OR expired_at BETWEEN created_at AND updated_at)
             AND (withdrawn_at IS NULL OR withdrawn_at BETWEEN created_at AND updated_at)
             AND (
-                (status = 'draft' AND submitted_at IS NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
+                (status = 'draft' AND submitted_at IS NULL AND abandoned_at IS NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
                 OR
-                (status = 'payment_pending' AND submitted_at IS NOT NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
+                (status = 'abandoned' AND submitted_at IS NULL AND abandoned_at IS NOT NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
                 OR
-                (status = 'seat_confirmed' AND submitted_at IS NOT NULL AND payment_confirmed_at IS NOT NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
+                (status = 'payment_pending' AND submitted_at IS NOT NULL AND abandoned_at IS NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
                 OR
-                (status = 'expired' AND submitted_at IS NOT NULL AND payment_confirmed_at IS NULL AND expired_at IS NOT NULL AND withdrawn_at IS NULL)
+                (status = 'seat_confirmed' AND submitted_at IS NOT NULL AND abandoned_at IS NULL AND payment_confirmed_at IS NOT NULL AND expired_at IS NULL AND withdrawn_at IS NULL)
                 OR
-                (status = 'withdrawn' AND submitted_at IS NOT NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NOT NULL)
+                (status = 'expired' AND submitted_at IS NOT NULL AND abandoned_at IS NULL AND payment_confirmed_at IS NULL AND expired_at IS NOT NULL AND withdrawn_at IS NULL)
+                OR
+                (status = 'withdrawn' AND submitted_at IS NOT NULL AND abandoned_at IS NULL AND payment_confirmed_at IS NULL AND expired_at IS NULL AND withdrawn_at IS NOT NULL)
             )
         );
+
+CREATE INDEX idx_applications_inactive_drafts
+    ON academy.applications (updated_at, id)
+    WHERE status = 'draft';
+
+CREATE INDEX idx_applications_abandoned_retention
+    ON academy.applications (abandoned_at, id)
+    WHERE status = 'abandoned';
 
 CREATE TABLE academy.application_profiles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -183,7 +195,7 @@ BEGIN
                   AND reservation.status = 'held'
             )
         ) OR (
-            application.status = 'draft'
+            application.status IN ('draft', 'abandoned')
             AND EXISTS (
                 SELECT 1 FROM academy.seat_reservations AS reservation
                 WHERE reservation.application_id = application.id

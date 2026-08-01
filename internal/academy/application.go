@@ -14,6 +14,7 @@ type ApplicationStatus string
 
 const (
 	ApplicationStatusDraft          ApplicationStatus = "draft"
+	ApplicationStatusAbandoned      ApplicationStatus = "abandoned"
 	ApplicationStatusPaymentPending ApplicationStatus = "payment_pending"
 	ApplicationStatusSeatConfirmed  ApplicationStatus = "seat_confirmed"
 	ApplicationStatusExpired        ApplicationStatus = "expired"
@@ -25,6 +26,7 @@ func (status ApplicationStatus) String() string { return string(status) }
 func (status ApplicationStatus) valid() bool {
 	switch status {
 	case ApplicationStatusDraft,
+		ApplicationStatusAbandoned,
 		ApplicationStatusPaymentPending,
 		ApplicationStatusSeatConfirmed,
 		ApplicationStatusExpired,
@@ -46,6 +48,7 @@ type Application struct {
 	Status             ApplicationStatus
 	StartedAt          time.Time
 	SubmittedAt        *time.Time
+	AbandonedAt        *time.Time
 	PaymentConfirmedAt *time.Time
 	ExpiredAt          *time.Time
 	WithdrawnAt        *time.Time
@@ -185,6 +188,9 @@ func (application Application) Validate() error {
 	if err := validateOptionalWithinTimeline("submitted_at", application.SubmittedAt, application.CreatedAt, application.UpdatedAt); err != nil {
 		return err
 	}
+	if err := validateOptionalWithinTimeline("abandoned_at", application.AbandonedAt, application.CreatedAt, application.UpdatedAt); err != nil {
+		return err
+	}
 	if err := validateOptionalWithinTimeline("payment_confirmed_at", application.PaymentConfirmedAt, application.CreatedAt, application.UpdatedAt); err != nil {
 		return err
 	}
@@ -196,23 +202,27 @@ func (application Application) Validate() error {
 	}
 	switch application.Status {
 	case ApplicationStatusDraft:
-		if application.SubmittedAt != nil || application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
+		if application.SubmittedAt != nil || application.AbandonedAt != nil || application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
 			return invalidField("application_status", "conflicts with draft lifecycle fields")
 		}
+	case ApplicationStatusAbandoned:
+		if application.SubmittedAt != nil || application.AbandonedAt == nil || application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
+			return invalidField("application_status", "conflicts with abandoned lifecycle fields")
+		}
 	case ApplicationStatusPaymentPending:
-		if application.SubmittedAt == nil || application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
+		if application.SubmittedAt == nil || application.AbandonedAt != nil || application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
 			return invalidField("application_status", "conflicts with lifecycle fields")
 		}
 	case ApplicationStatusSeatConfirmed:
-		if application.SubmittedAt == nil || application.PaymentConfirmedAt == nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
+		if application.SubmittedAt == nil || application.AbandonedAt != nil || application.PaymentConfirmedAt == nil || application.ExpiredAt != nil || application.WithdrawnAt != nil {
 			return invalidField("application_status", "conflicts with confirmation fields")
 		}
 	case ApplicationStatusExpired:
-		if application.SubmittedAt == nil || application.PaymentConfirmedAt != nil || application.ExpiredAt == nil || application.WithdrawnAt != nil {
+		if application.SubmittedAt == nil || application.AbandonedAt != nil || application.PaymentConfirmedAt != nil || application.ExpiredAt == nil || application.WithdrawnAt != nil {
 			return invalidField("application_status", "conflicts with expiration fields")
 		}
 	case ApplicationStatusWithdrawn:
-		if application.SubmittedAt == nil || application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt == nil {
+		if application.SubmittedAt == nil || application.AbandonedAt != nil || application.PaymentConfirmedAt != nil || application.ExpiredAt != nil || application.WithdrawnAt == nil {
 			return invalidField("application_status", "conflicts with withdrawal fields")
 		}
 	}
@@ -333,6 +343,54 @@ func (application *Application) Submit(cohort Cohort, course Course, at time.Tim
 	candidate := *application
 	candidate.Status = ApplicationStatusPaymentPending
 	candidate.SubmittedAt = &at
+	candidate.UpdatedAt = at
+	if err := candidate.Validate(); err != nil {
+		return err
+	}
+	*application = candidate
+	return nil
+}
+
+func (application *Application) Abandon(at time.Time) error {
+	if application == nil {
+		return invalidField("application", "is required")
+	}
+	if err := application.Validate(); err != nil {
+		return err
+	}
+	if application.Status != ApplicationStatusDraft {
+		return invalidTransition("application", application.Status, ApplicationStatusAbandoned)
+	}
+	if err := validateMutationTime(at, application.UpdatedAt); err != nil {
+		return err
+	}
+	candidate := *application
+	candidate.Status = ApplicationStatusAbandoned
+	candidate.AbandonedAt = &at
+	candidate.UpdatedAt = at
+	if err := candidate.Validate(); err != nil {
+		return err
+	}
+	*application = candidate
+	return nil
+}
+
+func (application *Application) Restart(at time.Time) error {
+	if application == nil {
+		return invalidField("application", "is required")
+	}
+	if err := application.Validate(); err != nil {
+		return err
+	}
+	if application.Status != ApplicationStatusAbandoned {
+		return invalidTransition("application", application.Status, ApplicationStatusDraft)
+	}
+	if err := validateMutationTime(at, application.UpdatedAt); err != nil {
+		return err
+	}
+	candidate := *application
+	candidate.Status = ApplicationStatusDraft
+	candidate.AbandonedAt = nil
 	candidate.UpdatedAt = at
 	if err := candidate.Validate(); err != nil {
 		return err
