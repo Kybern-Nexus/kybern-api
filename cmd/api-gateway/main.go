@@ -5,9 +5,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	"github.com/Kybern-Nexus/kybern-api/internal/billing/paystack"
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/httpapi"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
@@ -132,6 +135,34 @@ func main() {
 		httpapi.WithTelemetry(telemetryRuntime),
 		httpapi.WithBrowserPolicy(browserPolicy),
 		httpapi.WithIdentityAPI(identityAPI),
+	}
+	paystackSecret, _, err := paystack.LoadConfigFromEnvironment()
+	if err != nil {
+		logger.Error("Paystack configuration failed", "error", err)
+		os.Exit(1)
+	}
+	if paystackSecret != "" {
+		verifier, err := paystack.NewWebhookVerifier(paystackSecret)
+		if err != nil {
+			logger.Error("Paystack webhook verifier startup failed", "error", err)
+			os.Exit(1)
+		}
+		processor, err := billing.NewPostgreSQLPaystackWebhookService(db)
+		if err != nil {
+			logger.Error("Billing webhook service startup failed", "error", err)
+			os.Exit(1)
+		}
+		billingAPI, err := httpapi.NewBillingAPI(logger, verifier, processor, telemetryRuntime)
+		if err != nil {
+			logger.Error("Billing webhook API startup failed", "error", err)
+			os.Exit(1)
+		}
+		serverOptions = append(serverOptions, httpapi.WithBillingAPI(billingAPI))
+	} else if strings.EqualFold(cfg.Environment, "production") {
+		logger.Error("Paystack webhook configuration failed", "error", "PAYSTACK_SECRET_KEY is required in production")
+		os.Exit(1)
+	} else {
+		logger.Warn("Paystack webhook disabled", "reason", "PAYSTACK_SECRET_KEY is not configured")
 	}
 	if cfg.RedisURL != "" {
 		redisClient, err := platformredis.Open(cfg.RedisURL)

@@ -19,6 +19,8 @@ tags:
     description: Privileged administrator and instructor invitation workflows.
   - name: Recovery
     description: Non-enumerating password reset and email verification workflows.
+  - name: Billing Webhooks
+    description: Signed provider callbacks handled outside browser authentication.
 paths:
   /healthz:
     parameters:
@@ -168,6 +170,57 @@ paths:
                 type: string
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
+  /v1/billing/webhooks/paystack:
+    post:
+      tags: [Billing Webhooks]
+      operationId: acceptPaystackWebhook
+      summary: Accept a signed Paystack event
+      description: >-
+        Verifies X-Paystack-Signature as HMAC-SHA512 over the exact raw request
+        body before parsing. Supported charge.success events are applied
+        idempotently. This provider route does not use browser sessions, CSRF,
+        CORS credentials, or the public Redis rate limit.
+      parameters:
+        - name: X-Paystack-Signature
+          in: header
+          required: true
+          description: Lowercase hexadecimal HMAC-SHA512 of the exact raw body using the backend Paystack secret.
+          schema:
+            type: string
+            pattern: "^[A-Fa-f0-9]{128}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: The signed event was processed, replayed idempotently, or safely ignored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [status]
+                    properties:
+                      status:
+                        type: string
+                        const: accepted
+        "400":
+          description: The signed payload is malformed or violates the supported event schema.
+        "401":
+          description: The Paystack signature is missing or invalid.
+        "413":
+          description: The raw payload exceeds 256 KiB.
+        "422":
+          description: A valid signed payment event conflicts with the expected local transaction.
+        "503":
+          description: The transaction is not yet available or atomic persistence failed; Paystack should retry.
   /v1/auth/login:
     post:
       tags: [Authentication]

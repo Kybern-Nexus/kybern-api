@@ -71,6 +71,8 @@ func TestRuntimePropagatesTraceContextAndExportsHTTPMetrics(t *testing.T) {
 		"failure",
 		"invalid_credentials",
 	)
+	runtime.RecordBillingWebhook(context.Background(), "accepted", "processed")
+	runtime.RecordBillingWebhook(context.Background(), "accepted", "unbounded_reason")
 	runtime.RecordIdentitySecurity(
 		context.Background(),
 		"unbounded_operation_from_input",
@@ -100,6 +102,9 @@ func TestRuntimePropagatesTraceContextAndExportsHTTPMetrics(t *testing.T) {
 		`identity_operation="login"`,
 		`identity_outcome="failure"`,
 		`identity_reason="invalid_credentials"`,
+		"kybern_billing_webhook_operations_total",
+		`billing_webhook_outcome="accepted"`,
+		`billing_webhook_reason="processed"`,
 	} {
 		if !strings.Contains(string(metricsBody), want) {
 			t.Errorf("metrics body does not contain %q", want)
@@ -110,6 +115,9 @@ func TestRuntimePropagatesTraceContextAndExportsHTTPMetrics(t *testing.T) {
 	}
 	if strings.Contains(string(metricsBody), "unbounded_operation_from_input") {
 		t.Error("metrics body contains a non-allow-listed Identity operation")
+	}
+	if strings.Contains(string(metricsBody), "unbounded_reason") {
+		t.Error("metrics body contains a non-allow-listed Billing webhook reason")
 	}
 	var identityMetricLine string
 	for _, line := range strings.Split(string(metricsBody), "\n") {

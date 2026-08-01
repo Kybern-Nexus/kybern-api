@@ -179,7 +179,7 @@ func TestRateLimitFailurePolicy(t *testing.T) {
 	}
 }
 
-func TestRateLimitExemptsOperationalProbes(t *testing.T) {
+func TestRateLimitExemptsOperationalProbesAndPaystackWebhook(t *testing.T) {
 	t.Parallel()
 
 	limiterCalls := 0
@@ -199,7 +199,7 @@ func TestRateLimitExemptsOperationalProbes(t *testing.T) {
 		}),
 	)
 
-	for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
+	for _, path := range []string{"/healthz", "/readyz", "/metrics", paystackWebhookPath} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(
 			recorder,

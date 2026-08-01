@@ -37,6 +37,7 @@ type Runtime struct {
 	propagator                 propagation.TextMapPropagator
 	metricsHandler             http.Handler
 	identitySecurityOperations otelmetric.Int64Counter
+	billingWebhookOperations   otelmetric.Int64Counter
 }
 
 func New(ctx context.Context, config Config) (*Runtime, error) {
@@ -67,7 +68,6 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create telemetry resource: %w", err)
 	}
-
 	registry := prometheus.NewRegistry()
 	for _, collector := range []prometheus.Collector{
 		collectors.NewGoCollector(),
@@ -103,6 +103,15 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create identity security operation counter: %w", err)
 	}
+	billingWebhookOperations, err := meterProvider.Meter(
+		"github.com/Kybern-Nexus/kybern-api/internal/billing",
+	).Int64Counter(
+		"kybern.billing.webhook.operations",
+		otelmetric.WithDescription("Billing webhook operations by bounded outcome and reason"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create Billing webhook operation counter: %w", err)
+	}
 
 	return &Runtime{
 		serviceName: serviceName,
@@ -121,7 +130,33 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 			promhttp.HandlerOpts{EnableOpenMetrics: true},
 		),
 		identitySecurityOperations: identitySecurityOperations,
+		billingWebhookOperations:   billingWebhookOperations,
 	}, nil
+}
+
+func (runtime *Runtime) RecordBillingWebhook(ctx context.Context, outcome string, reason string) {
+	if runtime == nil || runtime.billingWebhookOperations == nil ||
+		!validBillingWebhookOutcome(outcome) || !validBillingWebhookReason(reason) {
+		return
+	}
+	runtime.billingWebhookOperations.Add(ctx, 1, otelmetric.WithAttributes(
+		attribute.String("billing.webhook.outcome", outcome),
+		attribute.String("billing.webhook.reason", reason),
+	))
+}
+
+func validBillingWebhookOutcome(value string) bool {
+	return value == "accepted" || value == "rejected" || value == "retry"
+}
+
+func validBillingWebhookReason(value string) bool {
+	switch value {
+	case "processed", "replayed", "ignored", "payload_too_large", "invalid_signature",
+		"invalid_payload", "transaction_not_found", "transaction_conflict", "repository_unavailable":
+		return true
+	default:
+		return false
+	}
 }
 
 func (runtime *Runtime) RecordIdentitySecurity(
