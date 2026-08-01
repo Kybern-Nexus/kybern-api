@@ -25,7 +25,7 @@ func rateLimit(
 	next http.Handler,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isOperationalProbe(r.URL.Path) {
+		if isOperationalProbe(r.URL.Path) || r.URL.Path == paystackWebhookPath {
 			next.ServeHTTP(w, r)
 			return
 		}

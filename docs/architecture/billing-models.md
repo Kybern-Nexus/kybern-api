@@ -146,6 +146,47 @@ request outcomes can be observed without logging request bodies or secrets.
 The consuming HTTP/application edge should add correlation IDs and bounded
 outcome metrics when ENR-007 exposes the public vertical-slice contract.
 
+## Signed webhook settlement
+
+BIL-004 exposes `POST /v1/billing/webhooks/paystack` as a provider callback,
+not a browser endpoint. It is excluded from session, CSRF, CORS-credential, and
+public Redis rate-limit requirements. Every request is bounded to 256 KiB and
+must carry Paystack's `X-Paystack-Signature`. The adapter computes HMAC-SHA512
+over the exact raw bytes and compares the decoded digest in constant time
+before any JSON parsing or database access.
+
+Only `charge.success` changes financial state. Other correctly signed events
+receive `200 OK` without being parsed into provider-specific customer data.
+For a successful charge, Billing requires an existing Paystack reference and
+an exact match for expected amount, NGN currency, successful status, channel,
+and provider transaction ID. A mismatch cannot grant access and receives a
+non-success response for operational investigation.
+
+The following changes commit in one PostgreSQL transaction:
+
+1. the pending transaction becomes succeeded with its opaque provider ID,
+   normalized channel, fee, and provider settlement time;
+2. the active checkout becomes consumed;
+3. one immutable allocation applies the collected amount to the payment;
+4. the payment snapshot advances to partially paid or paid;
+5. one immutable Kybern receipt is issued; and
+6. one immutable `billing.webhook_receipts` row records the provider event key
+   and SHA-256 digest.
+
+The unique `(provider, event_type, provider_transaction_id)` key and locked
+transaction row make sequential and concurrent retries idempotent. Replays
+return `200 OK` without duplicating allocations or receipts. Unknown local
+references and transient database failures return `503`, allowing Paystack's
+delivery retries to recover from initialization races or outages. Valid signed
+events that contradict existing financial state return `422` and emit bounded
+error telemetry rather than silently accepting value.
+
+Raw webhook bodies and signatures are never stored or logged. Customer email,
+authorization details, card/bank fields, IP address, gateway response text,
+and other provider payload fields are intentionally not modeled. Metrics use
+only bounded outcome and reason labels; logs contain stable local IDs after a
+successful lookup.
+
 ## Receipt
 
 A `Receipt` is immutable proof of one successful transaction. It contains a
@@ -202,9 +243,9 @@ ports, preserving exclusive schema ownership and later service extraction.
   and access code are isolated in adapter-owned checkout persistence.
 - Provider credentials are backend-only adapter configuration. HMAC webhook
   verification belongs to BIL-004.
-- Signed webhook receipts and idempotent processing belong to BIL-004. Paystack
-  retries unacknowledged webhook events, so receipt and transaction uniqueness
-  must be database-backed: [Paystack webhook rules](https://paystack.com/docs/payments/webhooks/).
+- Signed webhook receipts and idempotent processing are implemented by
+  BIL-004. Paystack retries unacknowledged webhook events, so receipt and
+  transaction uniqueness are database-backed: [Paystack webhook rules](https://paystack.com/docs/payments/webhooks/).
 - Billing events belong to BIL-005 and must carry stable IDs and bounded
   financial facts without provider secrets or personal data.
 - Domain validation produces machine-checkable errors. Structured operation
@@ -218,7 +259,8 @@ ports, preserving exclusive schema ownership and later service extraction.
   application work.
 - BIL-003: implemented Paystack initialization adapter, durable resumable
   checkout state, and provider-specific validation.
-- BIL-004: signed, idempotent webhook receipt processing.
+- BIL-004: implemented signed, idempotent Paystack webhook settlement and
+  digest-only delivery receipts.
 - BIL-005: transactional `billing.payment.received.v1` publication.
 - ENR-007: public HTTP and OpenAPI contracts.
 - Later Academy billing work: installment schedules, overdue access policy,

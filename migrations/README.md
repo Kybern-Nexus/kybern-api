@@ -45,6 +45,8 @@ Rules:
 - `000009_paystack_initialization` adds adapter-owned resumable checkout state
   linked to pending Billing transactions, with one active checkout per payment
   and immutable provider response fields.
+- `000010_paystack_webhooks` adds immutable, digest-only Paystack webhook
+  receipts used to make successful-charge processing database-idempotent.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -106,6 +108,16 @@ active-payment index makes checkout reuse database-backed under concurrency.
 Rolling back `000009` removes checkout-session adapter state and its supporting
 transaction identity constraint. The four provider-neutral Billing tables and
 all earlier module data remain intact.
+
+Migration `000010` stores the provider event type, opaque provider transaction
+ID, owning local transaction, SHA-256 payload digest, and processing times. It
+does not store the raw webhook body, signature, customer object, email, IP
+address, or payment-instrument data. A unique provider/event/transaction key
+and immutable-row trigger make retry deduplication durable.
+
+Rolling back `000010` removes only webhook idempotency receipts. Settled
+transactions, financial receipts, allocations, payments, and earlier adapter
+state remain intact.
 
 ## PostgreSQL validation
 

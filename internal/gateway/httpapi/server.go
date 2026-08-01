@@ -42,12 +42,17 @@ type serverConfig struct {
 	telemetry       Telemetry
 	browserPolicy   *BrowserPolicy
 	identityAPI     *IdentityAPI
+	billingAPI      *BillingAPI
 }
 
 func WithIdentityAPI(api *IdentityAPI) Option {
 	return func(config *serverConfig) {
 		config.identityAPI = api
 	}
+}
+
+func WithBillingAPI(api *BillingAPI) Option {
+	return func(config *serverConfig) { config.billingAPI = api }
 }
 
 func WithDependencies(dependencies ...DependencyCheck) Option {
@@ -107,6 +112,11 @@ func NewServer(
 	if config.identityAPI != nil {
 		if err := config.identityAPI.Register(mux); err != nil {
 			logger.Error("Identity routes unavailable", "error", err)
+		}
+	}
+	if config.billingAPI != nil {
+		if err := config.billingAPI.Register(mux); err != nil {
+			logger.Error("Billing routes unavailable", "error", err)
 		}
 	}
 	mux.HandleFunc("/", notFound)
