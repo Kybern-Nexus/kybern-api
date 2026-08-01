@@ -56,6 +56,7 @@ func NewPaymentReceivedEvent(
 		!allocation.Amount.Equal(transaction.Amount) {
 		return outbox.Event{}, invalidField("payment_received_event", "contains inconsistent settlement state")
 	}
+	receivedAt := transaction.SucceededAt.UTC().Truncate(time.Microsecond)
 	payload := PaymentReceivedEventPayload{
 		PaymentID: payment.ID, TransactionID: transaction.ID,
 		ReceiptID: receipt.ID, AllocationID: allocation.ID,
@@ -63,7 +64,7 @@ func NewPaymentReceivedEvent(
 		AmountReceivedMinor: transaction.Amount.MinorUnits,
 		AmountDueMinor:      payment.AmountDue.MinorUnits, AllocatedMinor: payment.AllocatedAmount.MinorUnits,
 		Currency: transaction.Amount.Currency, PaymentStatus: payment.Status,
-		ReceivedAt: transaction.SucceededAt.UTC(),
+		ReceivedAt: receivedAt,
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -72,6 +73,6 @@ func NewPaymentReceivedEvent(
 	return outbox.Event{
 		Type: PaymentReceivedEventType, Version: paymentEventVersion,
 		Source: paymentEventSource, Subject: string(payment.ID),
-		Payload: encoded, OccurredAt: *transaction.SucceededAt,
+		Payload: encoded, OccurredAt: receivedAt,
 	}, nil
 }

@@ -161,26 +161,31 @@ func TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("RenewApplication(A) error = %v", err)
 	}
 	clock.now = clock.now.Add(time.Minute)
+	paymentReceivedAt := clock.now
 	confirmedB, enrollmentB, err := service.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
 		ApplicationID: applicationB.ID, BillingEventID: workflowBillingEventB,
+		PayerUserID: applicationB.ApplicantUserID, PaidAt: paymentReceivedAt,
 	})
 	if err != nil || confirmedB.Status != academy.ApplicationStatusSeatConfirmed || enrollmentB.Status != academy.EnrollmentStatusPending || enrollmentB.CanAccess() {
 		t.Fatalf("ConfirmApplicationPayment(B) = %+v, %+v, %v", confirmedB, enrollmentB, err)
 	}
 	confirmedA, enrollmentA, err := service.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
 		ApplicationID: applicationA.ID, BillingEventID: workflowBillingEventA,
+		PayerUserID: applicationA.ApplicantUserID, PaidAt: paymentReceivedAt,
 	})
 	if err != nil {
 		t.Fatalf("ConfirmApplicationPayment(A) error = %v", err)
 	}
 	replayedA, replayedEnrollmentA, err := service.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
 		ApplicationID: applicationA.ID, BillingEventID: workflowBillingEventA,
+		PayerUserID: applicationA.ApplicantUserID, PaidAt: paymentReceivedAt,
 	})
 	if err != nil || replayedA.ID != confirmedA.ID || replayedEnrollmentA.ID != enrollmentA.ID {
 		t.Fatalf("payment replay = %+v, %+v, %v", replayedA, replayedEnrollmentA, err)
 	}
 	_, _, err = service.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
 		ApplicationID: applicationA.ID, BillingEventID: workflowBillingEventB,
+		PayerUserID: applicationA.ApplicantUserID, PaidAt: paymentReceivedAt,
 	})
 	if !errors.Is(err, academy.ErrApplicationEnrollmentConflict) {
 		t.Fatalf("mismatched payment replay error = %v", err)

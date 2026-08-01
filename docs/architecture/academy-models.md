@@ -228,7 +228,8 @@ Database constraints enforce structural relationships and lifecycle consistency;
 ENR-003 adds the administrator/instructor repository and authorization use cases,
 while ENR-004 adds applicant and learner workflows.
 ENR-005 activates pending enrollment only from a verified, idempotently consumed
-Billing outcome.
+Billing outcome after Identity has provisioned the active user as an Academy
+student.
 
 ## Application and enrollment workflow boundary
 
@@ -244,12 +245,21 @@ application per user and course; migration
 states, nullable partial-profile fields, reservation integrity, and
 Billing-event idempotency.
 
-`ConfirmApplicationPayment` is a non-admin Billing boundary. It confirms the
+`ConfirmApplicationPayment` is a non-admin Billing boundary. It verifies the
+event payer against the application's stable user, confirms the
 held reservation, marks the application `seat_confirmed`, creates exactly one
 pending enrollment, and commits all events in one transaction. A replay of the
 same Billing event returns the existing enrollment; a different Billing event
-cannot claim an already-confirmed application. First access activation still
-belongs to ENR-005 after consuming the verified Billing outcome.
+or payer cannot claim an already-confirmed application. Qualification uses the
+provider settlement time, so worker delay cannot wrongly expire a payment that
+completed inside the reservation window.
+
+`ActivateEnrollmentFromPayment` is the only first-access activation boundary.
+It requires the same confirmed application, payer, reservation, enrollment,
+and Billing event, then atomically advances `pending` to `active` and publishes
+`academy.enrollment.activated.v1`. Replays return the existing active
+enrollment. The administrator lifecycle deliberately remains unable to perform
+first activation.
 
 Post-activation lifecycle administration uses
 `academy.enrollment.administer`, optimistic `updated_at` comparisons, and

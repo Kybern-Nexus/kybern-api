@@ -45,6 +45,8 @@ Go modular monolith modules
         +-- Content
         +-- Admin
         |
+        +-- Application orchestration (module ports only)
+        |
         v
 PostgreSQL domain schemas
 ```
@@ -54,6 +56,11 @@ The backend repository also produces:
 - An API Gateway process as the only public backend ingress
 - A worker process for events, notifications, and schedules
 - A migration process for controlled database changes
+
+Cross-module business journeys live in a thin application-orchestration layer.
+That layer may compose public module use cases and versioned event contracts;
+it does not query module tables, own domain state, or move business rules out
+of the owning modules.
 
 ## Platform Principles
 

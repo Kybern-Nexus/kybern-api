@@ -47,6 +47,8 @@ Rules:
   and immutable provider response fields.
 - `000010_paystack_webhooks` adds immutable, digest-only Paystack webhook
   receipts used to make successful-charge processing database-idempotent.
+- `000011_identity_student_role` installs the fixed `academy.student` system
+  role required by paid-enrollment Identity provisioning.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -118,6 +120,13 @@ and immutable-row trigger make retry deduplication durable.
 Rolling back `000010` removes only webhook idempotency receipts. Settled
 transactions, financial receipts, allocations, payments, and earlier adapter
 state remain intact.
+
+Migration `000011` tracks the required student authorization catalogue entry
+instead of relying on a manual database seed. The fixed role contains no user
+data or permissions; course access remains an Academy enrollment decision.
+Rolling it back deletes only that exact system role. PostgreSQL intentionally
+rejects the rollback while student assignments still reference it, preventing
+silent privilege-history loss.
 
 ## PostgreSQL validation
 

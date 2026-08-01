@@ -152,5 +152,11 @@ successfully recorded webhook replay returns without publishing another event.
   event indefinitely.
 - Redis may wake workers but is not required for event discovery.
 - Handlers must tolerate duplicate delivery.
+- The paid-enrollment handler treats a partial payment event as successfully
+  observed but does not grant student or course access; a later fully-paid
+  event performs the access saga.
+- Cross-module handlers use local transactions per owning module and converge
+  through replay. They do not pretend multiple module commits are one database
+  transaction.
 - Failed events use bounded retries and then enter a failed state.
 - Admin may request replay through an audited use case.

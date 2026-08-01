@@ -37,7 +37,7 @@ const (
 	identityE2EOwnerRoleID      identity.RoleID = "f4111111-1111-4411-8411-111111111111"
 	identityE2EAdminRoleID      identity.RoleID = "f4121111-1111-4412-8412-111111111111"
 	identityE2EInstructorRoleID identity.RoleID = "f4131111-1111-4413-8413-111111111111"
-	identityE2EStudentRoleID    identity.RoleID = "f4141111-1111-4414-8414-111111111111"
+	identityE2EStudentRoleID    identity.RoleID = "00000000-0000-4000-8000-000000000011"
 
 	identityE2EInviteAdminPermissionID      identity.PermissionID     = "f5111111-1111-4511-8511-111111111111"
 	identityE2EInviteInstructorPermissionID identity.PermissionID     = "f5121111-1111-4512-8512-111111111111"
@@ -229,7 +229,6 @@ func (harness *identityE2EHarness) seedIdentityCatalogueAndSubjects(t *testing.T
 		{ID: identityE2EOwnerRoleID, Key: "platform.owner", Name: "Platform owner", Description: "Owns privileged Identity administration.", System: true, CreatedAt: now, UpdatedAt: now},
 		{ID: identityE2EAdminRoleID, Key: identity.PrivilegedRoleAdministrator, Name: "Platform administrator", Description: "Administers the Kybern platform.", System: true, CreatedAt: now, UpdatedAt: now},
 		{ID: identityE2EInstructorRoleID, Key: identity.PrivilegedRoleInstructor, Name: "Academy instructor", Description: "Delivers Academy learning.", System: true, CreatedAt: now, UpdatedAt: now},
-		{ID: identityE2EStudentRoleID, Key: "academy.student", Name: "Academy student", Description: "Learns through the Academy.", System: true, CreatedAt: now, UpdatedAt: now},
 	}
 	for _, role := range roles {
 		if _, err := authorization.CreateRole(harness.ctx, role); err != nil {

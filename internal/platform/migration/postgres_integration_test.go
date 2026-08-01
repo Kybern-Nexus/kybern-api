@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 10})
+	}), migration.State{Version: 11})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -70,23 +70,14 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertPaystackInitializationConstraints(t, ctx, database)
 	assertPaystackWebhookStorage(t, ctx, database, true)
 	assertPaystackWebhookConstraints(t, ctx, database)
+	assertIdentityStudentRole(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 10})
+	}), migration.State{Version: 11})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     1,
-	}), migration.State{Version: 9})
-	assertAcademyApplicationUniqueness(t, ctx, database, true)
-	assertAcademySelfServiceEnrollment(t, ctx, database, true)
-	assertBillingStorage(t, ctx, database)
-	assertPaystackInitializationStorage(t, ctx, database, true)
-	assertPaystackWebhookStorage(t, ctx, database, false)
-
-	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp,
 		Steps:     1,
 	}), migration.State{Version: 10})
 	assertAcademyApplicationUniqueness(t, ctx, database, true)
@@ -94,10 +85,22 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertBillingStorage(t, ctx, database)
 	assertPaystackInitializationStorage(t, ctx, database, true)
 	assertPaystackWebhookStorage(t, ctx, database, true)
+	assertIdentityStudentRole(t, ctx, database, false)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 11})
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
+	assertAcademySelfServiceEnrollment(t, ctx, database, true)
+	assertBillingStorage(t, ctx, database)
+	assertPaystackInitializationStorage(t, ctx, database, true)
+	assertPaystackWebhookStorage(t, ctx, database, true)
+	assertIdentityStudentRole(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     6,
+		Steps:     7,
 	}), migration.State{Version: 4})
 	assertAcademyRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
@@ -108,8 +111,8 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-		Steps:     6,
-	}), migration.State{Version: 10})
+		Steps:     7,
+	}), migration.State{Version: 11})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -121,16 +124,17 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertBillingStorage(t, ctx, database)
 	assertPaystackInitializationStorage(t, ctx, database, true)
 	assertPaystackWebhookStorage(t, ctx, database, true)
+	assertIdentityStudentRole(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     10,
+		Steps:     11,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 10})
+	}), migration.State{Version: 11})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -142,6 +146,31 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertBillingStorage(t, ctx, database)
 	assertPaystackInitializationStorage(t, ctx, database, true)
 	assertPaystackWebhookStorage(t, ctx, database, true)
+	assertIdentityStudentRole(t, ctx, database, true)
+}
+
+func assertIdentityStudentRole(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+	want bool,
+) {
+	t.Helper()
+	var exists bool
+	if err := database.QueryRow(ctx, `
+		SELECT EXISTS (
+		    SELECT 1 FROM auth.roles
+		    WHERE id = '00000000-0000-4000-8000-000000000011'::uuid
+		      AND role_key = 'academy.student'
+		      AND name = 'Academy student'
+		      AND system = TRUE
+		)`,
+	).Scan(&exists); err != nil {
+		t.Fatalf("query Identity student role: %v", err)
+	}
+	if exists != want {
+		t.Fatalf("Identity student role exists = %t, want %t", exists, want)
+	}
 }
 
 func assertAcademySelfServiceEnrollment(t *testing.T, ctx context.Context, database *pgx.Conn, want bool) {

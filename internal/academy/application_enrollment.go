@@ -92,6 +92,7 @@ type ApplicationEnrollmentStore interface {
 	ListEnrollmentsByUser(context.Context, UserID, int) ([]Enrollment, error)
 	ListEnrollmentsByCourse(context.Context, CourseID, int) ([]Enrollment, error)
 	UpdateEnrollment(context.Context, Enrollment, time.Time, UserID) (Enrollment, error)
+	ActivateEnrollmentFromPayment(context.Context, Enrollment, time.Time, BillingEventID) (Enrollment, error)
 }
 
 type SubmitApplicationInput struct {
@@ -121,6 +122,14 @@ type ApplicationMutationInput struct {
 type ConfirmApplicationPaymentInput struct {
 	ApplicationID  ApplicationID
 	BillingEventID BillingEventID
+	PayerUserID    UserID
+	PaidAt         time.Time
+}
+
+type ActivateEnrollmentFromPaymentInput struct {
+	ApplicationID  ApplicationID
+	BillingEventID BillingEventID
+	PayerUserID    UserID
 }
 
 type ExpireApplicationInput struct {
@@ -730,9 +739,18 @@ func (service *ApplicationEnrollmentService) ConfirmApplicationPayment(
 	if err := validateBillingEventID(input.BillingEventID); err != nil {
 		return Application{}, Enrollment{}, err
 	}
+	if err := validateUserID("payer_user_id", input.PayerUserID); err != nil {
+		return Application{}, Enrollment{}, err
+	}
+	if input.PaidAt.IsZero() {
+		return Application{}, Enrollment{}, invalidField("paid_at", "is required")
+	}
 	application, err := service.store.FindApplication(ctx, input.ApplicationID)
 	if err != nil {
 		return Application{}, Enrollment{}, service.storeFailure("find application", err)
+	}
+	if application.ApplicantUserID != input.PayerUserID {
+		return Application{}, Enrollment{}, ErrApplicationEnrollmentConflict
 	}
 	reservation, err := service.store.FindSeatReservationByApplication(ctx, input.ApplicationID)
 	if err != nil {
@@ -751,26 +769,22 @@ func (service *ApplicationEnrollmentService) ConfirmApplicationPayment(
 	if application.Status != ApplicationStatusPaymentPending || reservation.Status != SeatReservationStatusHeld {
 		return Application{}, Enrollment{}, ErrApplicationEnrollmentConflict
 	}
-	now, err := service.now()
-	if err != nil {
-		return Application{}, Enrollment{}, err
-	}
-	if !now.Before(reservation.ExpiresAt) {
+	if !input.PaidAt.Before(reservation.ExpiresAt) {
 		return Application{}, Enrollment{}, ErrSeatReservationExpired
 	}
 	applicationUpdatedAt := application.UpdatedAt
 	reservationUpdatedAt := reservation.UpdatedAt
-	if err := reservation.Confirm(input.BillingEventID, now); err != nil {
+	if err := reservation.Confirm(input.BillingEventID, input.PaidAt); err != nil {
 		return Application{}, Enrollment{}, err
 	}
-	if err := application.ConfirmSeat(now); err != nil {
+	if err := application.ConfirmSeat(input.PaidAt); err != nil {
 		return Application{}, Enrollment{}, err
 	}
 	id, err := service.newID("enrollment")
 	if err != nil {
 		return Application{}, Enrollment{}, err
 	}
-	enrollment, err := NewEnrollment(EnrollmentID(id), application, now)
+	enrollment, err := NewEnrollment(EnrollmentID(id), application, input.PaidAt)
 	if err != nil {
 		return Application{}, Enrollment{}, err
 	}
@@ -781,6 +795,67 @@ func (service *ApplicationEnrollmentService) ConfirmApplicationPayment(
 		return Application{}, Enrollment{}, service.storeFailure("confirm application payment", err)
 	}
 	return storedApplication, storedEnrollment, nil
+}
+
+// ActivateEnrollmentFromPayment is the non-admin access-provisioning boundary.
+// It is safe to replay only for the same Billing event and payer that confirmed
+// the application's seat.
+func (service *ApplicationEnrollmentService) ActivateEnrollmentFromPayment(
+	ctx context.Context,
+	input ActivateEnrollmentFromPaymentInput,
+) (Enrollment, error) {
+	if err := service.available(); err != nil {
+		return Enrollment{}, err
+	}
+	if err := validateApplicationID(input.ApplicationID); err != nil {
+		return Enrollment{}, err
+	}
+	if err := validateBillingEventID(input.BillingEventID); err != nil {
+		return Enrollment{}, err
+	}
+	if err := validateUserID("payer_user_id", input.PayerUserID); err != nil {
+		return Enrollment{}, err
+	}
+	application, err := service.store.FindApplication(ctx, input.ApplicationID)
+	if err != nil {
+		return Enrollment{}, service.storeFailure("find application for access activation", err)
+	}
+	reservation, err := service.store.FindSeatReservationByApplication(ctx, input.ApplicationID)
+	if err != nil {
+		return Enrollment{}, service.storeFailure("find reservation for access activation", err)
+	}
+	enrollment, err := service.store.FindEnrollmentByApplication(ctx, input.ApplicationID)
+	if err != nil {
+		return Enrollment{}, service.storeFailure("find enrollment for access activation", err)
+	}
+	if application.Status != ApplicationStatusSeatConfirmed ||
+		reservation.Status != SeatReservationStatusConfirmed || reservation.BillingEventID == nil ||
+		*reservation.BillingEventID != input.BillingEventID ||
+		application.ApplicantUserID != input.PayerUserID || reservation.UserID != input.PayerUserID ||
+		enrollment.UserID != input.PayerUserID || enrollment.ApplicationID != input.ApplicationID {
+		return Enrollment{}, ErrApplicationEnrollmentConflict
+	}
+	if enrollment.Status == EnrollmentStatusActive {
+		return enrollment, nil
+	}
+	if enrollment.Status != EnrollmentStatusPending {
+		return Enrollment{}, ErrApplicationEnrollmentConflict
+	}
+	activatedAt, err := service.now()
+	if err != nil {
+		return Enrollment{}, err
+	}
+	expectedUpdatedAt := enrollment.UpdatedAt
+	if err := enrollment.Activate(activatedAt); err != nil {
+		return Enrollment{}, err
+	}
+	stored, err := service.store.ActivateEnrollmentFromPayment(
+		ctx, enrollment, expectedUpdatedAt, input.BillingEventID,
+	)
+	if err != nil {
+		return Enrollment{}, service.storeFailure("activate enrollment from payment", err)
+	}
+	return stored, nil
 }
 
 func (service *ApplicationEnrollmentService) ownedPendingApplication(
