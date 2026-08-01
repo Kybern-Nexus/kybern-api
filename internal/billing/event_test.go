@@ -10,7 +10,8 @@ import (
 func TestPaymentReceivedEventContainsStableFinancialFactsOnly(t *testing.T) {
 	initialization := newTestPaymentInitialization(t)
 	transaction := initialization.Transaction
-	settledAt := initializationTestTime().Add(5 * time.Minute)
+	settledAt := initializationTestTime().Add(5*time.Minute + 123*time.Nanosecond)
+	wantEventTime := settledAt.Truncate(time.Microsecond)
 	if err := transaction.Succeed(
 		"5099260517", "card", transaction.Amount,
 		Money{MinorUnits: 375000, Currency: CurrencyNGN}, settledAt,
@@ -35,7 +36,8 @@ func TestPaymentReceivedEventContainsStableFinancialFactsOnly(t *testing.T) {
 		t.Fatalf("NewPaymentReceivedEvent() error = %v", err)
 	}
 	if event.Type != PaymentReceivedEventType || event.Version != 1 ||
-		event.Source != "kybern-api/billing" || event.Subject != string(payment.ID) {
+		event.Source != "kybern-api/billing" || event.Subject != string(payment.ID) ||
+		!event.OccurredAt.Equal(wantEventTime) {
 		t.Fatalf("event envelope = %+v", event)
 	}
 	var payload PaymentReceivedEventPayload
@@ -44,7 +46,7 @@ func TestPaymentReceivedEventContainsStableFinancialFactsOnly(t *testing.T) {
 	}
 	if payload.SubjectID != payment.SubjectID || payload.PayerUserID != payment.PayerUserID ||
 		payload.AmountReceivedMinor != transaction.Amount.MinorUnits || payload.PaymentStatus != PaymentStatusPaid ||
-		!payload.ReceivedAt.Equal(settledAt) {
+		!payload.ReceivedAt.Equal(wantEventTime) {
 		t.Fatalf("payload = %+v", payload)
 	}
 	for _, forbidden := range []string{"email", "providerTransaction", "accessCode", "authorization", "signature"} {

@@ -152,25 +152,29 @@ func TestAbandonedApplicationRequiresExplicitEligibleRestartAndPreservesProfile(
 	}
 }
 
-func TestConfirmApplicationPaymentCreatesPendingEnrollmentWithoutAdminApprovalAndIsIdempotent(t *testing.T) {
+func TestConfirmApplicationPaymentUsesSettlementTimeAndIsIdempotent(t *testing.T) {
 	application, reservation := newTestPendingApplicationReservation(t)
 	store := &applicationEnrollmentStoreStub{application: application, reservation: reservation}
+	paidAt := application.UpdatedAt.Add(time.Minute)
 	service := newApplicationEnrollmentServiceForTest(t, store, &applicationEnrollmentIdentityStub{},
-		[]string{string(workflowEnrollmentID)}, administrationClockStub{now: application.UpdatedAt.Add(time.Minute)})
+		[]string{string(workflowEnrollmentID)}, administrationClockStub{now: reservation.ExpiresAt.Add(time.Hour)})
 
 	confirmed, enrollment, err := service.ConfirmApplicationPayment(context.Background(), ConfirmApplicationPaymentInput{
 		ApplicationID: application.ID, BillingEventID: workflowBillingEventID,
+		PayerUserID: application.ApplicantUserID, PaidAt: paidAt,
 	})
 	if err != nil {
 		t.Fatalf("ConfirmApplicationPayment() error = %v", err)
 	}
 	if confirmed.Status != ApplicationStatusSeatConfirmed || enrollment.Status != EnrollmentStatusPending ||
-		enrollment.CanAccess() || store.confirmPaymentCalls != 1 || store.identityPermissionCalls != 0 {
+		enrollment.CanAccess() || !enrollment.CreatedAt.Equal(paidAt) ||
+		store.confirmPaymentCalls != 1 || store.identityPermissionCalls != 0 {
 		t.Fatalf("ConfirmApplicationPayment() = %+v, %+v", confirmed, enrollment)
 	}
 
 	replayed, replayedEnrollment, err := service.ConfirmApplicationPayment(context.Background(), ConfirmApplicationPaymentInput{
 		ApplicationID: application.ID, BillingEventID: workflowBillingEventID,
+		PayerUserID: application.ApplicantUserID, PaidAt: paidAt,
 	})
 	if err != nil || replayed.ID != confirmed.ID || replayedEnrollment.ID != enrollment.ID || store.confirmPaymentCalls != 1 {
 		t.Fatalf("idempotent replay = %+v, %+v, %v", replayed, replayedEnrollment, err)
@@ -178,9 +182,61 @@ func TestConfirmApplicationPaymentCreatesPendingEnrollmentWithoutAdminApprovalAn
 
 	_, _, err = service.ConfirmApplicationPayment(context.Background(), ConfirmApplicationPaymentInput{
 		ApplicationID: application.ID, BillingEventID: "52000000-0000-4000-8000-000000000099",
+		PayerUserID: application.ApplicantUserID, PaidAt: paidAt,
 	})
 	if !errors.Is(err, ErrApplicationEnrollmentConflict) {
 		t.Fatalf("different billing event error = %v", err)
+	}
+}
+
+func TestConfirmApplicationPaymentRejectsMismatchedPayerBeforeMutation(t *testing.T) {
+	application, reservation := newTestPendingApplicationReservation(t)
+	store := &applicationEnrollmentStoreStub{application: application, reservation: reservation}
+	service := newApplicationEnrollmentServiceForTest(t, store, &applicationEnrollmentIdentityStub{},
+		[]string{string(workflowEnrollmentID)}, administrationClockStub{now: application.UpdatedAt.Add(time.Minute)})
+
+	_, _, err := service.ConfirmApplicationPayment(context.Background(), ConfirmApplicationPaymentInput{
+		ApplicationID: application.ID, BillingEventID: workflowBillingEventID,
+		PayerUserID: workflowOtherUserID, PaidAt: application.UpdatedAt.Add(time.Minute),
+	})
+	if !errors.Is(err, ErrApplicationEnrollmentConflict) || store.confirmPaymentCalls != 0 {
+		t.Fatalf("mismatched-payer confirmation error/calls = %v/%d", err, store.confirmPaymentCalls)
+	}
+}
+
+func TestActivateEnrollmentFromPaymentIsNonAdminAndIdempotent(t *testing.T) {
+	application, reservation := newTestPendingApplicationReservation(t)
+	paidAt := application.UpdatedAt.Add(time.Minute)
+	requireNoError(t, reservation.Confirm(workflowBillingEventID, paidAt))
+	requireNoError(t, application.ConfirmSeat(paidAt))
+	enrollment, err := NewEnrollment(workflowEnrollmentID, application, paidAt)
+	if err != nil {
+		t.Fatalf("NewEnrollment() error = %v", err)
+	}
+	store := &applicationEnrollmentStoreStub{
+		application: application, reservation: reservation, enrollment: enrollment,
+	}
+	activatedAt := paidAt.Add(time.Minute)
+	service := newApplicationEnrollmentServiceForTest(t, store, &applicationEnrollmentIdentityStub{}, nil,
+		administrationClockStub{now: activatedAt})
+	input := ActivateEnrollmentFromPaymentInput{
+		ApplicationID: application.ID, BillingEventID: workflowBillingEventID,
+		PayerUserID: application.ApplicantUserID,
+	}
+
+	activated, err := service.ActivateEnrollmentFromPayment(context.Background(), input)
+	if err != nil || !activated.CanAccess() || activated.ActivatedAt == nil ||
+		!activated.ActivatedAt.Equal(activatedAt) || store.activatePaymentCalls != 1 {
+		t.Fatalf("ActivateEnrollmentFromPayment() = %+v, %v", activated, err)
+	}
+	replayed, err := service.ActivateEnrollmentFromPayment(context.Background(), input)
+	if err != nil || replayed.ID != activated.ID || store.activatePaymentCalls != 1 {
+		t.Fatalf("replayed ActivateEnrollmentFromPayment() = %+v, %v", replayed, err)
+	}
+
+	input.BillingEventID = "52000000-0000-4000-8000-000000000099"
+	if _, err = service.ActivateEnrollmentFromPayment(context.Background(), input); !errors.Is(err, ErrApplicationEnrollmentConflict) {
+		t.Fatalf("different-event activation error = %v", err)
 	}
 }
 
@@ -310,6 +366,7 @@ type applicationEnrollmentStoreStub struct {
 	renewApplicationCalls    int
 	confirmPaymentCalls      int
 	updateEnrollmentCalls    int
+	activatePaymentCalls     int
 	identityPermissionCalls  int
 }
 
@@ -380,6 +437,11 @@ func (stub *applicationEnrollmentStoreStub) FindEnrollmentByApplication(_ contex
 }
 func (stub *applicationEnrollmentStoreStub) UpdateEnrollment(_ context.Context, enrollment Enrollment, _ time.Time, _ UserID) (Enrollment, error) {
 	stub.updateEnrollmentCalls++
+	stub.enrollment = enrollment
+	return enrollment, nil
+}
+func (stub *applicationEnrollmentStoreStub) ActivateEnrollmentFromPayment(_ context.Context, enrollment Enrollment, _ time.Time, _ BillingEventID) (Enrollment, error) {
+	stub.activatePaymentCalls++
 	stub.enrollment = enrollment
 	return enrollment, nil
 }

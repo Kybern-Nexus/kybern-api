@@ -20,6 +20,7 @@ const (
 	AcademySeatReservationHeldEventType          = "academy.seat_reservation.held.v1"
 	AcademySeatReservationStatusChangedEventType = "academy.seat_reservation.status_changed.v1"
 	AcademyEnrollmentCreatedEventType            = "academy.enrollment.created.v1"
+	AcademyEnrollmentActivatedEventType          = "academy.enrollment.activated.v1"
 	AcademyEnrollmentStatusChangedEventType      = "academy.enrollment.status_changed.v1"
 )
 
@@ -1058,6 +1059,88 @@ func (store *PostgreSQLApplicationEnrollmentStore) UpdateEnrollment(
 	})
 	if err != nil {
 		return Enrollment{}, mapApplicationEnrollmentWriteError("update academy enrollment", err)
+	}
+	return stored, nil
+}
+
+func (store *PostgreSQLApplicationEnrollmentStore) ActivateEnrollmentFromPayment(
+	ctx context.Context,
+	enrollment Enrollment,
+	expectedUpdatedAt time.Time,
+	billingEventID BillingEventID,
+) (Enrollment, error) {
+	if err := store.available(); err != nil {
+		return Enrollment{}, err
+	}
+	if err := enrollment.Validate(); err != nil {
+		return Enrollment{}, err
+	}
+	if err := validateAdministrationUpdate(enrollment.UpdatedAt, expectedUpdatedAt); err != nil {
+		return Enrollment{}, err
+	}
+	if err := validateBillingEventID(billingEventID); err != nil {
+		return Enrollment{}, err
+	}
+	if enrollment.Status != EnrollmentStatusActive {
+		return Enrollment{}, ErrApplicationEnrollmentConflict
+	}
+	var stored Enrollment
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		var currentStatus string
+		lockErr := tx.QueryRow(ctx, `
+			SELECT enrollment.status
+			FROM academy.enrollments AS enrollment
+			JOIN academy.seat_reservations AS reservation
+			  ON reservation.application_id = enrollment.application_id
+			 AND reservation.status = 'confirmed'
+			 AND reservation.billing_event_id = $3::uuid
+			WHERE enrollment.id = $1::uuid
+			  AND enrollment.updated_at = $2
+			FOR UPDATE OF enrollment`, enrollment.ID, expectedUpdatedAt, billingEventID,
+		).Scan(&currentStatus)
+		if errors.Is(lockErr, pgx.ErrNoRows) {
+			return ErrConcurrentApplicationEnrollmentUpdate
+		}
+		if lockErr != nil {
+			return lockErr
+		}
+		if EnrollmentStatus(currentStatus) != EnrollmentStatusPending {
+			return ErrApplicationEnrollmentConflict
+		}
+		var updateErr error
+		stored, updateErr = scanEnrollment(tx.QueryRow(ctx, `
+			UPDATE academy.enrollments
+			SET status = 'active', status_changed_at = $2,
+			    activated_at = $2, updated_at = $2
+			WHERE id = $1::uuid
+			  AND application_id = $3::uuid
+			  AND cohort_id = $4::uuid
+			  AND course_id = $5::uuid
+			  AND user_id = $6::uuid
+			  AND status = 'pending'
+			  AND updated_at = $7
+			RETURNING `+enrollmentProjection,
+			enrollment.ID, enrollment.UpdatedAt, enrollment.ApplicationID,
+			enrollment.CohortID, enrollment.CourseID, enrollment.UserID, expectedUpdatedAt,
+		))
+		if errors.Is(updateErr, pgx.ErrNoRows) {
+			return ErrConcurrentApplicationEnrollmentUpdate
+		}
+		if updateErr != nil {
+			return updateErr
+		}
+		return enqueueApplicationEnrollmentEvent(ctx, tx, applicationEnrollmentEvent{
+			Type: AcademyEnrollmentActivatedEventType, Subject: string(stored.ID), OccurredAt: stored.StatusChangedAt,
+			Payload: applicationEnrollmentEventPayload{
+				Operation: "enrollment_activated", ApplicationID: &stored.ApplicationID,
+				EnrollmentID: &stored.ID, BillingEventID: &billingEventID,
+				CohortID: &stored.CohortID, CourseID: &stored.CourseID,
+				UserID: &stored.UserID, Status: stored.Status.String(),
+			},
+		})
+	})
+	if err != nil {
+		return Enrollment{}, mapApplicationEnrollmentWriteError("activate academy enrollment from payment", err)
 	}
 	return stored, nil
 }

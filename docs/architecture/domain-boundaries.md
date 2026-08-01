@@ -27,6 +27,28 @@ Modules must not:
 - Depend on Redis for durable state
 - Embed external-provider logic in domain code
 
+## Application orchestration
+
+`internal/orchestration` coordinates vertical slices that cross module
+boundaries. It may depend on module application ports and immutable event DTOs,
+but owns no tables or domain entities and cannot bypass an owning use case.
+
+The initial paid-enrollment handler consumes
+`billing.payment.received.v1`, acknowledges partial payments without granting
+access, and for a fully paid Academy application converges these idempotent
+steps:
+
+1. Academy confirms the reserved seat and creates one pending enrollment;
+2. Identity grants the existing active user the `academy.student` role; and
+3. Academy activates that exact enrollment through its non-admin Billing-event
+   boundary.
+
+Each module mutation and its own outgoing event remain locally atomic. The
+cross-module sequence is intentionally a retryable saga: a crash or later-step
+failure leaves completed earlier steps durable, and replay resumes without
+duplicates. The Platform worker claims only registered event types and owns
+bounded retry and terminal-failure telemetry.
+
 ## API Gateway
 
 Public ingress: `cmd/api-gateway`

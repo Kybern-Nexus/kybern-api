@@ -120,6 +120,27 @@ password-change use case, but cannot exercise administrator or instructor
 capabilities until the required replacement succeeds and a fresh session is
 created.
 
+## Student provisioning
+
+ENR-005 assigns the stable `academy.student` role only to an existing active
+Identity user after a fully paid Academy application event. Payment does not
+verify an email address or reactivate a pending, suspended, or deactivated
+identity. The public application journey must establish email ownership and an
+active stable user before checkout.
+
+Reversible migration `000011_identity_student_role` installs the fixed system
+role so no environment depends on a manual database seed. Provisioning locks
+the user, resolves that role by its stable key, and creates at most one
+unrevoked user-role assignment. The assignment and
+`identity.user.role_changed.v1` commit in one Identity transaction, with the
+Billing event ID recorded as envelope causation. A replay returns the existing
+assignment without another event. Inactive users fail closed and enter normal
+worker retry/terminal-failure operations.
+
+ENR-006 owns account-setup secret issuance and immediate handoff to the secure
+notification port. ENR-005 does not create an undeliverable raw setup token or
+persist one in an outbox payload while no notification handoff exists.
+
 These permissions cover platform and product-level capabilities. Resource
 authorization such as access to a particular cohort, submission, payment, or
 lead remains with the owning business module.

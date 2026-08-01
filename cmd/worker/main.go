@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
+	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/paidenrollment"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
@@ -49,7 +51,7 @@ func main() {
 	defer stop()
 
 	registry := platformworker.NewRegistry()
-	if err := registerHandlers(registry); err != nil {
+	if err := registerHandlers(registry, db); err != nil {
 		logger.Error("worker handler registration failed", "error", err)
 		os.Exit(1)
 	}
@@ -135,12 +137,19 @@ func runRuntimes(ctx context.Context, runtimes ...backgroundRuntime) error {
 	return errors.Join(allErrors...)
 }
 
-func registerHandlers(registry *platformworker.Registry) error {
-	// Business-module handlers are registered here as their event-consuming
-	// use cases are implemented. An empty registry is safe: the runtime does not
-	// claim event types it cannot handle.
+func registerHandlers(registry *platformworker.Registry, db paidenrollment.Database) error {
 	if registry == nil {
 		return errors.New("worker registry is required")
+	}
+	if db == nil {
+		return errors.New("worker handler database is required")
+	}
+	handler, err := paidenrollment.NewPostgreSQLHandler(db)
+	if err != nil {
+		return fmt.Errorf("create paid enrollment handler: %w", err)
+	}
+	if err := registry.Register(billing.PaymentReceivedEventType, handler); err != nil {
+		return fmt.Errorf("register paid enrollment handler: %w", err)
 	}
 	return nil
 }
