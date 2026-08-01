@@ -129,6 +129,25 @@ BIL-002 must persist the allocation and updated payment atomically, lock the
 affected aggregates, and enforce concurrent aggregate sums so webhook retries
 or competing workers cannot allocate the same funds twice.
 
+## Persistence enforcement
+
+Migration `000008_billing_models` maps the four financial records to
+`billing.payments`, `billing.transactions`, `billing.receipts`, and
+`billing.allocations`. Amounts are `BIGINT` minor units and currency is carried
+through internal composite foreign keys, preventing a receipt or allocation
+from being attached to the wrong payment or currency.
+
+Allocation and payment-snapshot writes must occur in one database transaction.
+Deferred constraint triggers lock the owning payment and transaction at commit,
+then compare immutable allocation sums with both the transaction amount and the
+payment snapshot. This makes the limits concurrency-safe rather than relying on
+an earlier application-level balance read. Receipts and allocations reject
+updates and deletes, and terminal payments and transactions cannot be rewritten.
+
+`payer_user_id` and the Academy application `subject_id` intentionally have no
+cross-schema foreign keys. They are stable references validated through module
+ports, preserving exclusive schema ownership and later service extraction.
+
 ## Security and operational rules
 
 - Models contain stable user/resource IDs, not applicant email or profile data.
@@ -146,7 +165,9 @@ or competing workers cannot allocate the same funds twice.
 
 ## Deferred work
 
-- BIL-002: reversible `billing` schema migrations and repository constraints.
+- BIL-002: completed by reversible `billing` schema migrations and database
+  constraints; repository implementations remain part of the consuming Billing
+  application work.
 - BIL-003: Paystack initialization adapter and provider-specific validation.
 - BIL-004: signed, idempotent webhook receipt processing.
 - BIL-005: transactional `billing.payment.received.v1` publication.
