@@ -36,6 +36,9 @@ Rules:
   course-scoped applications, and enrollments in `academy`.
 - `000006_academy_application_uniqueness` prevents concurrent duplicate
   applications by the same Identity user for the same cohort-owned course.
+- `000007_academy_self_service_enrollment` replaces manual application review
+  with payment-pending applications, private application profiles, expiring
+  capacity reservations, and idempotent Billing-confirmed enrollment creation.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -54,7 +57,7 @@ course and its required active lead assignment to be created or replaced in one
 transaction, and allow a curriculum review and its version state transition to
 commit atomically. Database triggers reject invalid curriculum cloning,
 self-review, publication without approval, mutation of historical review rows,
-and enrollment from a non-accepted application. Stable user UUIDs are stored as
+and enrollment from a non-payment-confirmed application. Stable user UUIDs are stored as
 cross-module references without foreign keys from `academy` to `auth`.
 
 Rolling back `000005` removes only the Academy tables, triggers, and functions;
@@ -63,6 +66,15 @@ are unchanged.
 
 Rolling back `000006` removes only the course/applicant uniqueness constraint;
 it preserves all Academy rows and the rest of the Academy schema.
+
+Rolling back `000007` removes profiles and reservations and maps application
+states back to the pre-correction representation. Because the old model
+required a human decision actor, the rollback creates a synthetic UUID for
+payment-confirmed and expired rows; no Identity foreign key is introduced.
+Drafts map to the old submitted state, while abandoned drafts map to withdrawn
+using their abandonment time so the older non-null timeline remains valid.
+Partial indexes bound the scheduled draft-inactivity and abandoned-retention
+scans without penalizing payment or enrollment queries.
 
 ## PostgreSQL validation
 

@@ -18,6 +18,8 @@ Cohort
   `-- Course -- CourseInstructorAssignment -- stable Identity user IDs
         |-- CurriculumVersion -- CurriculumReview
         `-- Application -- stable applicant user ID
+              |-- ApplicationProfile
+              |-- SeatReservation
               `-- Enrollment
 ```
 
@@ -120,14 +122,69 @@ copying, and the corresponding database/API implementation.
 ## Applications and enrollments
 
 An `Application` records a stable Identity user selecting one published course
-inside one application-accepting cohort. Its constructor validates both sides of
-that relationship and captures both stable IDs. A submitted application can be
-accepted or rejected by a stable decision-maker user ID, or withdrawn by the
-applicant. Rejection requires a bounded reason; decision and withdrawal fields
-are mutually exclusive.
+inside one application-accepting cohort. The normal public journey has no
+administrator approval step. Pending and active Identity users may apply;
+suspended and deactivated users may not. The later anonymous HTTP use case first
+creates or reuses a pending Identity user, then submits the Academy application.
 
-An `Enrollment` is created only from an accepted application and retains the
-application, cohort, course, and applicant IDs. It starts as pending access:
+Application-form PII and free-form answers live in a separate one-to-one
+`ApplicationProfile`. They are never copied into Academy events. Starting an
+application creates a resumable `draft` keyed by the authenticated stable user
+ID and course ID. The profile accepts partial autosaves, including an explicit
+unanswered state for the laptop question. Academy returns missing field names,
+and the frontend derives the next form section rather than persisting a brittle
+UI page number. A draft does not consume cohort capacity.
+
+Submitting a complete draft atomically creates a 30-minute `SeatReservation`
+and consumes cohort capacity while the learner completes checkout. Expired holds stop consuming capacity;
+an explicit expiration command makes that timeout visible for a scheduler or
+retry flow. The same application can then be renewed with a new reservation
+only while the cohort and course still accept applications, preserving the
+one-application-per-user-and-course invariant. Withdrawal releases an unexpired
+hold.
+
+The application lifecycle is:
+
+```text
+draft -> payment_pending -> seat_confirmed
+  |          |              (verified Billing outcome only)
+  v          +-> expired -> payment_pending (renewed checkout)
+abandoned    +-> withdrawn
+  |
+  +-> draft (explicit restart before purge)
+  +-> purged (after recovery retention)
+```
+
+Repeated starts and submissions are idempotent. A returning authenticated
+learner receives one of the stable next actions `complete_application`,
+`continue_to_payment`, `restart_application`, `payment_required`, `renew_payment_window`,
+`access_provisioning`, `enrolled`, or `withdrawn`. When payment is still due,
+Billing—not Academy—must reuse or safely recreate the provider checkout session.
+Anonymous email lookup is deliberately not exposed: Identity must first verify
+email ownership (for example with OTP or a one-time magic link), then Academy
+resumes by stable user ID. This avoids account enumeration and application
+hijacking while still allowing an email-based return journey.
+
+Draft retention is deliberately separate from payment expiry. Thirty days of
+inactivity marks only a draft as `abandoned`; no capacity changes because a
+draft has no reservation. During the next 30 days the learner may explicitly
+restart the same course-scoped record and continue with the saved form answers.
+After that recovery window, the worker atomically deletes the private profile
+and abandoned application in bounded PostgreSQL `SKIP LOCKED` batches. A later
+visit starts a new record. Payment-pending and confirmed records are excluded
+because Billing reconciliation and enrollment retention follow different
+policies.
+
+Billing remains the sole financial source of truth. Academy stores no amount,
+gateway reference, installment balance, or webhook receipt. Billing decides
+whether a verified full payment or configured initial installment qualifies to
+confirm the seat, then calls the dedicated boundary with its stable event ID.
+That ID is unique and makes replay idempotent. An administrator cannot accept,
+reject, or manually first-activate an ordinary application.
+
+An `Enrollment` is created only when Billing confirms a reserved seat and
+retains the application, cohort, course, and applicant IDs. It starts as pending
+access:
 
 ```text
 pending -> active -> completed
@@ -161,7 +218,11 @@ Migration `000005_academy_models` adds reversible constraints for:
 - curriculum versions and database-enforced immutable review rows, with
   approved-source lineage;
 - applications whose course belongs to their recorded cohort; and
-- enrollments retaining the accepted application, course, cohort, and user.
+- application profiles isolated from status and event data;
+- capacity-owning seat reservations with unique active application and Billing
+  event constraints; and
+- enrollments retaining the payment-confirmed application, course, cohort, and
+  user.
 
 Database constraints enforce structural relationships and lifecycle consistency;
 ENR-003 adds the administrator/instructor repository and authorization use cases,
@@ -171,25 +232,30 @@ Billing outcome.
 
 ## Application and enrollment workflow boundary
 
-`ApplicationEnrollmentService` implements ENR-004. It verifies an applicant is
-an active Identity user through a narrow port, then atomically persists a
-course-scoped application and `academy.application.submitted.v1`. Migration
-`000006_academy_application_uniqueness` makes one application per user and
-course a database invariant, including under concurrent submissions. Only the
-applicant may withdraw their submitted application.
+`ApplicationEnrollmentService` implements ENR-004. It verifies applicant
+eligibility through a narrow Identity port and supports idempotent start/resume,
+partial profile autosave, progress lookup, and complete-draft submission. Draft
+creation persists the application and private profile without taking capacity;
+submission locks the cohort and atomically creates the expiring reservation and
+outbox events. Capacity counts all non-cancelled enrollments plus unexpired held
+reservations. Migration `000006_academy_application_uniqueness` preserves one
+application per user and course; migration
+`000007_academy_self_service_enrollment` adds the corrected draft and payment
+states, nullable partial-profile fields, reservation integrity, and
+Billing-event idempotency.
 
-Application review uses `academy.application.review`. Acceptance locks the
-cohort, enforces its capacity against all non-cancelled enrollments, updates the
-application, creates exactly one pending enrollment, and enqueues both status
-and creation events in one transaction. Rejection requires a bounded reason and
-does not create an enrollment.
+`ConfirmApplicationPayment` is a non-admin Billing boundary. It confirms the
+held reservation, marks the application `seat_confirmed`, creates exactly one
+pending enrollment, and commits all events in one transaction. A replay of the
+same Billing event returns the existing enrollment; a different Billing event
+cannot claim an already-confirmed application. First access activation still
+belongs to ENR-005 after consuming the verified Billing outcome.
 
 Post-activation lifecycle administration uses
 `academy.enrollment.administer`, optimistic `updated_at` comparisons, and
 atomic status events. It covers suspension, reactivation, completion, and
 cancellation. The service deliberately refuses to turn a pending enrollment
-active: first activation belongs exclusively to ENR-005 after a verified
-Billing event. Repository list reads are capped at 100 records until ENR-007
+active through the administration path. Repository list reads are capped at 100 records until ENR-007
 defines public pagination. Event payloads contain stable IDs and bounded status
 metadata, not email addresses or application prose.
 

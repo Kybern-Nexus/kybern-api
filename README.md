@@ -160,6 +160,17 @@ handler receives a configured timeout context and must honor its cancellation.
 An empty handler registry is safe and makes no claims, so module handlers can
 be added incrementally.
 
+The same worker process runs Academy draft retention from PostgreSQL. A draft
+with no activity for `APPLICATION_DRAFT_INACTIVE_AFTER` (30 days by default)
+becomes `abandoned` without reserving capacity. It remains explicitly
+restartable for `APPLICATION_DRAFT_PURGE_AFTER` (another 30 days by default),
+after which the worker atomically deletes its private profile and application
+record. Cleanup uses bounded `FOR UPDATE SKIP LOCKED` batches, so multiple
+workers may run safely. `APPLICATION_DRAFT_CLEANUP_INTERVAL` defaults to one
+hour and `APPLICATION_DRAFT_CLEANUP_BATCH_SIZE` is capped at 100. Payment-pending,
+confirmed, expired-payment, withdrawn, and enrolled records are never selected
+by this retention job.
+
 With the local Compose PostgreSQL service running, validate registration,
 dispatch, retries, terminal failure, and unregistered-event isolation against a
 fresh migrated temporary database:

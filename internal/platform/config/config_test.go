@@ -17,6 +17,10 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("SESSION_COOKIE_SECURE", "")
 	t.Setenv("SESSION_COOKIE_SAME_SITE", "")
 	t.Setenv("TRUSTED_FRONTEND_ORIGINS", "")
+	t.Setenv("APPLICATION_DRAFT_INACTIVE_AFTER", "")
+	t.Setenv("APPLICATION_DRAFT_PURGE_AFTER", "")
+	t.Setenv("APPLICATION_DRAFT_CLEANUP_INTERVAL", "")
+	t.Setenv("APPLICATION_DRAFT_CLEANUP_BATCH_SIZE", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -71,6 +75,12 @@ func TestLoadDefaults(t *testing.T) {
 		cfg.TrustedFrontendOrigins[0] != defaultLocalOrigin {
 		t.Errorf("TrustedFrontendOrigins = %v", cfg.TrustedFrontendOrigins)
 	}
+	if cfg.ApplicationDraftInactiveAfter != defaultDraftInactiveAfter ||
+		cfg.ApplicationDraftPurgeAfter != defaultDraftPurgeAfter ||
+		cfg.ApplicationDraftCleanupInterval != defaultDraftCleanupInterval ||
+		cfg.ApplicationDraftCleanupBatchSize != defaultDraftCleanupBatchSize {
+		t.Errorf("draft retention defaults = %s/%s/%s/%d", cfg.ApplicationDraftInactiveAfter, cfg.ApplicationDraftPurgeAfter, cfg.ApplicationDraftCleanupInterval, cfg.ApplicationDraftCleanupBatchSize)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -88,6 +98,10 @@ func TestLoadOverrides(t *testing.T) {
 		"TRUSTED_FRONTEND_ORIGINS",
 		"https://admin.example.com, https://student.example.com",
 	)
+	t.Setenv("APPLICATION_DRAFT_INACTIVE_AFTER", "48h")
+	t.Setenv("APPLICATION_DRAFT_PURGE_AFTER", "72h")
+	t.Setenv("APPLICATION_DRAFT_CLEANUP_INTERVAL", "5m")
+	t.Setenv("APPLICATION_DRAFT_CLEANUP_BATCH_SIZE", "25")
 
 	cfg, err := Load()
 	if err != nil {
@@ -127,6 +141,10 @@ func TestLoadOverrides(t *testing.T) {
 	if len(cfg.TrustedFrontendOrigins) != 2 ||
 		cfg.TrustedFrontendOrigins[1] != "https://student.example.com" {
 		t.Errorf("TrustedFrontendOrigins = %v", cfg.TrustedFrontendOrigins)
+	}
+	if cfg.ApplicationDraftInactiveAfter != 48*time.Hour || cfg.ApplicationDraftPurgeAfter != 72*time.Hour ||
+		cfg.ApplicationDraftCleanupInterval != 5*time.Minute || cfg.ApplicationDraftCleanupBatchSize != 25 {
+		t.Errorf("draft retention overrides = %s/%s/%s/%d", cfg.ApplicationDraftInactiveAfter, cfg.ApplicationDraftPurgeAfter, cfg.ApplicationDraftCleanupInterval, cfg.ApplicationDraftCleanupBatchSize)
 	}
 }
 
@@ -170,6 +188,10 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{name: "invalid cookie secure", key: "SESSION_COOKIE_SECURE", value: "sometimes"},
 		{name: "SameSite None", key: "SESSION_COOKIE_SAME_SITE", value: "None"},
 		{name: "empty trusted origin entry", key: "TRUSTED_FRONTEND_ORIGINS", value: "http://localhost:3000,"},
+		{name: "invalid draft inactivity", key: "APPLICATION_DRAFT_INACTIVE_AFTER", value: "later"},
+		{name: "zero draft purge", key: "APPLICATION_DRAFT_PURGE_AFTER", value: "0s"},
+		{name: "invalid draft cleanup interval", key: "APPLICATION_DRAFT_CLEANUP_INTERVAL", value: "daily"},
+		{name: "oversized draft cleanup batch", key: "APPLICATION_DRAFT_CLEANUP_BATCH_SIZE", value: "101"},
 	}
 
 	for _, tt := range tests {
@@ -182,6 +204,10 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 			t.Setenv("SESSION_COOKIE_SECURE", "")
 			t.Setenv("SESSION_COOKIE_SAME_SITE", "")
 			t.Setenv("TRUSTED_FRONTEND_ORIGINS", "")
+			t.Setenv("APPLICATION_DRAFT_INACTIVE_AFTER", "")
+			t.Setenv("APPLICATION_DRAFT_PURGE_AFTER", "")
+			t.Setenv("APPLICATION_DRAFT_CLEANUP_INTERVAL", "")
+			t.Setenv("APPLICATION_DRAFT_CLEANUP_BATCH_SIZE", "")
 			t.Setenv(tt.key, tt.value)
 
 			if _, err := Load(); err == nil {

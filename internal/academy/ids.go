@@ -6,7 +6,10 @@ type CourseInstructorAssignmentID string
 type CurriculumVersionID string
 type CurriculumReviewID string
 type ApplicationID string
+type ApplicationProfileID string
+type SeatReservationID string
 type EnrollmentID string
+type BillingEventID string
 type UserID string
 
 func validateCourseID(value CourseID) error {
@@ -33,8 +36,20 @@ func validateApplicationID(value ApplicationID) error {
 	return validateUUID("application_id", string(value))
 }
 
+func validateApplicationProfileID(value ApplicationProfileID) error {
+	return validateUUID("application_profile_id", string(value))
+}
+
+func validateSeatReservationID(value SeatReservationID) error {
+	return validateUUID("seat_reservation_id", string(value))
+}
+
 func validateEnrollmentID(value EnrollmentID) error {
 	return validateUUID("enrollment_id", string(value))
+}
+
+func validateBillingEventID(value BillingEventID) error {
+	return validateUUID("billing_event_id", string(value))
 }
 
 func validateUserID(field string, value UserID) error {

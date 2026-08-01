@@ -63,9 +63,13 @@ first-login and recovered password replacements publish
 | `academy.curriculum.version_created.v1` | An assigned instructor created an independent draft or approved-source clone |
 | `academy.curriculum.submitted.v1` | An assigned curriculum author submitted or resubmitted a version for review |
 | `academy.curriculum.reviewed.v1` | An authorized reviewer requested changes or approved a submitted version |
-| `academy.application.submitted.v1` | A user selected a course within an open cohort |
-| `academy.application.status_changed.v1` | An application was accepted, rejected, or withdrawn |
-| `academy.enrollment.created.v1` | A user was attached to a course within a cohort |
+| `academy.application.started.v1` | An eligible user started one resumable, non-capacity-holding course application draft |
+| `academy.application.submitted.v1` | An eligible user selected a course and entered payment-pending state |
+| `academy.application.status_changed.v1` | A draft was abandoned/restarted, payment confirmed the seat, checkout expired/renewed, or the applicant withdrew |
+| `academy.application.purged.v1` | An abandoned draft and its private profile passed retention and were deleted |
+| `academy.seat_reservation.held.v1` | Cohort capacity was reserved for a bounded checkout window |
+| `academy.seat_reservation.status_changed.v1` | A reservation was confirmed, expired, or released |
+| `academy.enrollment.created.v1` | A verified Billing outcome attached a user to a course within a cohort |
 | `academy.enrollment.activated.v1` | Enrollment became usable |
 | `academy.enrollment.suspended.v1` | Academy access was suspended |
 | `academy.enrollment.status_changed.v1` | An authorized administrator suspended, reactivated, completed, or cancelled an enrollment |
@@ -84,6 +88,11 @@ applicable. They deliberately exclude Identity profiles, email addresses,
 curriculum content, and free-form review feedback. The state mutation and event
 insert share one PostgreSQL transaction; a failed event insert rolls the
 administration mutation back.
+
+Self-service enrollment payloads contain only stable application, reservation,
+enrollment, cohort, course, user, and Billing event IDs plus bounded status and
+operation values. Application-profile names, phone numbers, current role,
+experience, laptop answer, and learning goal never enter the outbox.
 
 ## Billing Events
 

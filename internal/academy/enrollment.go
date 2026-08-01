@@ -51,11 +51,11 @@ func NewEnrollment(id EnrollmentID, application Application, createdAt time.Time
 	if err := application.Validate(); err != nil {
 		return Enrollment{}, err
 	}
-	if application.Status != ApplicationStatusAccepted {
-		return Enrollment{}, invalidField("application_status", "must be accepted before enrollment")
+	if application.Status != ApplicationStatusSeatConfirmed {
+		return Enrollment{}, invalidField("application_status", "must have a payment-confirmed seat before enrollment")
 	}
 	if createdAt.Before(application.UpdatedAt) {
-		return Enrollment{}, invalidField("created_at", "must not precede the accepted application")
+		return Enrollment{}, invalidField("created_at", "must not precede seat confirmation")
 	}
 
 	enrollment := Enrollment{

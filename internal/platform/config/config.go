@@ -9,31 +9,39 @@ import (
 )
 
 const (
-	defaultEnvironment       = "development"
-	defaultHTTPPort          = 8080
-	defaultShutdownTimeout   = 10 * time.Second
-	defaultTelemetryService  = "kybern-api-gateway"
-	defaultRateLimitRequests = 120
-	defaultRateLimitWindow   = time.Minute
-	defaultLocalCookieName   = "kybern_local_session"
-	defaultProdCookieName    = "__Host-kybern_session"
-	defaultCookieSameSite    = "Lax"
-	defaultLocalOrigin       = "http://localhost:3000"
+	defaultEnvironment           = "development"
+	defaultHTTPPort              = 8080
+	defaultShutdownTimeout       = 10 * time.Second
+	defaultTelemetryService      = "kybern-api-gateway"
+	defaultRateLimitRequests     = 120
+	defaultRateLimitWindow       = time.Minute
+	defaultLocalCookieName       = "kybern_local_session"
+	defaultProdCookieName        = "__Host-kybern_session"
+	defaultCookieSameSite        = "Lax"
+	defaultLocalOrigin           = "http://localhost:3000"
+	defaultDraftInactiveAfter    = 30 * 24 * time.Hour
+	defaultDraftPurgeAfter       = 30 * 24 * time.Hour
+	defaultDraftCleanupInterval  = time.Hour
+	defaultDraftCleanupBatchSize = 100
 )
 
 type Config struct {
-	Environment            string
-	HTTPPort               int
-	ShutdownTimeout        time.Duration
-	DatabaseURL            string
-	RedisURL               string
-	TelemetryService       string
-	RateLimitRequests      int
-	RateLimitWindow        time.Duration
-	SessionCookieName      string
-	SessionCookieSecure    bool
-	SessionCookieSameSite  string
-	TrustedFrontendOrigins []string
+	Environment                      string
+	HTTPPort                         int
+	ShutdownTimeout                  time.Duration
+	DatabaseURL                      string
+	RedisURL                         string
+	TelemetryService                 string
+	RateLimitRequests                int
+	RateLimitWindow                  time.Duration
+	SessionCookieName                string
+	SessionCookieSecure              bool
+	SessionCookieSameSite            string
+	TrustedFrontendOrigins           []string
+	ApplicationDraftInactiveAfter    time.Duration
+	ApplicationDraftPurgeAfter       time.Duration
+	ApplicationDraftCleanupInterval  time.Duration
+	ApplicationDraftCleanupBatchSize int
 }
 
 func Load() (Config, error) {
@@ -94,6 +102,25 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	draftInactiveAfter, err := durationFromEnv("APPLICATION_DRAFT_INACTIVE_AFTER", defaultDraftInactiveAfter)
+	if err != nil {
+		return Config{}, err
+	}
+	draftPurgeAfter, err := durationFromEnv("APPLICATION_DRAFT_PURGE_AFTER", defaultDraftPurgeAfter)
+	if err != nil {
+		return Config{}, err
+	}
+	draftCleanupInterval, err := durationFromEnv("APPLICATION_DRAFT_CLEANUP_INTERVAL", defaultDraftCleanupInterval)
+	if err != nil {
+		return Config{}, err
+	}
+	draftCleanupBatchSize, err := positiveIntFromEnv("APPLICATION_DRAFT_CLEANUP_BATCH_SIZE", defaultDraftCleanupBatchSize)
+	if err != nil {
+		return Config{}, err
+	}
+	if draftCleanupBatchSize > 100 {
+		return Config{}, fmt.Errorf("APPLICATION_DRAFT_CLEANUP_BATCH_SIZE must not exceed 100")
+	}
 	if err := validateBrowserEnvironment(
 		environment,
 		sessionCookieName,
@@ -105,18 +132,22 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		Environment:            environment,
-		HTTPPort:               httpPort,
-		ShutdownTimeout:        shutdownTimeout,
-		DatabaseURL:            os.Getenv("DATABASE_URL"),
-		RedisURL:               os.Getenv("REDIS_URL"),
-		TelemetryService:       stringFromEnv("OTEL_SERVICE_NAME", defaultTelemetryService),
-		RateLimitRequests:      rateLimitRequests,
-		RateLimitWindow:        rateLimitWindow,
-		SessionCookieName:      sessionCookieName,
-		SessionCookieSecure:    sessionCookieSecure,
-		SessionCookieSameSite:  sessionCookieSameSite,
-		TrustedFrontendOrigins: trustedFrontendOrigins,
+		Environment:                      environment,
+		HTTPPort:                         httpPort,
+		ShutdownTimeout:                  shutdownTimeout,
+		DatabaseURL:                      os.Getenv("DATABASE_URL"),
+		RedisURL:                         os.Getenv("REDIS_URL"),
+		TelemetryService:                 stringFromEnv("OTEL_SERVICE_NAME", defaultTelemetryService),
+		RateLimitRequests:                rateLimitRequests,
+		RateLimitWindow:                  rateLimitWindow,
+		SessionCookieName:                sessionCookieName,
+		SessionCookieSecure:              sessionCookieSecure,
+		SessionCookieSameSite:            sessionCookieSameSite,
+		TrustedFrontendOrigins:           trustedFrontendOrigins,
+		ApplicationDraftInactiveAfter:    draftInactiveAfter,
+		ApplicationDraftPurgeAfter:       draftPurgeAfter,
+		ApplicationDraftCleanupInterval:  draftCleanupInterval,
+		ApplicationDraftCleanupBatchSize: draftCleanupBatchSize,
 	}, nil
 }
 

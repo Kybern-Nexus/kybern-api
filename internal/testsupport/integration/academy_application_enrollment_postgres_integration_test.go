@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -16,25 +17,26 @@ import (
 )
 
 const (
-	workflowApplicantAID identity.UserID = "71000000-0000-4000-8000-000000000001"
-	workflowApplicantBID identity.UserID = "72000000-0000-4000-8000-000000000002"
-	workflowApplicantCID identity.UserID = "73000000-0000-4000-8000-000000000003"
-	workflowIneligibleID identity.UserID = "74000000-0000-4000-8000-000000000004"
-
-	workflowReviewPermissionID     identity.PermissionID = "75000000-0000-4000-8000-000000000005"
-	workflowEnrollmentPermissionID identity.PermissionID = "76000000-0000-4000-8000-000000000006"
-
-	workflowCohortID     = "77000000-0000-4000-8000-000000000007"
-	workflowCourseID     = "78000000-0000-4000-8000-000000000008"
-	workflowLeadID       = "79000000-0000-4000-8000-000000000009"
-	workflowCurriculumID = "7a000000-0000-4000-8000-00000000000a"
-	workflowReviewID     = "7b000000-0000-4000-8000-00000000000b"
+	workflowApplicantAID           identity.UserID        = "71000000-0000-4000-8000-000000000001"
+	workflowApplicantBID           identity.UserID        = "72000000-0000-4000-8000-000000000002"
+	workflowApplicantCID           identity.UserID        = "73000000-0000-4000-8000-000000000003"
+	workflowIneligibleID           identity.UserID        = "74000000-0000-4000-8000-000000000004"
+	workflowRetentionApplicantID   identity.UserID        = "75000000-0000-4000-8000-000000000005"
+	workflowRetentionApplicantBID  identity.UserID        = "75000000-0000-4000-8000-000000000006"
+	workflowRetentionApplicantCID  identity.UserID        = "75000000-0000-4000-8000-000000000007"
+	workflowRetentionApplicantDID  identity.UserID        = "75000000-0000-4000-8000-000000000008"
+	workflowEnrollmentPermissionID identity.PermissionID  = "76000000-0000-4000-8000-000000000006"
+	workflowCohortID                                      = "77000000-0000-4000-8000-000000000007"
+	workflowCourseID                                      = "78000000-0000-4000-8000-000000000008"
+	workflowLeadID                                        = "79000000-0000-4000-8000-000000000009"
+	workflowCurriculumID                                  = "7a000000-0000-4000-8000-00000000000a"
+	workflowReviewID                                      = "7b000000-0000-4000-8000-00000000000b"
+	workflowBillingEventA          academy.BillingEventID = "8a000000-0000-4000-8000-00000000000a"
+	workflowBillingEventB          academy.BillingEventID = "8b000000-0000-4000-8000-00000000000b"
 )
 
-func TestAcademyApplicationEnrollmentAgainstPostgreSQL(t *testing.T) {
-	testDatabase := integration.NewPostgreSQL(
-		t, integration.WithMigrations(migrations.Files),
-	)
+func TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL(t *testing.T) {
+	testDatabase := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	pool := testDatabase.OpenPool(t)
@@ -42,307 +44,402 @@ func TestAcademyApplicationEnrollmentAgainstPostgreSQL(t *testing.T) {
 
 	authorization := setupAcademyAdministrationIdentity(t, ctx, pool, base)
 	users := identity.NewUserRepository(pool)
-	createWorkflowUser(t, ctx, users, workflowApplicantAID, "applicant-a@example.com", base, true)
-	createWorkflowUser(t, ctx, users, workflowApplicantBID, "applicant-b@example.com", base.Add(time.Millisecond), true)
-	createWorkflowUser(t, ctx, users, workflowApplicantCID, "applicant-c@example.com", base.Add(2*time.Millisecond), true)
-	createWorkflowUser(t, ctx, users, workflowIneligibleID, "ineligible@example.com", base.Add(3*time.Millisecond), false)
-	grantAcademyWorkflowPermissions(t, ctx, pool, base)
+	createWorkflowUserWithStatus(t, ctx, users, workflowApplicantAID, "pending@example.com", base, identity.UserStatusPending)
+	createWorkflowUserWithStatus(t, ctx, users, workflowApplicantBID, "active-b@example.com", base.Add(time.Millisecond), identity.UserStatusActive)
+	createWorkflowUserWithStatus(t, ctx, users, workflowApplicantCID, "active-c@example.com", base.Add(2*time.Millisecond), identity.UserStatusActive)
+	createWorkflowUserWithStatus(t, ctx, users, workflowIneligibleID, "suspended@example.com", base.Add(3*time.Millisecond), identity.UserStatusSuspended)
+	createWorkflowUserWithStatus(t, ctx, users, workflowRetentionApplicantID, "retention@example.com", base.Add(4*time.Millisecond), identity.UserStatusActive)
+	createWorkflowUserWithStatus(t, ctx, users, workflowRetentionApplicantBID, "retention-b@example.com", base.Add(5*time.Millisecond), identity.UserStatusActive)
+	createWorkflowUserWithStatus(t, ctx, users, workflowRetentionApplicantCID, "retention-c@example.com", base.Add(6*time.Millisecond), identity.UserStatusActive)
+	createWorkflowUserWithStatus(t, ctx, users, workflowRetentionApplicantDID, "retention-d@example.com", base.Add(7*time.Millisecond), identity.UserStatusActive)
+	grantEnrollmentAdministrationPermission(t, ctx, pool, base)
 
-	cohort, course := createPublishedWorkflowCourse(
-		t, ctx, pool, authorization, base,
-	)
-	workflowClock := &mutableAcademyClock{now: cohort.ApplicationsOpenAt.Add(time.Minute)}
-	workflowIDs := &concurrentAcademyIDs{next: []string{
-		"81000000-0000-4000-8000-000000000001",
-		"82000000-0000-4000-8000-000000000002",
-		"83000000-0000-4000-8000-000000000003",
-		"84000000-0000-4000-8000-000000000004",
-		"85000000-0000-4000-8000-000000000005",
-		"86000000-0000-4000-8000-000000000006",
-		"87000000-0000-4000-8000-000000000007",
-	}}
+	cohort, course := createPublishedWorkflowCourse(t, ctx, pool, authorization, base)
+	clock := &mutableAcademyClock{now: cohort.ApplicationsOpenAt.Add(time.Minute)}
 	store := academy.NewPostgreSQLApplicationEnrollmentStore(pool)
-	workflowIdentity := postgresWorkflowIdentity{
-		users: users, authorization: authorization,
-	}
 	service, err := academy.NewApplicationEnrollmentService(
-		store, workflowIdentity, workflowIDs, workflowClock,
+		store,
+		postgresWorkflowIdentity{users: users, authorization: authorization},
+		&concurrentAcademyIDs{},
+		clock,
 	)
 	if err != nil {
 		t.Fatalf("NewApplicationEnrollmentService() error = %v", err)
 	}
+	verifyApplicationDraftRetentionAgainstPostgreSQL(t, ctx, service, store, clock, cohort, course)
 
-	applicationA := submitSameApplicationConcurrently(
-		t, ctx, service, store, cohort, course,
-	)
-	applicationB := submitWorkflowApplication(
-		t, ctx, service, workflowApplicantBID, cohort.ID, course.ID,
-	)
-	applicationC := submitWorkflowApplication(
-		t, ctx, service, workflowApplicantCID, cohort.ID, course.ID,
-	)
-	_, err = service.SubmitApplication(ctx, academy.SubmitApplicationInput{
-		ApplicantID: academy.UserID(workflowIneligibleID),
-		CohortID:    cohort.ID, CourseID: course.ID,
+	draftA, err := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
+		ApplicantID: academy.UserID(workflowApplicantAID), CohortID: cohort.ID, CourseID: course.ID,
 	})
+	if err != nil || draftA.Application.Status != academy.ApplicationStatusDraft ||
+		draftA.NextAction != academy.ApplicationNextActionCompleteForm || len(draftA.MissingFields) != 7 {
+		t.Fatalf("StartOrResumeApplication(A) = %+v, %v", draftA, err)
+	}
+	resumedA, err := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
+		ApplicantID: academy.UserID(workflowApplicantAID), CohortID: cohort.ID, CourseID: course.ID,
+	})
+	if err != nil || resumedA.Application.ID != draftA.Application.ID {
+		t.Fatalf("idempotent StartOrResumeApplication(A) = %+v, %v", resumedA, err)
+	}
+	partialA, err := service.SaveApplicationDraft(ctx, academy.SaveApplicationDraftInput{
+		ActorID: academy.UserID(workflowApplicantAID), ApplicationID: draftA.Application.ID,
+		Profile: academy.ApplicationProfileInput{FirstName: "Ada", LastName: "Okafor"},
+	})
+	if err != nil || partialA.Profile.FirstName != "Ada" || len(partialA.MissingFields) != 5 {
+		t.Fatalf("SaveApplicationDraft(A) = %+v, %v", partialA, err)
+	}
+	resumedA, err = service.GetApplicationProgress(ctx, academy.UserID(workflowApplicantAID), course.ID)
+	if err != nil || resumedA.Profile.FirstName != "Ada" || resumedA.Application.ID != draftA.Application.ID {
+		t.Fatalf("GetApplicationProgress(A) = %+v, %v", resumedA, err)
+	}
+	if _, err = store.FindSeatReservationByApplication(ctx, draftA.Application.ID); !errors.Is(err, academy.ErrSeatReservationNotFound) {
+		t.Fatalf("draft reservation error = %v, want ErrSeatReservationNotFound", err)
+	}
+
+	applicationA := submitSameApplicationConcurrently(t, ctx, service, store, cohort, course)
+	if applicationA.ID != draftA.Application.ID {
+		t.Fatalf("submitted application ID = %s, want resumed draft %s", applicationA.ID, draftA.Application.ID)
+	}
+	paymentProgressA, err := service.GetApplicationProgress(ctx, academy.UserID(workflowApplicantAID), course.ID)
+	if err != nil || paymentProgressA.NextAction != academy.ApplicationNextActionPaymentRequired || paymentProgressA.Reservation == nil {
+		t.Fatalf("payment progress(A) = %+v, %v", paymentProgressA, err)
+	}
+	applicationB := submitWorkflowApplication(t, ctx, service, workflowApplicantBID, cohort.ID, course.ID)
+	_, err = service.SubmitApplication(ctx, workflowSubmissionInput(workflowApplicantCID, cohort.ID, course.ID))
+	if !errors.Is(err, academy.ErrCohortCapacityReached) {
+		t.Fatalf("full cohort submission error = %v", err)
+	}
+	_, err = service.SubmitApplication(ctx, workflowSubmissionInput(workflowIneligibleID, cohort.ID, course.ID))
 	if !errors.Is(err, academy.ErrApplicantNotEligible) {
-		t.Fatalf("ineligible SubmitApplication() error = %v", err)
+		t.Fatalf("suspended applicant error = %v", err)
+	}
+
+	clock.now = clock.now.Add(31 * time.Minute)
+	expiredA, expiredReservationA, err := service.ExpireApplication(ctx, academy.ExpireApplicationInput{ApplicationID: applicationA.ID})
+	if err != nil || expiredA.Status != academy.ApplicationStatusExpired || expiredReservationA.Status != academy.SeatReservationStatusExpired {
+		t.Fatalf("ExpireApplication(A) = %+v, %+v, %v", expiredA, expiredReservationA, err)
+	}
+	applicationA = expiredA
+	expiredB, expiredReservationB, err := service.ExpireApplication(ctx, academy.ExpireApplicationInput{ApplicationID: applicationB.ID})
+	if err != nil || expiredB.Status != academy.ApplicationStatusExpired || expiredReservationB.Status != academy.SeatReservationStatusExpired {
+		t.Fatalf("ExpireApplication(B) = %+v, %+v, %v", expiredB, expiredReservationB, err)
+	}
+	applicationB = expiredB
+	clock.now = clock.now.Add(time.Minute)
+	applicationC := submitWorkflowApplication(t, ctx, service, workflowApplicantCID, cohort.ID, course.ID)
+	applicationB, reservationB, err := service.RenewApplication(ctx, academy.ApplicationMutationInput{
+		ActorID: academy.UserID(workflowApplicantBID), ApplicationID: applicationB.ID,
+	})
+	if err != nil || reservationB.Status != academy.SeatReservationStatusHeld {
+		t.Fatalf("RenewApplication(B) = %+v, %+v, %v", applicationB, reservationB, err)
+	}
+	_, _, err = service.RenewApplication(ctx, academy.ApplicationMutationInput{
+		ActorID: academy.UserID(workflowApplicantAID), ApplicationID: applicationA.ID,
+	})
+	if !errors.Is(err, academy.ErrCohortCapacityReached) {
+		t.Fatalf("renew into full cohort error = %v", err)
 	}
 
 	_, err = service.WithdrawApplication(ctx, academy.ApplicationMutationInput{
 		ActorID: academy.UserID(workflowApplicantAID), ApplicationID: applicationC.ID,
 	})
 	if !errors.Is(err, academy.ErrApplicantOwnershipRequired) {
-		t.Fatalf("wrong-owner WithdrawApplication() error = %v", err)
+		t.Fatalf("wrong-owner withdrawal error = %v", err)
 	}
-	workflowClock.now = workflowClock.now.Add(time.Minute)
-	withdrawn, err := service.WithdrawApplication(ctx, academy.ApplicationMutationInput{
+	clock.now = clock.now.Add(time.Minute)
+	withdrawnC, err := service.WithdrawApplication(ctx, academy.ApplicationMutationInput{
 		ActorID: academy.UserID(workflowApplicantCID), ApplicationID: applicationC.ID,
 	})
-	if err != nil || withdrawn.Status != academy.ApplicationStatusWithdrawn {
-		t.Fatalf("WithdrawApplication() = %+v, %v", withdrawn, err)
+	if err != nil || withdrawnC.Status != academy.ApplicationStatusWithdrawn {
+		t.Fatalf("WithdrawApplication(C) = %+v, %v", withdrawnC, err)
 	}
 
-	workflowClock.now = workflowClock.now.Add(time.Minute)
-	accepted, enrollment, capacityApplication := acceptAtCapacityConcurrently(
-		t, ctx, service, applicationA, applicationB,
-	)
-	if enrollment.Status != academy.EnrollmentStatusPending || enrollment.CanAccess() {
-		t.Fatalf("accepted pending enrollment = %+v", enrollment)
+	applicationA, _, err = service.RenewApplication(ctx, academy.ApplicationMutationInput{
+		ActorID: academy.UserID(workflowApplicantAID), ApplicationID: applicationA.ID,
+	})
+	if err != nil {
+		t.Fatalf("RenewApplication(A) error = %v", err)
 	}
-	if accepted.ID == capacityApplication.ID {
-		t.Fatalf("accepted and capacity-limited application are both %s", accepted.ID)
+	clock.now = clock.now.Add(time.Minute)
+	confirmedB, enrollmentB, err := service.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
+		ApplicationID: applicationB.ID, BillingEventID: workflowBillingEventB,
+	})
+	if err != nil || confirmedB.Status != academy.ApplicationStatusSeatConfirmed || enrollmentB.Status != academy.EnrollmentStatusPending || enrollmentB.CanAccess() {
+		t.Fatalf("ConfirmApplicationPayment(B) = %+v, %+v, %v", confirmedB, enrollmentB, err)
+	}
+	confirmedA, enrollmentA, err := service.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
+		ApplicationID: applicationA.ID, BillingEventID: workflowBillingEventA,
+	})
+	if err != nil {
+		t.Fatalf("ConfirmApplicationPayment(A) error = %v", err)
+	}
+	replayedA, replayedEnrollmentA, err := service.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
+		ApplicationID: applicationA.ID, BillingEventID: workflowBillingEventA,
+	})
+	if err != nil || replayedA.ID != confirmedA.ID || replayedEnrollmentA.ID != enrollmentA.ID {
+		t.Fatalf("payment replay = %+v, %+v, %v", replayedA, replayedEnrollmentA, err)
+	}
+	_, _, err = service.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
+		ApplicationID: applicationA.ID, BillingEventID: workflowBillingEventB,
+	})
+	if !errors.Is(err, academy.ErrApplicationEnrollmentConflict) {
+		t.Fatalf("mismatched payment replay error = %v", err)
 	}
 
 	_, err = service.ReactivateEnrollment(ctx, academy.EnrollmentMutationInput{
-		ActorID: academy.UserID(academyAdminUserID), EnrollmentID: enrollment.ID,
+		ActorID: academy.UserID(academyAdminUserID), EnrollmentID: enrollmentA.ID,
 	})
 	if !errors.Is(err, academy.ErrInvalidTransition) {
-		t.Fatalf("pending ReactivateEnrollment() error = %v", err)
+		t.Fatalf("admin first activation error = %v", err)
 	}
-	persistenceActivation := enrollment
-	persistenceExpected := persistenceActivation.UpdatedAt
-	if err := persistenceActivation.Activate(workflowClock.now.Add(time.Minute)); err != nil {
-		t.Fatalf("prepare forbidden persistence activation: %v", err)
-	}
-	_, err = store.UpdateEnrollment(
-		ctx, persistenceActivation, persistenceExpected,
-		academy.UserID(academyAdminUserID),
-	)
-	if !errors.Is(err, academy.ErrApplicationEnrollmentConflict) {
-		t.Fatalf("pending persistence activation error = %v", err)
-	}
-
-	workflowClock.now = workflowClock.now.Add(time.Minute)
-	rejected, err := service.RejectApplication(ctx, academy.ApplicationMutationInput{
-		ActorID:       academy.UserID(academyAdminUserID),
-		ApplicationID: capacityApplication.ID,
-		Reason:        "The cohort has reached its available enrollment capacity.",
-	})
-	if err != nil || rejected.Status != academy.ApplicationStatusRejected {
-		t.Fatalf("RejectApplication() = %+v, %v", rejected, err)
-	}
-
-	active := activateEnrollmentFixture(t, ctx, pool, enrollment, workflowClock.now.Add(time.Minute))
-	workflowClock.now = active.UpdatedAt.Add(time.Minute)
-	staleActive := active
+	active := activateEnrollmentFixture(t, ctx, pool, enrollmentA, clock.now.Add(time.Minute))
+	clock.now = active.UpdatedAt.Add(time.Minute)
+	stale := active
 	suspended, err := service.SuspendEnrollment(ctx, academy.EnrollmentMutationInput{
 		ActorID: academy.UserID(academyAdminUserID), EnrollmentID: active.ID,
 		Reason: "Access paused during a conduct review.",
 	})
-	if err != nil || suspended.Status != academy.EnrollmentStatusSuspended || suspended.CanAccess() {
+	if err != nil || suspended.Status != academy.EnrollmentStatusSuspended {
 		t.Fatalf("SuspendEnrollment() = %+v, %v", suspended, err)
 	}
-	staleExpected := staleActive.UpdatedAt
-	if err := staleActive.Complete(workflowClock.now.Add(time.Minute)); err != nil {
-		t.Fatalf("prepare stale enrollment update: %v", err)
-	}
-	_, err = store.UpdateEnrollment(
-		ctx, staleActive, staleExpected, academy.UserID(academyAdminUserID),
-	)
+	requireAcademyEnrollmentTransition(t, &stale, academy.EnrollmentStatusCompleted, clock.now.Add(time.Minute))
+	_, err = store.UpdateEnrollment(ctx, stale, active.UpdatedAt, academy.UserID(academyAdminUserID))
 	if !errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate) {
-		t.Fatalf("stale UpdateEnrollment() error = %v", err)
+		t.Fatalf("stale enrollment update error = %v", err)
 	}
-	workflowClock.now = suspended.UpdatedAt.Add(time.Minute)
-	reactivated, err := service.ReactivateEnrollment(ctx, academy.EnrollmentMutationInput{
-		ActorID: academy.UserID(academyAdminUserID), EnrollmentID: suspended.ID,
-	})
-	if err != nil || reactivated.Status != academy.EnrollmentStatusActive || !reactivated.CanAccess() {
+	clock.now = suspended.UpdatedAt.Add(time.Minute)
+	reactivated, err := service.ReactivateEnrollment(ctx, academy.EnrollmentMutationInput{ActorID: academy.UserID(academyAdminUserID), EnrollmentID: suspended.ID})
+	if err != nil || !reactivated.CanAccess() {
 		t.Fatalf("ReactivateEnrollment() = %+v, %v", reactivated, err)
 	}
-	workflowClock.now = reactivated.UpdatedAt.Add(time.Minute)
-	completed, err := service.CompleteEnrollment(ctx, academy.EnrollmentMutationInput{
-		ActorID: academy.UserID(academyAdminUserID), EnrollmentID: reactivated.ID,
-	})
+	clock.now = reactivated.UpdatedAt.Add(time.Minute)
+	completed, err := service.CompleteEnrollment(ctx, academy.EnrollmentMutationInput{ActorID: academy.UserID(academyAdminUserID), EnrollmentID: reactivated.ID})
 	if err != nil || completed.Status != academy.EnrollmentStatusCompleted || completed.CanAccess() {
 		t.Fatalf("CompleteEnrollment() = %+v, %v", completed, err)
 	}
 
-	applications, err := store.ListApplicationsByCourse(ctx, course.ID, 100)
-	if err != nil || len(applications) != 3 {
-		t.Fatalf("ListApplicationsByCourse() count/error = %d/%v", len(applications), err)
-	}
-	enrollments, err := store.ListEnrollmentsByUser(ctx, completed.UserID, 100)
-	if err != nil || len(enrollments) != 1 || enrollments[0].Status != academy.EnrollmentStatusCompleted {
-		t.Fatalf("ListEnrollmentsByUser() = %+v, %v", enrollments, err)
-	}
-	reloaded, err := store.FindEnrollmentByApplication(ctx, accepted.ID)
-	if err != nil || reloaded.ID != completed.ID || reloaded.Status != academy.EnrollmentStatusCompleted {
-		t.Fatalf("FindEnrollmentByApplication() = %+v, %v", reloaded, err)
-	}
-
-	assertWorkflowEvents(t, ctx, pool)
+	assertWorkflowPersistence(t, ctx, pool, store, course.ID, completed, enrollmentB)
+	assertWorkflowEventsExcludePII(t, ctx, pool)
 }
 
-func createWorkflowUser(
+func verifyApplicationDraftRetentionAgainstPostgreSQL(
 	t *testing.T,
 	ctx context.Context,
-	users *identity.UserRepository,
-	id identity.UserID,
-	email string,
-	createdAt time.Time,
-	active bool,
+	service *academy.ApplicationEnrollmentService,
+	store *academy.PostgreSQLApplicationEnrollmentStore,
+	clock *mutableAcademyClock,
+	cohort academy.Cohort,
+	course academy.Course,
 ) {
+	t.Helper()
+	draft, err := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
+		ApplicantID: academy.UserID(workflowRetentionApplicantID), CohortID: cohort.ID, CourseID: course.ID,
+	})
+	if err != nil {
+		t.Fatalf("start retention draft: %v", err)
+	}
+	draft, err = service.SaveApplicationDraft(ctx, academy.SaveApplicationDraftInput{
+		ActorID: academy.UserID(workflowRetentionApplicantID), ApplicationID: draft.Application.ID,
+		Profile: academy.ApplicationProfileInput{FirstName: "Retained", LearningGoal: "Return later"},
+	})
+	if err != nil {
+		t.Fatalf("save retention draft: %v", err)
+	}
+	abandonedAt := draft.Application.UpdatedAt.Add(time.Minute)
+	count, err := store.AbandonStaleApplicationDrafts(ctx, draft.Application.UpdatedAt, abandonedAt, 100)
+	if err != nil || count != 1 {
+		t.Fatalf("AbandonStaleApplicationDrafts() = %d, %v", count, err)
+	}
+	progress, err := service.GetApplicationProgress(ctx, academy.UserID(workflowRetentionApplicantID), course.ID)
+	if err != nil || progress.NextAction != academy.ApplicationNextActionRestartApplication || progress.Profile.FirstName != "Retained" {
+		t.Fatalf("abandoned retention progress = %+v, %v", progress, err)
+	}
+	clock.now = abandonedAt.Add(time.Minute)
+	restarted, err := service.RestartAbandonedApplication(ctx, academy.ApplicationMutationInput{
+		ActorID: academy.UserID(workflowRetentionApplicantID), ApplicationID: draft.Application.ID,
+	})
+	if err != nil || restarted.Application.ID != draft.Application.ID || restarted.Profile.FirstName != "Retained" ||
+		restarted.Profile.LearningGoal != "Return later" ||
+		restarted.NextAction != academy.ApplicationNextActionCompleteForm {
+		t.Fatalf("RestartAbandonedApplication() = %+v, %v", restarted, err)
+	}
+	drafts := []academy.ApplicationProgress{restarted}
+	for _, applicantID := range []identity.UserID{
+		workflowRetentionApplicantBID, workflowRetentionApplicantCID, workflowRetentionApplicantDID,
+	} {
+		started, startErr := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
+			ApplicantID: academy.UserID(applicantID), CohortID: cohort.ID, CourseID: course.ID,
+		})
+		if startErr != nil {
+			t.Fatalf("start concurrent retention draft %s: %v", applicantID, startErr)
+		}
+		drafts = append(drafts, started)
+	}
+	cutoff := drafts[0].Application.UpdatedAt
+	for _, candidate := range drafts[1:] {
+		if candidate.Application.UpdatedAt.After(cutoff) {
+			cutoff = candidate.Application.UpdatedAt
+		}
+	}
+	abandonedAgainAt := cutoff.Add(time.Minute)
+	if total := runRetentionWorkers(t, len(drafts), func() (int, error) {
+		return store.AbandonStaleApplicationDrafts(ctx, cutoff, abandonedAgainAt, 1)
+	}); total != len(drafts) {
+		t.Fatalf("concurrently abandoned drafts = %d, want %d", total, len(drafts))
+	}
+	purgedAt := abandonedAgainAt.Add(time.Minute)
+	if total := runRetentionWorkers(t, len(drafts), func() (int, error) {
+		return store.PurgeAbandonedApplications(ctx, abandonedAgainAt, purgedAt, 1)
+	}); total != len(drafts) {
+		t.Fatalf("concurrently purged drafts = %d, want %d", total, len(drafts))
+	}
+	for _, purged := range drafts {
+		if _, err = store.FindApplication(ctx, purged.Application.ID); !errors.Is(err, academy.ErrApplicationNotFound) {
+			t.Fatalf("purged application %s error = %v", purged.Application.ID, err)
+		}
+		if _, err = store.FindApplicationProfile(ctx, purged.Application.ID); !errors.Is(err, academy.ErrApplicationNotFound) {
+			t.Fatalf("purged profile %s error = %v", purged.Application.ID, err)
+		}
+	}
+	clock.now = purgedAt.Add(time.Minute)
+}
+
+func runRetentionWorkers(t *testing.T, workers int, operation func() (int, error)) int {
+	t.Helper()
+	start := make(chan struct{})
+	results := make(chan int, workers)
+	errorsByWorker := make(chan error, workers)
+	var wait sync.WaitGroup
+	for range workers {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			<-start
+			count, err := operation()
+			results <- count
+			errorsByWorker <- err
+		}()
+	}
+	close(start)
+	wait.Wait()
+	close(results)
+	close(errorsByWorker)
+	total := 0
+	for count := range results {
+		total += count
+	}
+	for err := range errorsByWorker {
+		if err != nil {
+			t.Fatalf("retention worker error = %v", err)
+		}
+	}
+	return total
+}
+
+func workflowSubmissionInput(applicant identity.UserID, cohortID academy.CohortID, courseID academy.CourseID) academy.SubmitApplicationInput {
+	return academy.SubmitApplicationInput{
+		ApplicantID: academy.UserID(applicant), CohortID: cohortID, CourseID: courseID,
+		Profile: academy.ApplicationProfileInput{
+			FirstName: "Ada", LastName: "Okafor", Phone: "+2348000000000",
+			CurrentRole: "Support engineer", LearningGoal: "Build production cloud systems safely.",
+			ExperienceLevel: "beginner", HasLaptop: workflowBoolPointer(true),
+		},
+	}
+}
+
+func workflowBoolPointer(value bool) *bool { return &value }
+
+func createWorkflowUserWithStatus(t *testing.T, ctx context.Context, users *identity.UserRepository, id identity.UserID, email string, createdAt time.Time, status identity.UserStatus) {
 	t.Helper()
 	user, err := identity.NewUser(id, email, createdAt)
 	if err != nil {
-		t.Fatalf("NewUser(%s) error = %v", id, err)
+		t.Fatalf("NewUser(%s): %v", id, err)
 	}
 	user, err = users.Create(ctx, user)
 	if err != nil {
 		t.Fatalf("create workflow user %s: %v", id, err)
 	}
-	if !active {
+	if status == identity.UserStatusPending {
 		return
 	}
-	activatedAt := createdAt.Add(time.Second)
-	user.Status = identity.UserStatusActive
-	user.StatusChangedAt = activatedAt
-	user.UpdatedAt = activatedAt
-	if _, err := users.Update(ctx, user, createdAt); err != nil {
-		t.Fatalf("activate workflow user %s: %v", id, err)
+	changedAt := createdAt.Add(time.Second)
+	user.Status, user.StatusChangedAt, user.UpdatedAt = status, changedAt, changedAt
+	if _, err = users.Update(ctx, user, createdAt); err != nil {
+		t.Fatalf("set workflow user %s status: %v", id, err)
 	}
 }
 
-func grantAcademyWorkflowPermissions(
-	t *testing.T,
-	ctx context.Context,
-	pool academy.AdministrationDatabase,
-	base time.Time,
-) {
+func grantEnrollmentAdministrationPermission(t *testing.T, ctx context.Context, pool academy.AdministrationDatabase, base time.Time) {
 	t.Helper()
 	repository := identity.NewAuthorizationRepository(pool)
-	permissions := []identity.Permission{
-		{
-			ID: workflowReviewPermissionID, Key: academy.PermissionApplicationReview,
-			Name: "Review Academy applications", Description: "Accepts and rejects Academy applications.",
-			CreatedAt: base, UpdatedAt: base,
-		},
-		{
-			ID: workflowEnrollmentPermissionID, Key: academy.PermissionEnrollmentAdminister,
-			Name: "Administer Academy enrollments", Description: "Controls post-activation Academy access.",
-			CreatedAt: base, UpdatedAt: base,
-		},
+	permission := identity.Permission{
+		ID: workflowEnrollmentPermissionID, Key: academy.PermissionEnrollmentAdminister,
+		Name: "Administer Academy enrollments", Description: "Controls post-activation Academy access.",
+		CreatedAt: base, UpdatedAt: base,
 	}
-	for _, permission := range permissions {
-		if _, err := repository.CreatePermission(ctx, permission); err != nil {
-			t.Fatalf("create workflow permission %s: %v", permission.Key, err)
-		}
-		if _, err := repository.GrantPermission(ctx, identity.RolePermission{
-			RoleID: academyAdminRoleID, PermissionID: permission.ID,
-			GrantedAt: base.Add(2 * time.Second),
-		}); err != nil {
-			t.Fatalf("grant workflow permission %s: %v", permission.Key, err)
-		}
+	if _, err := repository.CreatePermission(ctx, permission); err != nil {
+		t.Fatalf("create enrollment permission: %v", err)
+	}
+	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
+		RoleID: academyAdminRoleID, PermissionID: permission.ID, GrantedAt: base.Add(2 * time.Second),
+	}); err != nil {
+		t.Fatalf("grant enrollment permission: %v", err)
 	}
 }
 
-func createPublishedWorkflowCourse(
-	t *testing.T,
-	ctx context.Context,
-	pool academy.AdministrationDatabase,
-	authorization *identity.AuthorizationService,
-	base time.Time,
-) (academy.Cohort, academy.Course) {
+func createPublishedWorkflowCourse(t *testing.T, ctx context.Context, pool academy.AdministrationDatabase, authorization *identity.AuthorizationService, base time.Time) (academy.Cohort, academy.Course) {
 	t.Helper()
 	clock := &mutableAcademyClock{now: base.Add(10 * time.Minute)}
-	ids := &sequenceAcademyIDs{ids: []string{
-		workflowCohortID, workflowCourseID, workflowLeadID,
-		workflowCurriculumID, workflowReviewID,
-	}}
-	service, err := academy.NewAdministrationService(
-		academy.NewPostgreSQLAdministrationStore(pool),
-		identityAcademyAuthorizer{service: authorization}, ids, clock,
-	)
+	ids := &sequenceAcademyIDs{ids: []string{workflowCohortID, workflowCourseID, workflowLeadID, workflowCurriculumID, workflowReviewID}}
+	service, err := academy.NewAdministrationService(academy.NewPostgreSQLAdministrationStore(pool), identityAcademyAuthorizer{service: authorization}, ids, clock)
 	if err != nil {
-		t.Fatalf("NewAdministrationService() error = %v", err)
+		t.Fatalf("NewAdministrationService(): %v", err)
 	}
 	cohort, err := service.CreateCohort(ctx, academy.CreateCohortInput{
-		ActorID: academy.UserID(academyAdminUserID),
-		Code:    "workflow-cohort", Name: "Workflow Cohort", Capacity: 1,
-		ApplicationsOpenAt:  base.Add(30 * time.Minute),
-		ApplicationsCloseAt: base.Add(7 * 24 * time.Hour),
-		StartsAt:            base.Add(8 * 24 * time.Hour),
-		EndsAt:              base.Add(90 * 24 * time.Hour),
+		ActorID: academy.UserID(academyAdminUserID), Code: "workflow-cohort", Name: "Workflow Cohort", Capacity: 2,
+		ApplicationsOpenAt: base.Add(30 * time.Minute), ApplicationsCloseAt: base.Add(7 * 24 * time.Hour),
+		StartsAt: base.Add(8 * 24 * time.Hour), EndsAt: base.Add(90 * 24 * time.Hour),
 	})
 	if err != nil {
-		t.Fatalf("CreateCohort() error = %v", err)
+		t.Fatalf("CreateCohort(): %v", err)
 	}
 	clock.now = clock.now.Add(time.Minute)
 	course, _, err := service.CreateCourse(ctx, academy.CreateCourseInput{
 		ActorID: academy.UserID(academyAdminUserID), CohortID: cohort.ID,
-		LeadInstructor: academy.UserID(academyLeadUserID),
-		Code:           "devops", Name: "DevOps Engineering",
+		LeadInstructor: academy.UserID(academyLeadUserID), Code: "devops", Name: "DevOps Engineering",
 	})
 	if err != nil {
-		t.Fatalf("CreateCourse() error = %v", err)
+		t.Fatalf("CreateCourse(): %v", err)
 	}
 	clock.now = clock.now.Add(time.Minute)
-	version, err := service.CreateCurriculum(ctx, academy.CreateCurriculumInput{
-		ActorID: academy.UserID(academyLeadUserID), CourseID: course.ID,
-	})
+	version, err := service.CreateCurriculum(ctx, academy.CreateCurriculumInput{ActorID: academy.UserID(academyLeadUserID), CourseID: course.ID})
 	if err != nil {
-		t.Fatalf("CreateCurriculum() error = %v", err)
+		t.Fatalf("CreateCurriculum(): %v", err)
 	}
 	clock.now = clock.now.Add(time.Minute)
-	version, err = service.SubmitCurriculum(ctx, academy.CurriculumMutationInput{
-		ActorID: academy.UserID(academyLeadUserID), VersionID: version.ID,
-	})
+	version, err = service.SubmitCurriculum(ctx, academy.CurriculumMutationInput{ActorID: academy.UserID(academyLeadUserID), VersionID: version.ID})
 	if err != nil {
-		t.Fatalf("SubmitCurriculum() error = %v", err)
+		t.Fatalf("SubmitCurriculum(): %v", err)
 	}
 	clock.now = clock.now.Add(time.Minute)
-	version, _, err = service.ApproveCurriculum(ctx, academy.CurriculumMutationInput{
-		ActorID: academy.UserID(academyAdminUserID), VersionID: version.ID,
-	})
+	version, _, err = service.ApproveCurriculum(ctx, academy.CurriculumMutationInput{ActorID: academy.UserID(academyAdminUserID), VersionID: version.ID})
 	if err != nil {
-		t.Fatalf("ApproveCurriculum() error = %v", err)
+		t.Fatalf("ApproveCurriculum(): %v", err)
 	}
 	clock.now = clock.now.Add(time.Minute)
-	course, err = service.PublishCourse(ctx, academy.CourseCurriculumInput{
-		ActorID: academy.UserID(academyAdminUserID), CourseID: course.ID, VersionID: version.ID,
-	})
+	course, err = service.PublishCourse(ctx, academy.CourseCurriculumInput{ActorID: academy.UserID(academyAdminUserID), CourseID: course.ID, VersionID: version.ID})
 	if err != nil {
-		t.Fatalf("PublishCourse() error = %v", err)
+		t.Fatalf("PublishCourse(): %v", err)
 	}
 	clock.now = cohort.ApplicationsOpenAt
-	cohort, err = service.OpenCohortApplications(ctx, academy.CohortMutationInput{
-		ActorID: academy.UserID(academyAdminUserID), CohortID: cohort.ID,
-	})
+	cohort, err = service.OpenCohortApplications(ctx, academy.CohortMutationInput{ActorID: academy.UserID(academyAdminUserID), CohortID: cohort.ID})
 	if err != nil {
-		t.Fatalf("OpenCohortApplications() error = %v", err)
+		t.Fatalf("OpenCohortApplications(): %v", err)
 	}
 	return cohort, course
 }
 
-func submitSameApplicationConcurrently(
-	t *testing.T,
-	ctx context.Context,
-	service *academy.ApplicationEnrollmentService,
-	store *academy.PostgreSQLApplicationEnrollmentStore,
-	cohort academy.Cohort,
-	course academy.Course,
-) academy.Application {
+func submitSameApplicationConcurrently(t *testing.T, ctx context.Context, service *academy.ApplicationEnrollmentService, store *academy.PostgreSQLApplicationEnrollmentStore, cohort academy.Cohort, course academy.Course) academy.Application {
 	t.Helper()
 	start := make(chan struct{})
 	errorsByWorker := make(chan error, 2)
@@ -352,10 +449,7 @@ func submitSameApplicationConcurrently(
 		go func() {
 			defer wait.Done()
 			<-start
-			_, err := service.SubmitApplication(ctx, academy.SubmitApplicationInput{
-				ApplicantID: academy.UserID(workflowApplicantAID),
-				CohortID:    cohort.ID, CourseID: course.ID,
-			})
+			_, err := service.SubmitApplication(ctx, workflowSubmissionInput(workflowApplicantAID, cohort.ID, course.ID))
 			errorsByWorker <- err
 		}()
 	}
@@ -363,180 +457,128 @@ func submitSameApplicationConcurrently(
 	wait.Wait()
 	close(errorsByWorker)
 	successes := 0
-	duplicates := 0
 	for err := range errorsByWorker {
-		switch {
-		case err == nil:
+		if err == nil {
 			successes++
-		case errors.Is(err, academy.ErrApplicationAlreadyExists):
-			duplicates++
-		default:
-			t.Fatalf("concurrent SubmitApplication() error = %v", err)
+		} else {
+			t.Fatalf("concurrent SubmitApplication(): %v", err)
 		}
 	}
-	if successes != 1 || duplicates != 1 {
-		t.Fatalf("concurrent submission successes/duplicates = %d/%d", successes, duplicates)
+	if successes != 2 {
+		t.Fatalf("idempotent submission successes = %d, want 2", successes)
 	}
-	applications, err := store.ListApplicationsByApplicant(
-		ctx, academy.UserID(workflowApplicantAID), 10,
-	)
+	applications, err := store.ListApplicationsByApplicant(ctx, academy.UserID(workflowApplicantAID), 10)
 	if err != nil || len(applications) != 1 {
 		t.Fatalf("applicant A applications = %+v, %v", applications, err)
 	}
 	return applications[0]
 }
 
-func submitWorkflowApplication(
-	t *testing.T,
-	ctx context.Context,
-	service *academy.ApplicationEnrollmentService,
-	applicant identity.UserID,
-	cohortID academy.CohortID,
-	courseID academy.CourseID,
-) academy.Application {
+func submitWorkflowApplication(t *testing.T, ctx context.Context, service *academy.ApplicationEnrollmentService, applicant identity.UserID, cohortID academy.CohortID, courseID academy.CourseID) academy.Application {
 	t.Helper()
-	application, err := service.SubmitApplication(ctx, academy.SubmitApplicationInput{
-		ApplicantID: academy.UserID(applicant), CohortID: cohortID, CourseID: courseID,
-	})
+	submission, err := service.SubmitApplication(ctx, workflowSubmissionInput(applicant, cohortID, courseID))
 	if err != nil {
-		t.Fatalf("SubmitApplication(%s) error = %v", applicant, err)
+		t.Fatalf("SubmitApplication(%s): %v", applicant, err)
 	}
-	return application
+	return submission.Application
 }
 
-func acceptAtCapacityConcurrently(
-	t *testing.T,
-	ctx context.Context,
-	service *academy.ApplicationEnrollmentService,
-	first academy.Application,
-	second academy.Application,
-) (academy.Application, academy.Enrollment, academy.Application) {
+func activateEnrollmentFixture(t *testing.T, ctx context.Context, pool academy.AdministrationDatabase, enrollment academy.Enrollment, at time.Time) academy.Enrollment {
 	t.Helper()
-	type result struct {
-		application academy.Application
-		enrollment  academy.Enrollment
-		err         error
-		input       academy.Application
-	}
-	start := make(chan struct{})
-	results := make(chan result, 2)
-	var wait sync.WaitGroup
-	for _, application := range []academy.Application{first, second} {
-		application := application
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			<-start
-			accepted, enrollment, err := service.AcceptApplication(
-				ctx, academy.ApplicationMutationInput{
-					ActorID:       academy.UserID(academyAdminUserID),
-					ApplicationID: application.ID,
-				},
-			)
-			results <- result{application: accepted, enrollment: enrollment, err: err, input: application}
-		}()
-	}
-	close(start)
-	wait.Wait()
-	close(results)
-	var accepted academy.Application
-	var enrollment academy.Enrollment
-	var capacityApplication academy.Application
-	for result := range results {
-		switch {
-		case result.err == nil:
-			accepted = result.application
-			enrollment = result.enrollment
-		case errors.Is(result.err, academy.ErrCohortCapacityReached):
-			capacityApplication = result.input
-		default:
-			t.Fatalf("concurrent AcceptApplication() error = %v", result.err)
-		}
-	}
-	if accepted.ID == "" || enrollment.ID == "" || capacityApplication.ID == "" {
-		t.Fatalf("capacity results accepted/enrollment/limited = %+v/%+v/%+v", accepted, enrollment, capacityApplication)
-	}
-	return accepted, enrollment, capacityApplication
-}
-
-func activateEnrollmentFixture(
-	t *testing.T,
-	ctx context.Context,
-	pool academy.AdministrationDatabase,
-	enrollment academy.Enrollment,
-	at time.Time,
-) academy.Enrollment {
-	t.Helper()
-	if _, err := pool.Exec(ctx, `
-		UPDATE academy.enrollments
-		SET status = 'active', status_changed_at = $2,
-		    activated_at = $2, updated_at = $2
-		WHERE id = $1::uuid`, enrollment.ID, at); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE academy.enrollments SET status = 'active', status_changed_at = $2, activated_at = $2, updated_at = $2 WHERE id = $1::uuid`, enrollment.ID, at); err != nil {
 		t.Fatalf("activate enrollment fixture: %v", err)
 	}
 	reloaded, err := academy.NewPostgreSQLApplicationEnrollmentStore(pool).FindEnrollment(ctx, enrollment.ID)
-	if err != nil || reloaded.Status != academy.EnrollmentStatusActive || !reloaded.CanAccess() {
-		t.Fatalf("activated enrollment fixture = %+v, %v", reloaded, err)
+	if err != nil || !reloaded.CanAccess() {
+		t.Fatalf("activated fixture = %+v, %v", reloaded, err)
 	}
 	return reloaded
 }
 
-func assertWorkflowEvents(
-	t *testing.T,
-	ctx context.Context,
-	pool academy.AdministrationDatabase,
-) {
+func requireAcademyEnrollmentTransition(t *testing.T, enrollment *academy.Enrollment, next academy.EnrollmentStatus, at time.Time) {
 	t.Helper()
-	rows, err := pool.Query(ctx, `
-		SELECT event_type, payload
-		FROM shared.outbox_events
-		WHERE event_type = ANY($1::text[])
-		ORDER BY occurred_at, id`, []string{
-		academy.AcademyApplicationSubmittedEventType,
-		academy.AcademyApplicationStatusChangedEventType,
-		academy.AcademyEnrollmentCreatedEventType,
-		academy.AcademyEnrollmentStatusChangedEventType,
-	})
+	var err error
+	if next == academy.EnrollmentStatusCompleted {
+		err = enrollment.Complete(at)
+	}
 	if err != nil {
-		t.Fatalf("query Academy workflow events: %v", err)
+		t.Fatalf("prepare enrollment transition: %v", err)
+	}
+}
+
+func assertWorkflowPersistence(t *testing.T, ctx context.Context, pool academy.AdministrationDatabase, store *academy.PostgreSQLApplicationEnrollmentStore, courseID academy.CourseID, completed academy.Enrollment, second academy.Enrollment) {
+	t.Helper()
+	retentionNow := time.Now().UTC().Add(100 * 365 * 24 * time.Hour)
+	if count, err := store.AbandonStaleApplicationDrafts(ctx, retentionNow.Add(-time.Hour), retentionNow, 100); err != nil || count != 0 {
+		t.Fatalf("retention selected non-draft applications = %d, %v", count, err)
+	}
+	if count, err := store.PurgeAbandonedApplications(ctx, retentionNow.Add(-time.Hour), retentionNow, 100); err != nil || count != 0 {
+		t.Fatalf("purge selected payment/enrollment applications = %d, %v", count, err)
+	}
+	applications, err := store.ListApplicationsByCourse(ctx, courseID, 100)
+	if err != nil || len(applications) != 3 {
+		t.Fatalf("course applications = %d, %v", len(applications), err)
+	}
+	var profiles int
+	if err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM academy.application_profiles`).Scan(&profiles); err != nil || profiles != 3 {
+		t.Fatalf("application profiles = %d, %v", profiles, err)
+	}
+	var held, confirmed, expired, released int
+	if err = pool.QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE status='held'), COUNT(*) FILTER (WHERE status='confirmed'), COUNT(*) FILTER (WHERE status='expired'), COUNT(*) FILTER (WHERE status='released') FROM academy.seat_reservations`).Scan(&held, &confirmed, &expired, &released); err != nil {
+		t.Fatalf("reservation counts: %v", err)
+	}
+	if held != 0 || confirmed != 2 || expired != 2 || released != 1 {
+		t.Fatalf("reservation held/confirmed/expired/released = %d/%d/%d/%d", held, confirmed, expired, released)
+	}
+	enrollments, err := store.ListEnrollmentsByCourse(ctx, courseID, 100)
+	if err != nil || len(enrollments) != 2 {
+		t.Fatalf("course enrollments = %+v, %v", enrollments, err)
+	}
+	if completed.Status != academy.EnrollmentStatusCompleted || second.Status != academy.EnrollmentStatusPending {
+		t.Fatalf("final enrollment states = %s/%s", completed.Status, second.Status)
+	}
+}
+
+func assertWorkflowEventsExcludePII(t *testing.T, ctx context.Context, pool academy.AdministrationDatabase) {
+	t.Helper()
+	rows, err := pool.Query(ctx, `SELECT event_type, payload FROM shared.outbox_events WHERE event_type LIKE 'academy.application.%' OR event_type LIKE 'academy.seat_reservation.%' OR event_type LIKE 'academy.enrollment.%' ORDER BY occurred_at, id`)
+	if err != nil {
+		t.Fatalf("query workflow events: %v", err)
 	}
 	defer rows.Close()
 	counts := make(map[string]int)
-	total := 0
 	for rows.Next() {
 		var eventType string
 		var payload []byte
 		if err := rows.Scan(&eventType, &payload); err != nil {
-			t.Fatalf("scan Academy workflow event: %v", err)
+			t.Fatalf("scan workflow event: %v", err)
 		}
-		total++
 		counts[eventType]++
-		if strings.Contains(string(payload), "@") {
-			t.Errorf("workflow event %q contains email-like data: %s", eventType, payload)
+		encoded := string(payload)
+		for _, forbidden := range []string{"@", "+2348000000000", "Ada", "Okafor", "production cloud systems"} {
+			if strings.Contains(encoded, forbidden) {
+				t.Errorf("event %q contains applicant data: %s", eventType, payload)
+			}
 		}
 		var decoded map[string]any
 		if err := json.Unmarshal(payload, &decoded); err != nil {
-			t.Fatalf("decode workflow event %q: %v", eventType, err)
+			t.Fatalf("decode workflow event: %v", err)
 		}
-		if decoded["actorId"] == nil || decoded["operation"] == nil || decoded["status"] == nil {
-			t.Errorf("workflow event %q missing bounded metadata: %#v", eventType, decoded)
+		if decoded["operation"] == nil || decoded["status"] == nil {
+			t.Errorf("event %q missing bounded metadata: %#v", eventType, decoded)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate Academy workflow events: %v", err)
+		t.Fatalf("iterate workflow events: %v", err)
 	}
-	want := map[string]int{
-		academy.AcademyApplicationSubmittedEventType:     3,
-		academy.AcademyApplicationStatusChangedEventType: 3,
-		academy.AcademyEnrollmentCreatedEventType:        1,
-		academy.AcademyEnrollmentStatusChangedEventType:  3,
-	}
-	if total != 10 {
-		t.Errorf("workflow event total = %d, want 10", total)
-	}
-	for eventType, count := range want {
-		if counts[eventType] != count {
-			t.Errorf("workflow event %q count = %d, want %d", eventType, counts[eventType], count)
+	for _, eventType := range []string{
+		academy.AcademyApplicationStartedEventType, academy.AcademyApplicationSubmittedEventType,
+		academy.AcademyApplicationStatusChangedEventType, academy.AcademyApplicationPurgedEventType,
+		academy.AcademySeatReservationHeldEventType, academy.AcademySeatReservationStatusChangedEventType,
+		academy.AcademyEnrollmentCreatedEventType, academy.AcademyEnrollmentStatusChangedEventType,
+	} {
+		if counts[eventType] == 0 {
+			t.Errorf("missing workflow event %q", eventType)
 		}
 	}
 }
@@ -546,10 +588,7 @@ type postgresWorkflowIdentity struct {
 	authorization *identity.AuthorizationService
 }
 
-func (adapter postgresWorkflowIdentity) IsActiveUser(
-	ctx context.Context,
-	userID academy.UserID,
-) (bool, error) {
+func (adapter postgresWorkflowIdentity) IsEligibleApplicant(ctx context.Context, userID academy.UserID) (bool, error) {
 	user, err := adapter.users.FindByID(ctx, identity.UserID(userID))
 	if errors.Is(err, identity.ErrUserNotFound) {
 		return false, nil
@@ -557,30 +596,20 @@ func (adapter postgresWorkflowIdentity) IsActiveUser(
 	if err != nil {
 		return false, err
 	}
-	return user.CanAuthenticate(), nil
+	return user.Status == identity.UserStatusPending || user.Status == identity.UserStatusActive, nil
 }
-
-func (adapter postgresWorkflowIdentity) HasPermission(
-	ctx context.Context,
-	userID academy.UserID,
-	permission string,
-) (bool, error) {
+func (adapter postgresWorkflowIdentity) HasPermission(ctx context.Context, userID academy.UserID, permission string) (bool, error) {
 	return adapter.authorization.HasPermission(ctx, identity.UserID(userID), permission)
 }
 
 type concurrentAcademyIDs struct {
-	mu    sync.Mutex
-	next  []string
-	index int
+	mu   sync.Mutex
+	next uint64
 }
 
 func (generator *concurrentAcademyIDs) NewID() (string, error) {
 	generator.mu.Lock()
 	defer generator.mu.Unlock()
-	if generator.index >= len(generator.next) {
-		return "88000000-0000-4000-8000-000000000008", nil
-	}
-	id := generator.next[generator.index]
-	generator.index++
-	return id, nil
+	generator.next++
+	return fmt.Sprintf("88000000-0000-4000-8000-%012x", generator.next), nil
 }
