@@ -96,9 +96,55 @@ making the core model provider-specific. See the
 [Paystack Transaction API](https://paystack.com/docs/api/transaction/).
 
 Paystack-specific reference characters, channels, checkout URLs, and response
-mapping belong to BIL-003. The core accepts a bounded visible-ASCII provider
-reference and canonical internal channel code. The adapter must apply the
-provider's stricter contract.
+mapping are owned by the BIL-003 adapter. The core accepts a bounded
+visible-ASCII provider reference and canonical internal channel code. The
+adapter applies the provider's stricter contract.
+
+## Payment initialization and resumable checkout
+
+BIL-003 introduces an application service around the provider-neutral models
+and a Paystack adapter. The service accepts the authenticated payer ID, Academy
+application ID, verified customer email, and server-derived amount due. It
+finds or creates the stable payment obligation, initializes a transaction only
+for the remaining amount, and stores the successful provider response
+atomically with the pending transaction.
+
+`billing.checkout_sessions` is adapter persistence, not financial ledger
+state. It contains the Paystack authorization URL and access code required to
+resume an active checkout. It deliberately does not contain the customer
+email, secret key, request authorization header, provider error message, or
+card/bank data. Identity and Academy remain the owners of customer and
+application data.
+
+An active checkout is reused for repeated initialization requests. This avoids
+asking an applicant to re-enter the application or creating duplicate local
+payment attempts when they return at the payment step. The database permits
+only one active checkout per payment and the repository serializes competing
+writes with a transaction-scoped advisory lock. The external Paystack call is
+kept outside the database transaction so a slow network request never holds
+database locks. Two truly concurrent first requests can therefore create two
+provider-side access codes; only the first persisted session is returned and
+reused, while the losing response is never exposed. Provider reconciliation
+and stale-session invalidation can close that rare orphan-attempt gap without
+trading it for long-held database transactions.
+
+The adapter:
+
+- sends amounts as base-10 minor-unit strings and generates a Kybern-owned,
+  Paystack-safe reference from the transaction UUID;
+- keeps the backend secret exclusively in the Authorization header;
+- sends only stable Kybern IDs in stringified provider metadata;
+- enforces bounded timeouts, disables redirects, caps response bodies, and
+  requires HTTPS outside loopback tests;
+- validates the returned reference, access code, and Paystack-hosted checkout
+  URL before persistence; and
+- maps provider failures to stable internal error categories without exposing
+  response messages that may contain personal or operational data.
+
+The HTTP transport is OpenTelemetry-instrumented so provider latency and
+request outcomes can be observed without logging request bodies or secrets.
+The consuming HTTP/application edge should add correlation IDs and bounded
+outcome metrics when ENR-007 exposes the public vertical-slice contract.
 
 ## Receipt
 
@@ -151,9 +197,11 @@ ports, preserving exclusive schema ownership and later service extraction.
 ## Security and operational rules
 
 - Models contain stable user/resource IDs, not applicant email or profile data.
-- No raw webhook body, signature, authorization code, checkout URL, card data,
-  bank details, IP address, or provider log is part of these models.
-- Provider credentials and HMAC verification belong to BIL-003/BIL-004.
+- No raw webhook body, signature, card data, bank details, IP address, or
+  provider log is part of the financial models. The resumable authorization URL
+  and access code are isolated in adapter-owned checkout persistence.
+- Provider credentials are backend-only adapter configuration. HMAC webhook
+  verification belongs to BIL-004.
 - Signed webhook receipts and idempotent processing belong to BIL-004. Paystack
   retries unacknowledged webhook events, so receipt and transaction uniqueness
   must be database-backed: [Paystack webhook rules](https://paystack.com/docs/payments/webhooks/).
@@ -168,7 +216,8 @@ ports, preserving exclusive schema ownership and later service extraction.
 - BIL-002: completed by reversible `billing` schema migrations and database
   constraints; repository implementations remain part of the consuming Billing
   application work.
-- BIL-003: Paystack initialization adapter and provider-specific validation.
+- BIL-003: implemented Paystack initialization adapter, durable resumable
+  checkout state, and provider-specific validation.
 - BIL-004: signed, idempotent webhook receipt processing.
 - BIL-005: transactional `billing.payment.received.v1` publication.
 - ENR-007: public HTTP and OpenAPI contracts.
