@@ -150,8 +150,8 @@ Identity, Academy, Billing, Admin, events, and notifications.
 | BIL-003 | Implement Paystack adapter and payment initialization | DONE | BIL-002 |
 | BIL-004 | Implement signed, idempotent Paystack webhook processing | DONE | BIL-003, FND-005 |
 | BIL-005 | Publish `billing.payment.received.v1` | DONE | BIL-004 |
-| ENR-005 | Activate enrollment and student Identity from verified payment events | IN PROGRESS | BIL-005 |
-| ENR-006 | Send secure account-setup and enrollment notification through Platform ports | TODO | ENR-005 |
+| ENR-005 | Activate enrollment and student Identity from verified payment events | DONE | BIL-005 |
+| ENR-006 | Send secure account-setup and enrollment notification through Platform ports | IN PROGRESS | ENR-005 |
 | ENR-007 | Publish OpenAPI contracts for the vertical slice | TODO | ENR-003, ENR-006 |
 | ENR-008 | Add full integration and end-to-end tests | TODO | ENR-007 |
 
@@ -294,6 +294,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 3 — Paid Enrollment Vertical Slice**
 
-Current task: **ENR-005 — Activate enrollment and student Identity from verified payment events**
+Current task: **ENR-006 — Send secure account-setup and enrollment notification through Platform ports**
 
-Next queued task: **ENR-006 — Send secure account-setup and enrollment notification through Platform ports**
+Next queued task: **ENR-007 — Publish OpenAPI contracts for the vertical slice**

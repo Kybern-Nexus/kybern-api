@@ -173,6 +173,7 @@ type PasswordResetCompletion struct {
 }
 
 type PasswordResetDelivery struct {
+	SecretID  OneTimeSecretID
 	UserID    UserID
 	Email     string
 	ExpiresAt time.Time
@@ -203,6 +204,14 @@ type RecoveryStore interface {
 		hash PasswordHash,
 		completedAt time.Time,
 	) (PasswordResetCompletion, error)
+	RevokePasswordReset(
+		ctx context.Context,
+		secretID OneTimeSecretID,
+		userID UserID,
+		digest SecretDigest,
+		revokedAt time.Time,
+		reason string,
+	) error
 	IssueEmailVerification(
 		ctx context.Context,
 		normalizedEmail string,
@@ -292,8 +301,51 @@ func (service *RecoveryService) RequestPasswordReset(
 		return nil, fmt.Errorf("%w: issue password reset: %w", ErrRecoveryUnavailable, err)
 	}
 	return &PasswordResetDelivery{
-		UserID: user.ID, Email: user.Email, ExpiresAt: secret.ExpiresAt, Token: token,
+		SecretID: secret.ID, UserID: user.ID, Email: user.Email,
+		ExpiresAt: secret.ExpiresAt, Token: token,
 	}, nil
+}
+
+// RevokePasswordResetDelivery invalidates an issued raw token after its
+// delivery handoff fails. It prevents an undisclosed setup link from remaining
+// usable while the owning outbox event waits for a fresh retry.
+func (service *RecoveryService) RevokePasswordResetDelivery(
+	ctx context.Context,
+	delivery PasswordResetDelivery,
+	reason string,
+) error {
+	if err := service.available(); err != nil {
+		return err
+	}
+	if err := validateOneTimeSecretID(delivery.SecretID); err != nil {
+		return err
+	}
+	if err := validateUserID(delivery.UserID); err != nil {
+		return err
+	}
+	if _, err := NormalizeEmail(delivery.Email); err != nil {
+		return err
+	}
+	if delivery.ExpiresAt.IsZero() {
+		return invalidField("expires_at", "is required")
+	}
+	if err := validateReason("revocation_reason", reason); err != nil {
+		return err
+	}
+	digest, err := delivery.Token.Digest()
+	if err != nil {
+		return err
+	}
+	revokedAt := service.clock.Now().UTC()
+	if revokedAt.IsZero() {
+		return ErrRecoveryUnavailable
+	}
+	if err := service.store.RevokePasswordReset(
+		ctx, delivery.SecretID, delivery.UserID, digest, revokedAt, reason,
+	); err != nil {
+		return fmt.Errorf("%w: revoke password reset delivery: %w", ErrRecoveryUnavailable, err)
+	}
+	return nil
 }
 
 func (service *RecoveryService) ResetPassword(

@@ -171,6 +171,15 @@ hour and `APPLICATION_DRAFT_CLEANUP_BATCH_SIZE` is capped at 100. Payment-pendin
 confirmed, expired-payment, withdrawn, and enrolled records are never selected
 by this retention job.
 
+The paid-enrollment consumer is always registered. The later
+`academy.enrollment.activated.v1` notification consumer is registered only when
+a real Platform notification sender is supplied. Until OPS-007 configures that
+provider adapter, activation events remain durable and unclaimed with zero
+attempts; the worker does not discard them or create setup secrets it cannot
+deliver. The ENR-006 integration journey injects a capture sender, forces one
+provider failure, and verifies token revocation, retry delivery, password setup,
+and login against real PostgreSQL.
+
 With the local Compose PostgreSQL service running, validate registration,
 dispatch, retries, terminal failure, and unregistered-event isolation against a
 fresh migrated temporary database:

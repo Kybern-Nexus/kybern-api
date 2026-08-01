@@ -137,9 +137,23 @@ Billing event ID recorded as envelope causation. A replay returns the existing
 assignment without another event. Inactive users fail closed and enter normal
 worker retry/terminal-failure operations.
 
-ENR-006 owns account-setup secret issuance and immediate handoff to the secure
-notification port. ENR-005 does not create an undeliverable raw setup token or
-persist one in an outbox payload while no notification handoff exists.
+ENR-006 consumes the later enrollment-activation event only after the Platform
+notification sender reports ready. It issues a password-setup link through the
+existing password-reset primitive for the exact active, email-verified user
+with an active credential. The raw 256-bit token is handed directly to the
+notification port; PostgreSQL retains only its SHA-256 digest and the outbox
+never contains the token or email address. The default setup link expires after
+30 minutes and uses the existing atomic password-reset completion, including
+session revocation.
+
+If provider delivery fails or has an unknown outcome, Identity atomically
+revokes that attempt's token and publishes an identifier-only security record.
+A worker retry issues a fresh token and uses a token-specific provider
+idempotency key. This can produce more than one email after an ambiguous
+provider outcome, but only the newest successfully delivered token remains
+usable; avoiding that safe at-least-once tradeoff would require recoverable raw
+secret escrow. ENR-005 therefore does not create an undeliverable raw setup
+token while no notification handoff exists.
 
 These permissions cover platform and product-level capabilities. Resource
 authorization such as access to a particular cohort, submission, payment, or

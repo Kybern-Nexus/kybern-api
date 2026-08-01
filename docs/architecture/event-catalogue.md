@@ -94,6 +94,15 @@ enrollment, cohort, course, user, and Billing event IDs plus bounded status and
 operation values. Application-profile names, phone numbers, current role,
 experience, laptop answer, and learning goal never enter the outbox.
 
+`academy.enrollment.activated.v1` drives the enrollment-notification
+orchestration. The consumer strictly matches the event IDs and activation time
+to the current active enrollment, loads the course/cohort and verified Identity
+user through owning-module ports, then issues a short-lived setup secret only
+after the Platform sender reports ready. The sender receives the activation
+event ID as correlation and a token-specific idempotency key. A failed or
+ambiguous handoff revokes that token before the outbox attempt is retried, so a
+later attempt can send a fresh usable link without persisting raw secrets.
+
 ## Billing Events
 
 | Event | Purpose |
@@ -152,6 +161,10 @@ successfully recorded webhook replay returns without publishing another event.
   event indefinitely.
 - Redis may wake workers but is not required for event discovery.
 - Handlers must tolerate duplicate delivery.
+- Enrollment-notification retries are safely at least once. Every failed or
+  ambiguous handoff revokes its setup token; a later attempt sends a new token
+  with a different provider idempotency key while retaining the activation
+  event as correlation.
 - The paid-enrollment handler treats a partial payment event as successfully
   observed but does not grant student or course access; a later fully-paid
   event performs the access saga.

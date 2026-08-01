@@ -66,6 +66,21 @@ func TestRecoveryLifecycleAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create PostgreSQL recovery service: %v", err)
 	}
+	failedDelivery, err := service.RequestPasswordReset(ctx, resetUser.Email)
+	if err != nil || failedDelivery == nil {
+		t.Fatalf("request failed-delivery password reset = %+v, %v", failedDelivery, err)
+	}
+	if err := service.RevokePasswordResetDelivery(
+		ctx, *failedDelivery, "notification_delivery_failed",
+	); err != nil {
+		t.Fatalf("revoke failed-delivery password reset: %v", err)
+	}
+	assertRevokedRecoveryDelivery(t, ctx, pool, failedDelivery.Token)
+	if _, err := service.ResetPassword(
+		ctx, failedDelivery.Token.Encoded(), newPassword,
+	); !errors.Is(err, identity.ErrInvalidPasswordReset) {
+		t.Fatalf("revoked failed-delivery reset error = %v", err)
+	}
 	firstReset, err := service.RequestPasswordReset(ctx, " RESET@Example.com ")
 	if err != nil || firstReset == nil {
 		t.Fatalf("request first password reset = %+v, %v", firstReset, err)
@@ -76,7 +91,7 @@ func TestRecoveryLifecycleAgainstPostgreSQL(t *testing.T) {
 	}
 	assertRecoverySecretReplacement(
 		t, ctx, pool, resetUser.ID, "password_reset",
-		firstReset.Token, secondReset.Token,
+		firstReset.Token, secondReset.Token, 3,
 	)
 	if _, err := service.VerifyEmail(ctx, secondReset.Token.Encoded()); !errors.Is(
 		err, identity.ErrInvalidEmailVerification,
@@ -299,6 +314,7 @@ func assertRecoverySecretReplacement(
 	purpose string,
 	first identity.OneTimeSecretToken,
 	second identity.OneTimeSecretToken,
+	wantDigestCount int,
 ) {
 	t.Helper()
 	firstDigest, _ := first.Digest()
@@ -326,11 +342,34 @@ func assertRecoverySecretReplacement(
 		t.Fatalf("inspect replacement recovery secrets: %v", err)
 	}
 	if firstStatus != "revoked" || firstReason != "superseded" ||
-		secondStatus != "active" || activeCount != 1 || digestLengths != 2 {
+		secondStatus != "active" || activeCount != 1 || digestLengths != wantDigestCount {
 		t.Errorf(
 			"replacement states/reason/active/digests = %s/%s/%s/%d/%d",
 			firstStatus, firstReason, secondStatus, activeCount, digestLengths,
 		)
+	}
+}
+
+func assertRevokedRecoveryDelivery(
+	t *testing.T,
+	ctx context.Context,
+	pool *database.Pool,
+	token identity.OneTimeSecretToken,
+) {
+	t.Helper()
+	digest, _ := token.Digest()
+	digestBytes := digest.Bytes()
+	defer clear(digestBytes)
+	var status, reason string
+	if err := pool.QueryRow(ctx, `
+		SELECT status, revocation_reason
+		FROM auth.one_time_secrets
+		WHERE secret_digest = $1`, digestBytes,
+	).Scan(&status, &reason); err != nil {
+		t.Fatalf("query revoked recovery delivery: %v", err)
+	}
+	if status != "revoked" || reason != "notification_delivery_failed" {
+		t.Fatalf("revoked recovery delivery = %s/%s", status, reason)
 	}
 }
 

@@ -198,6 +198,73 @@ func (store *PostgreSQLRecoveryStore) FindPendingPasswordReset(
 	}, nil
 }
 
+func (store *PostgreSQLRecoveryStore) RevokePasswordReset(
+	ctx context.Context,
+	secretID OneTimeSecretID,
+	userID UserID,
+	digest SecretDigest,
+	revokedAt time.Time,
+	reason string,
+) error {
+	if err := store.available(); err != nil {
+		return err
+	}
+	if err := validateOneTimeSecretID(secretID); err != nil {
+		return err
+	}
+	if err := validateUserID(userID); err != nil {
+		return err
+	}
+	if digest.empty() {
+		return invalidField("secret_digest", "is required")
+	}
+	if err := validateTime("revoked_at", revokedAt); err != nil {
+		return err
+	}
+	if err := validateReason("revocation_reason", reason); err != nil {
+		return err
+	}
+	digestBytes := digest.Bytes()
+	defer clear(digestBytes)
+
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		var credentialID CredentialID
+		if err := tx.QueryRow(ctx, `
+			SELECT reset.credential_id::text
+			FROM auth.one_time_secrets AS secret
+			JOIN auth.password_resets AS reset
+			  ON reset.one_time_secret_id = secret.id
+			 AND reset.user_id = secret.user_id
+			 AND reset.one_time_secret_purpose = secret.purpose
+			WHERE secret.id = $1::uuid
+			  AND secret.user_id = $2::uuid
+			  AND secret.purpose = 'password_reset'
+			  AND secret.secret_digest = $3
+			  AND secret.status = 'active'
+			FOR UPDATE OF secret`,
+			secretID, userID, digestBytes,
+		).Scan(&credentialID); errors.Is(err, pgx.ErrNoRows) {
+			return ErrOneTimeSecretNotUsable
+		} else if err != nil {
+			return err
+		}
+		if _, err := NewOneTimeSecretRepository(tx).Revoke(
+			ctx, secretID, OneTimeSecretPurposePasswordReset, revokedAt, reason,
+		); err != nil {
+			return err
+		}
+		return enqueueSecurityAudit(ctx, tx, SecurityAuditRecord{
+			Operation: SecurityOperationPasswordResetRequest,
+			Outcome:   SecurityOutcomeFailure, Reason: SecurityReasonUnavailable,
+			UserID: &userID, CredentialID: &credentialID, OccurredAt: revokedAt,
+		})
+	})
+	if err != nil {
+		return mapRecoveryWriteError("revoke identity password reset delivery", err)
+	}
+	return nil
+}
+
 func (store *PostgreSQLRecoveryStore) CompletePasswordReset(
 	ctx context.Context,
 	pending PendingPasswordReset,
