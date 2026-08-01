@@ -45,7 +45,8 @@ func assertBillingStorage(t *testing.T, ctx context.Context, database *pgx.Conn)
 		FROM information_schema.tables
 		WHERE table_schema = 'billing'
 		  AND table_type = 'BASE TABLE'
-		ORDER BY table_name`)
+		  AND table_name = ANY($1)
+		ORDER BY table_name`, billingTables)
 	if err != nil {
 		t.Fatalf("query Billing tables: %v", err)
 	}

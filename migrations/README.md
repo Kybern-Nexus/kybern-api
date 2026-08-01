@@ -42,6 +42,9 @@ Rules:
 - `000008_billing_models` creates provider-neutral payment obligations,
   collection transactions, immutable receipts, and allocation ledger entries
   in `billing`.
+- `000009_paystack_initialization` adds adapter-owned resumable checkout state
+  linked to pending Billing transactions, with one active checkout per payment
+  and immutable provider response fields.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -92,6 +95,17 @@ terminal transaction/payment state cannot be rewritten.
 Rolling back `000008` removes only the Billing tables, triggers, and functions;
 the `billing` schema remains owned by `000001`, and Academy, Identity, and
 platform data are unchanged.
+
+Migration `000009` stores only the Paystack authorization URL and access code
+needed to resume checkout. It stores neither the backend secret nor customer
+email. A composite foreign key binds each session to the exact transaction,
+payment, and provider; lifecycle triggers permit only an active-to-consumed or
+active-to-invalidated transition and preserve terminal history. The unique
+active-payment index makes checkout reuse database-backed under concurrency.
+
+Rolling back `000009` removes checkout-session adapter state and its supporting
+transaction identity constraint. The four provider-neutral Billing tables and
+all earlier module data remain intact.
 
 ## PostgreSQL validation
 
