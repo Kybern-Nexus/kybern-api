@@ -62,6 +62,13 @@ That layer may compose public module use cases and versioned event contracts;
 it does not query module tables, own domain state, or move business rules out
 of the owning modules.
 
+Outbound notification providers sit behind the generic Platform notification
+port. Orchestration selects a namespaced template and supplies bounded public
+parameters plus an explicitly protected one-time action; Platform adapters own
+provider formatting and transport. A raw action secret cannot be formatted or
+JSON-serialized accidentally and never travels through the transactional
+outbox.
+
 ## Platform Principles
 
 1. Business capabilities define module boundaries.

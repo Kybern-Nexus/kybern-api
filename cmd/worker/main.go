@@ -12,10 +12,12 @@ import (
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/paidenrollment"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/outbox"
 	platformworker "github.com/Kybern-Nexus/kybern-api/internal/platform/worker"
 )
@@ -51,10 +53,14 @@ func main() {
 	defer stop()
 
 	registry := platformworker.NewRegistry()
-	if err := registerHandlers(registry, db); err != nil {
+	if err := registerHandlers(registry, db, nil); err != nil {
 		logger.Error("worker handler registration failed", "error", err)
 		os.Exit(1)
 	}
+	logger.Warn(
+		"enrollment notification delivery disabled",
+		"reason", "a notification adapter is not configured",
+	)
 
 	workerID := os.Getenv("WORKER_ID")
 	if workerID == "" {
@@ -137,7 +143,11 @@ func runRuntimes(ctx context.Context, runtimes ...backgroundRuntime) error {
 	return errors.Join(allErrors...)
 }
 
-func registerHandlers(registry *platformworker.Registry, db paidenrollment.Database) error {
+func registerHandlers(
+	registry *platformworker.Registry,
+	db paidenrollment.Database,
+	sender notification.Sender,
+) error {
 	if registry == nil {
 		return errors.New("worker registry is required")
 	}
@@ -150,6 +160,22 @@ func registerHandlers(registry *platformworker.Registry, db paidenrollment.Datab
 	}
 	if err := registry.Register(billing.PaymentReceivedEventType, handler); err != nil {
 		return fmt.Errorf("register paid enrollment handler: %w", err)
+	}
+	if sender == nil {
+		// Do not claim activation events until a real provider adapter is ready.
+		// The durable outbox retains them for later delivery instead of falsely
+		// acknowledging a notification that was never sent.
+		return nil
+	}
+	notificationHandler, err := enrollmentnotification.NewPostgreSQLHandler(db, sender)
+	if err != nil {
+		return fmt.Errorf("create enrollment notification handler: %w", err)
+	}
+	if err := registry.Register(
+		academy.AcademyEnrollmentActivatedEventType,
+		notificationHandler,
+	); err != nil {
+		return fmt.Errorf("register enrollment notification handler: %w", err)
 	}
 	return nil
 }

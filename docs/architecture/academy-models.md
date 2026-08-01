@@ -261,6 +261,12 @@ and Billing event, then atomically advances `pending` to `active` and publishes
 enrollment. The administrator lifecycle deliberately remains unable to perform
 first activation.
 
+ENR-006 consumes that activation event through orchestration rather than adding
+notification concerns to Academy. Before issuing any setup secret, it verifies
+the event payload against the persisted active enrollment, course, cohort, and
+email-verified Identity owner. Course and cohort labels become bounded template
+parameters; Academy event payloads continue to contain identifiers only.
+
 Post-activation lifecycle administration uses
 `academy.enrollment.administer`, optimistic `updated_at` comparisons, and
 atomic status events. It covers suspension, reactivation, completion, and

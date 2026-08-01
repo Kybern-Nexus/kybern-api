@@ -255,6 +255,13 @@ Provides:
 
 Platform packages contain no product business rules.
 
+The notification port accepts a generic template key, bare recipient address,
+bounded string parameters, event correlation ID, attempt-specific idempotency
+key, and an optional protected one-time action. Product-specific selection and
+record loading remain in orchestration. Provider adapters must explicitly read
+the action secret at the final handoff, must not log or retain it, and belong to
+OPS-007/CON-003 rather than an Academy package.
+
 ## Future Independent Products
 
 ### CMP

@@ -43,6 +43,7 @@ func TestRecoveryRequestsAreNonEnumeratingAndPurposeBound(t *testing.T) {
 		t.Fatalf("request password reset: %v", err)
 	}
 	if passwordDelivery == nil || passwordDelivery.UserID != user.ID ||
+		passwordDelivery.SecretID != store.issueSecret.ID ||
 		passwordDelivery.Token.Encoded() != token.Encoded() ||
 		store.normalizedEmail != "login@example.com" ||
 		store.issue.Purpose != OneTimeSecretPurposePasswordReset {
@@ -84,6 +85,43 @@ func TestRecoveryRequestsAreNonEnumeratingAndPurposeBound(t *testing.T) {
 		t.Fatalf("ineligible email request = %+v, %v", emailDelivery, err)
 	}
 	_ = credential
+}
+
+func TestRecoveryRevokesFailedPasswordResetDelivery(t *testing.T) {
+	now := testTime()
+	user, _ := authenticationFixtures(t, now.Add(-time.Hour))
+	token := invitationTestToken()
+	secret := recoveryTestSecret(
+		t, user.ID, OneTimeSecretID(recoveryTestSecretID),
+		OneTimeSecretPurposePasswordReset, token, now, time.Hour,
+	)
+	store := &recoveryStoreStub{issueUser: user, issueSecret: secret}
+	service, err := NewRecoveryService(
+		store, &passwordEngineStub{},
+		&sequenceIDGenerator{ids: []string{recoveryTestSecretID}},
+		&invitationTokenGeneratorStub{token: token},
+		&sequenceRecoveryClock{times: []time.Time{now, now.Add(time.Minute)}},
+		DefaultRecoveryConfig(),
+	)
+	if err != nil {
+		t.Fatalf("construct recovery service: %v", err)
+	}
+	delivery, err := service.RequestPasswordReset(context.Background(), user.Email)
+	if err != nil || delivery == nil {
+		t.Fatalf("RequestPasswordReset() = %+v, %v", delivery, err)
+	}
+	if err := service.RevokePasswordResetDelivery(
+		context.Background(), *delivery, "notification_delivery_failed",
+	); err != nil {
+		t.Fatalf("RevokePasswordResetDelivery() error = %v", err)
+	}
+	digest, _ := token.Digest()
+	if store.revokedSecretID != secret.ID || store.revokedUserID != user.ID ||
+		store.revokedDigest != digest ||
+		!store.revokedAt.Equal(now.Add(time.Minute)) ||
+		store.revocationReason != "notification_delivery_failed" {
+		t.Fatalf("revocation store call = %+v", store)
+	}
 }
 
 func TestRecoveryCompletionHashesAndMapsTokenFailures(t *testing.T) {
@@ -201,6 +239,12 @@ type recoveryStoreStub struct {
 	resetCompletedAt        time.Time
 	completion              PasswordResetCompletion
 	completeResetErr        error
+	revokedSecretID         OneTimeSecretID
+	revokedUserID           UserID
+	revokedDigest           SecretDigest
+	revokedAt               time.Time
+	revocationReason        string
+	revokeResetErr          error
 	pendingVerification     PendingEmailVerification
 	findVerificationErr     error
 	verifiedUser            User
@@ -234,6 +278,22 @@ func (store *recoveryStoreStub) CompletePasswordReset(
 	store.completedHash = hash
 	store.resetCompletedAt = completedAt
 	return store.completion, store.completeResetErr
+}
+
+func (store *recoveryStoreStub) RevokePasswordReset(
+	_ context.Context,
+	secretID OneTimeSecretID,
+	userID UserID,
+	digest SecretDigest,
+	revokedAt time.Time,
+	reason string,
+) error {
+	store.revokedSecretID = secretID
+	store.revokedUserID = userID
+	store.revokedDigest = digest
+	store.revokedAt = revokedAt
+	store.revocationReason = reason
+	return store.revokeResetErr
 }
 
 type sequenceRecoveryClock struct {
