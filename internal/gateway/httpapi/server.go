@@ -43,6 +43,7 @@ type serverConfig struct {
 	browserPolicy   *BrowserPolicy
 	identityAPI     *IdentityAPI
 	billingAPI      *BillingAPI
+	academyAPI      *AcademyAPI
 }
 
 func WithIdentityAPI(api *IdentityAPI) Option {
@@ -53,6 +54,10 @@ func WithIdentityAPI(api *IdentityAPI) Option {
 
 func WithBillingAPI(api *BillingAPI) Option {
 	return func(config *serverConfig) { config.billingAPI = api }
+}
+
+func WithAcademyAPI(api *AcademyAPI) Option {
+	return func(config *serverConfig) { config.academyAPI = api }
 }
 
 func WithDependencies(dependencies ...DependencyCheck) Option {
@@ -117,6 +122,11 @@ func NewServer(
 	if config.billingAPI != nil {
 		if err := config.billingAPI.Register(mux); err != nil {
 			logger.Error("Billing routes unavailable", "error", err)
+		}
+	}
+	if config.academyAPI != nil {
+		if err := config.academyAPI.Register(mux); err != nil {
+			logger.Error("Academy routes unavailable", "error", err)
 		}
 	}
 	mux.HandleFunc("/", notFound)

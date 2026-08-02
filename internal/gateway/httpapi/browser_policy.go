@@ -13,9 +13,11 @@ import (
 )
 
 const (
-	DefaultProductionSessionCookieName = "__Host-kybern_session"
-	DefaultLocalSessionCookieName      = "kybern_local_session"
-	CSRFHeaderName                     = "X-CSRF-Token"
+	DefaultProductionSessionCookieName   = "__Host-kybern_session"
+	DefaultLocalSessionCookieName        = "kybern_local_session"
+	DefaultProductionApplicantCookieName = "__Host-kybern_application"
+	DefaultLocalApplicantCookieName      = "kybern_local_application"
+	CSRFHeaderName                       = "X-CSRF-Token"
 
 	encodedBrowserSecretLength = 43
 	maximumTrustedOrigins      = 64
@@ -189,6 +191,59 @@ func (policy *BrowserPolicy) ReadSessionSecret(
 		return "", ErrInvalidSessionCookie
 	}
 	return value, nil
+}
+
+func (policy *BrowserPolicy) WriteApplicantSessionCookie(w http.ResponseWriter, secret string, issuedAt, expiresAt time.Time) error {
+	if err := policy.available(); err != nil {
+		return err
+	}
+	if !validBrowserSecret(secret) || issuedAt.IsZero() || !expiresAt.After(issuedAt) {
+		return ErrInvalidSessionCookie
+	}
+	remaining := math.Ceil(expiresAt.Sub(issuedAt).Seconds())
+	if remaining < 1 || remaining > math.MaxInt32 {
+		return ErrInvalidSessionCookie
+	}
+	http.SetCookie(w, &http.Cookie{Name: policy.applicantCookieName(), Value: secret, Path: "/", Expires: expiresAt.UTC(), MaxAge: int(remaining), Secure: policy.secureCookie, HttpOnly: true, SameSite: policy.sameSite})
+	return nil
+}
+
+func (policy *BrowserPolicy) ReadApplicantSessionSecret(r *http.Request) (string, error) {
+	if err := policy.available(); err != nil {
+		return "", err
+	}
+	if r == nil {
+		return "", ErrMissingSessionCookie
+	}
+	name, value, matches := policy.applicantCookieName(), "", 0
+	for _, cookie := range r.Cookies() {
+		if cookie.Name == name {
+			matches++
+			value = cookie.Value
+		}
+	}
+	if matches == 0 {
+		return "", ErrMissingSessionCookie
+	}
+	if matches != 1 || !validBrowserSecret(value) {
+		return "", ErrInvalidSessionCookie
+	}
+	return value, nil
+}
+
+func (policy *BrowserPolicy) ClearApplicantSessionCookie(w http.ResponseWriter) error {
+	if err := policy.available(); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{Name: policy.applicantCookieName(), Value: "", Path: "/", Expires: time.Unix(1, 0).UTC(), MaxAge: -1, Secure: policy.secureCookie, HttpOnly: true, SameSite: policy.sameSite})
+	return nil
+}
+
+func (policy *BrowserPolicy) applicantCookieName() string {
+	if strings.HasPrefix(policy.sessionCookie, "__Host-") {
+		return DefaultProductionApplicantCookieName
+	}
+	return DefaultLocalApplicantCookieName
 }
 
 // ValidateBrowserMutation enforces the session-bound synchronizer-token

@@ -124,8 +124,11 @@ copying, and the corresponding database/API implementation.
 An `Application` records a stable Identity user selecting one published course
 inside one application-accepting cohort. The normal public journey has no
 administrator approval step. Pending and active Identity users may apply;
-suspended and deactivated users may not. The later anonymous HTTP use case first
-creates or reuses a pending Identity user, then submits the Academy application.
+suspended and deactivated users may not. The ENR-007 passwordless HTTP boundary
+creates or reuses a pending Identity user, verifies email ownership, and issues
+a 24-hour application-only session before any profile data can be read or
+mutated. This preserves credential provisioning after payment without making
+email address alone an authorization credential.
 
 Application-form PII and free-form answers live in a separate one-to-one
 `ApplicationProfile`. They are never copied into Academy events. Starting an
@@ -244,6 +247,14 @@ application per user and course; migration
 `000007_academy_self_service_enrollment` adds the corrected draft and payment
 states, nullable partial-profile fields, reservation integrity, and
 Billing-event idempotency.
+
+ENR-007 publishes public, offset-paginated catalog reads for cohorts currently
+inside their application window and published courses with positive
+server-owned tuition. Application HTTP operations accept either a normal
+Identity session or the email-verified scoped applicant session. CSRF and
+trusted-origin checks apply to both. The contract exposes missing form fields
+and `nextAction`, so a returning learner resumes the same course-scoped record
+and goes directly back to payment when appropriate.
 
 `ConfirmApplicationPayment` is a non-admin Billing boundary. It verifies the
 event payer against the application's stable user, confirms the

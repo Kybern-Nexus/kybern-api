@@ -1,0 +1,207 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Kybern-Nexus/kybern-api/internal/academy"
+	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
+	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
+	"github.com/Kybern-Nexus/kybern-api/migrations"
+)
+
+func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
+	testDatabase := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
+	db := testDatabase.OpenPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	identityPort := academyHTTPIdentityPort{users: identity.NewUserRepository(db)}
+	administration, err := academy.NewPostgreSQLAdministrationService(db, identityPort)
+	if err != nil {
+		t.Fatalf("administration service: %v", err)
+	}
+	applications, err := academy.NewPostgreSQLApplicationEnrollmentService(db, identityPort)
+	if err != nil {
+		t.Fatalf("application service: %v", err)
+	}
+
+	adminID := academy.UserID("91000000-0000-4000-8000-000000000001")
+	instructorID := academy.UserID("91000000-0000-4000-8000-000000000002")
+	now := time.Now().UTC()
+	cohort, err := administration.CreateCohort(ctx, academy.CreateCohortInput{ActorID: adminID, Code: "cohort-two", Name: "Cohort Two", Description: "Live vertical slice", Capacity: 25, ApplicationsOpenAt: now.Add(-time.Hour), ApplicationsCloseAt: now.Add(time.Hour), StartsAt: now.Add(2 * time.Hour), EndsAt: now.Add(30 * 24 * time.Hour)})
+	if err != nil {
+		t.Fatalf("CreateCohort() error = %v", err)
+	}
+	course, _, err := administration.CreateCourse(ctx, academy.CreateCourseInput{ActorID: adminID, CohortID: cohort.ID, LeadInstructor: instructorID, Code: "devops", Name: "DevOps Engineering", Description: "Production DevOps", TuitionAmountMinor: 25_000_000})
+	if err != nil {
+		t.Fatalf("CreateCourse() error = %v", err)
+	}
+	curriculum, err := administration.CreateCurriculum(ctx, academy.CreateCurriculumInput{ActorID: instructorID, CourseID: course.ID})
+	if err != nil {
+		t.Fatalf("CreateCurriculum() error = %v", err)
+	}
+	curriculum, err = administration.SubmitCurriculum(ctx, academy.CurriculumMutationInput{ActorID: instructorID, VersionID: curriculum.ID})
+	if err != nil {
+		t.Fatalf("SubmitCurriculum() error = %v", err)
+	}
+	curriculum, _, err = administration.ApproveCurriculum(ctx, academy.CurriculumMutationInput{ActorID: adminID, VersionID: curriculum.ID})
+	if err != nil {
+		t.Fatalf("ApproveCurriculum() error = %v", err)
+	}
+	if _, err := administration.PublishCourse(ctx, academy.CourseCurriculumInput{ActorID: adminID, CourseID: course.ID, VersionID: curriculum.ID}); err != nil {
+		t.Fatalf("PublishCourse() error = %v", err)
+	}
+	if _, err := administration.OpenCohortApplications(ctx, academy.CohortMutationInput{ActorID: adminID, CohortID: cohort.ID}); err != nil {
+		t.Fatalf("OpenCohortApplications() error = %v", err)
+	}
+
+	recovery, err := identity.NewPostgreSQLRecoveryService(db, identity.DefaultRecoveryConfig())
+	if err != nil {
+		t.Fatalf("recovery service: %v", err)
+	}
+	access, err := identity.NewPostgreSQLApplicantAccessService(db, recovery)
+	if err != nil {
+		t.Fatalf("applicant access service: %v", err)
+	}
+	provider := &academyHTTPPaystackStub{}
+	checkout, err := enrollmentcheckout.NewPostgreSQLService(db, provider)
+	if err != nil {
+		t.Fatalf("checkout service: %v", err)
+	}
+	policy, err := testBrowserPolicy()
+	if err != nil {
+		t.Fatalf("browser policy: %v", err)
+	}
+	middleware := newTestSessionMiddleware(t, &bytes.Buffer{}, &sessionVerifierStub{})
+	api, err := NewAcademyAPI(slog.Default(), middleware, administration, applications, academy.NewPostgreSQLAdministrationStore(db), checkout)
+	if err != nil {
+		t.Fatalf("NewAcademyAPI() error = %v", err)
+	}
+	delivery := newIdentityE2EDelivery()
+	if err := api.ConfigureApplicantAccess(policy, access, delivery); err != nil {
+		t.Fatalf("ConfigureApplicantAccess() error = %v", err)
+	}
+	mux := http.NewServeMux()
+	if err := api.Register(mux); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+
+	catalog := serveAcademyRequest(t, mux, http.MethodGet, "/v1/academy/cohorts/"+string(cohort.ID)+"/courses", "", nil, "")
+	if catalog.Code != http.StatusOK || !strings.Contains(catalog.Body.String(), `"tuitionAmountMinor":25000000`) {
+		t.Fatalf("catalog = %d %s", catalog.Code, catalog.Body.String())
+	}
+
+	requested := serveAcademyRequest(t, mux, http.MethodPost, "/v1/academy/application-access/request", `{"email":"learner@example.com"}`, nil, "")
+	if requested.Code != http.StatusAccepted {
+		t.Fatalf("access request = %d %s", requested.Code, requested.Body.String())
+	}
+	verification, ok := delivery.verificationFor("learner@example.com")
+	if !ok {
+		t.Fatal("verification delivery missing")
+	}
+	confirmed := serveAcademyRequest(t, mux, http.MethodPost, "/v1/academy/application-access/confirm", fmt.Sprintf(`{"token":%q}`, verification.Token.Encoded()), nil, "")
+	if confirmed.Code != http.StatusOK {
+		t.Fatalf("access confirm = %d %s", confirmed.Code, confirmed.Body.String())
+	}
+	var confirmBody struct {
+		Data struct {
+			CSRFToken string `json:"csrfToken"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(confirmed.Body.Bytes(), &confirmBody); err != nil {
+		t.Fatalf("decode access confirmation: %v", err)
+	}
+	var applicantCookie *http.Cookie
+	for _, cookie := range confirmed.Result().Cookies() {
+		if cookie.Name == DefaultLocalApplicantCookieName {
+			applicantCookie = cookie
+		}
+	}
+	if applicantCookie == nil || confirmBody.Data.CSRFToken == "" {
+		t.Fatalf("applicant browser credentials missing: %s", confirmed.Body.String())
+	}
+
+	started := serveAcademyRequest(t, mux, http.MethodPost, "/v1/academy/applications/start", fmt.Sprintf(`{"cohortId":%q,"courseId":%q}`, cohort.ID, course.ID), applicantCookie, confirmBody.Data.CSRFToken)
+	if started.Code != http.StatusOK || !strings.Contains(started.Body.String(), `"nextAction":"complete_application"`) {
+		t.Fatalf("start = %d %s", started.Code, started.Body.String())
+	}
+	applicationID := responseNestedString(t, started.Body.Bytes(), "data", "application", "id")
+	draft := serveAcademyRequest(t, mux, http.MethodPut, "/v1/academy/applications/"+applicationID+"/draft", `{"firstName":"Ada","lastName":"Lovelace","phone":"+2348000000000","currentRole":"Engineer","learningGoal":"Run reliable systems","experienceLevel":"intermediate","hasLaptop":true}`, applicantCookie, confirmBody.Data.CSRFToken)
+	if draft.Code != http.StatusOK || !strings.Contains(draft.Body.String(), `"missingFields":[]`) {
+		t.Fatalf("draft = %d %s", draft.Code, draft.Body.String())
+	}
+	submitted := serveAcademyRequest(t, mux, http.MethodPost, "/v1/academy/applications/"+applicationID+"/submit", "", applicantCookie, confirmBody.Data.CSRFToken)
+	if submitted.Code != http.StatusOK || !strings.Contains(submitted.Body.String(), `"nextAction":"payment_required"`) {
+		t.Fatalf("submit = %d %s", submitted.Code, submitted.Body.String())
+	}
+	firstCheckout := serveAcademyRequest(t, mux, http.MethodPost, "/v1/academy/applications/"+applicationID+"/checkout", "", applicantCookie, confirmBody.Data.CSRFToken)
+	secondCheckout := serveAcademyRequest(t, mux, http.MethodPost, "/v1/academy/applications/"+applicationID+"/checkout", "", applicantCookie, confirmBody.Data.CSRFToken)
+	if firstCheckout.Code != http.StatusOK || secondCheckout.Code != http.StatusOK || provider.calls != 1 || firstCheckout.Body.String() != secondCheckout.Body.String() || !strings.Contains(firstCheckout.Body.String(), `"amountMinor":25000000`) {
+		t.Fatalf("checkout first=%d %s second=%d %s provider calls=%d", firstCheckout.Code, firstCheckout.Body.String(), secondCheckout.Code, secondCheckout.Body.String(), provider.calls)
+	}
+}
+
+type academyHTTPIdentityPort struct{ users *identity.UserRepository }
+
+func (port academyHTTPIdentityPort) IsEligibleApplicant(ctx context.Context, id academy.UserID) (bool, error) {
+	user, err := port.users.FindByID(ctx, identity.UserID(id))
+	return err == nil && (user.Status == identity.UserStatusPending || user.Status == identity.UserStatusActive), err
+}
+func (academyHTTPIdentityPort) HasPermission(context.Context, academy.UserID, string) (bool, error) {
+	return true, nil
+}
+
+type academyHTTPPaystackStub struct{ calls int }
+
+func (stub *academyHTTPPaystackStub) Initialize(_ context.Context, request billing.ProviderInitializationRequest) (billing.ProviderInitialization, error) {
+	stub.calls++
+	return billing.ProviderInitialization{AuthorizationURL: "https://checkout.paystack.com/vertical", AccessCode: "access_vertical", Reference: request.Reference}, nil
+}
+
+func serveAcademyRequest(t *testing.T, handler http.Handler, method, path, body string, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if cookie != nil {
+		request.AddCookie(cookie)
+	}
+	if csrf != "" {
+		request.Header.Set("Origin", "http://localhost:3000")
+		request.Header.Set(CSRFHeaderName, csrf)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder
+}
+func responseNestedString(t *testing.T, body []byte, keys ...string) string {
+	t.Helper()
+	var current any
+	if err := json.Unmarshal(body, &current); err != nil {
+		t.Fatalf("decode JSON: %v", err)
+	}
+	for _, key := range keys {
+		object, ok := current.(map[string]any)
+		if !ok {
+			t.Fatalf("JSON path %v is not an object", keys)
+		}
+		current = object[key]
+	}
+	value, ok := current.(string)
+	if !ok || value == "" {
+		t.Fatalf("JSON path %v = %#v", keys, current)
+	}
+	return value
+}

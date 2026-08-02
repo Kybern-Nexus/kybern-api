@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -9,12 +10,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing/paystack"
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/httpapi"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
@@ -136,12 +139,18 @@ func main() {
 		httpapi.WithBrowserPolicy(browserPolicy),
 		httpapi.WithIdentityAPI(identityAPI),
 	}
-	paystackSecret, _, err := paystack.LoadConfigFromEnvironment()
+	paystackSecret, paystackConfig, err := paystack.LoadConfigFromEnvironment()
 	if err != nil {
 		logger.Error("Paystack configuration failed", "error", err)
 		os.Exit(1)
 	}
+	var checkoutAPI *enrollmentcheckout.Service
 	if paystackSecret != "" {
+		provider, providerErr := paystack.NewClient(paystackSecret, paystackConfig, nil)
+		if providerErr != nil {
+			logger.Error("Paystack client startup failed", "error", providerErr)
+			os.Exit(1)
+		}
 		verifier, err := paystack.NewWebhookVerifier(paystackSecret)
 		if err != nil {
 			logger.Error("Paystack webhook verifier startup failed", "error", err)
@@ -158,12 +167,54 @@ func main() {
 			os.Exit(1)
 		}
 		serverOptions = append(serverOptions, httpapi.WithBillingAPI(billingAPI))
+		checkoutAPI, err = enrollmentcheckout.NewPostgreSQLService(db, provider)
+		if err != nil {
+			logger.Error("Enrollment checkout startup failed", "error", err)
+			os.Exit(1)
+		}
 	} else if strings.EqualFold(cfg.Environment, "production") {
 		logger.Error("Paystack webhook configuration failed", "error", "PAYSTACK_SECRET_KEY is required in production")
 		os.Exit(1)
 	} else {
 		logger.Warn("Paystack webhook disabled", "reason", "PAYSTACK_SECRET_KEY is not configured")
 	}
+	authorization, err := identity.NewPostgreSQLAuthorizationService(db)
+	if err != nil {
+		logger.Error("Academy authorization startup failed", "error", err)
+		os.Exit(1)
+	}
+	academyIdentity := gatewayAcademyIdentity{
+		users: identity.NewUserRepository(db), authorization: authorization,
+	}
+	academyAdministration, err := academy.NewPostgreSQLAdministrationService(db, academyIdentity)
+	if err != nil {
+		logger.Error("Academy administration startup failed", "error", err)
+		os.Exit(1)
+	}
+	academyApplications, err := academy.NewPostgreSQLApplicationEnrollmentService(db, academyIdentity)
+	if err != nil {
+		logger.Error("Academy application startup failed", "error", err)
+		os.Exit(1)
+	}
+	academyAPI, err := httpapi.NewAcademyAPI(
+		logger, sessionMiddleware, academyAdministration, academyApplications,
+		academy.NewPostgreSQLAdministrationStore(db), checkoutAPI,
+	)
+	if err != nil {
+		logger.Error("Academy HTTP API startup failed", "error", err)
+		os.Exit(1)
+	}
+	applicantAccess, err := identity.NewPostgreSQLApplicantAccessService(db, recovery)
+	if err != nil {
+		logger.Error("Applicant access startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureApplicantAccess(browserPolicy, applicantAccess, nil); err != nil {
+		logger.Error("Applicant access HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
+	logger.Warn("Applicant access email delivery disabled", "reason", "a notification adapter is not configured")
+	serverOptions = append(serverOptions, httpapi.WithAcademyAPI(academyAPI))
 	if cfg.RedisURL != "" {
 		redisClient, err := platformredis.Open(cfg.RedisURL)
 		if err != nil {
@@ -235,4 +286,24 @@ func main() {
 	}
 
 	logger.Info("API stopped")
+}
+
+type gatewayAcademyIdentity struct {
+	users         *identity.UserRepository
+	authorization *identity.AuthorizationService
+}
+
+func (port gatewayAcademyIdentity) IsEligibleApplicant(ctx context.Context, userID academy.UserID) (bool, error) {
+	user, err := port.users.FindByID(ctx, identity.UserID(userID))
+	if errors.Is(err, identity.ErrUserNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return user.Status == identity.UserStatusPending || user.Status == identity.UserStatusActive, nil
+}
+
+func (port gatewayAcademyIdentity) HasPermission(ctx context.Context, userID academy.UserID, permission string) (bool, error) {
+	return port.authorization.HasPermission(ctx, identity.UserID(userID), permission)
 }

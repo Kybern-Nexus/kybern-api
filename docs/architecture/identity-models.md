@@ -319,6 +319,29 @@ fail through the same public invalid-verification result. Delivery adapters,
 HTTP/OpenAPI contracts, rate limiting, and business-context security telemetry
 remain with IDN-012, notification work, the Gateway controls, and IDN-013.
 
+## Passwordless applicant sessions
+
+ENR-007 reuses email verification as proof of address before a first-time
+prospective learner receives an application-only browser session. A returning
+verified learner receives a separate, purpose-specific single-use access link,
+so an expired browser session never forces a duplicate application or locks an
+unpaid learner out. The request remains non-enumerating: it creates or reuses a
+pending user, while suspended, deactivated, privileged-invitation, and
+unknown-delivery states do not disclose account existence.
+
+`auth.applicant_sessions` stores independent SHA-256 digests for a 256-bit
+opaque cookie and CSRF secret. Raw values exist only in the confirmation
+response and `Set-Cookie`. Sessions require an active, email-verified user,
+expire after 24 hours, can be explicitly revoked, and authorize only the
+Academy application boundary. They cannot authenticate `/v1/auth`, Identity
+administration, course administration, instructor, or general account routes.
+The normal durable Identity session remains an accepted alternative for an
+existing signed-in user.
+
+`auth.applicant_access_tokens` stores only digests of returning access links.
+Issuing a new link revokes the previous unconsumed link, confirmation consumes
+it atomically, and the link cannot change email-verification or account state.
+
 ## Persistence requirements for IDN-003
 
 The first Identity migration must preserve these rules:

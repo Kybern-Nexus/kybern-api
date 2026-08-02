@@ -27,6 +27,7 @@ type Course struct {
 	Code                         string
 	Name                         string
 	Description                  string
+	TuitionAmountMinor           int64
 	Status                       CourseStatus
 	StatusChangedAt              time.Time
 	PublishedCurriculumVersionID *CurriculumVersionID
@@ -37,13 +38,14 @@ type Course struct {
 }
 
 type NewCourseParams struct {
-	ID             CourseID
-	CohortID       CohortID
-	LeadInstructor CourseInstructorAssignment
-	Code           string
-	Name           string
-	Description    string
-	CreatedAt      time.Time
+	ID                 CourseID
+	CohortID           CohortID
+	LeadInstructor     CourseInstructorAssignment
+	Code               string
+	Name               string
+	Description        string
+	TuitionAmountMinor int64
+	CreatedAt          time.Time
 }
 
 func NewCourse(params NewCourseParams) (Course, error) {
@@ -67,6 +69,7 @@ func NewCourse(params NewCourseParams) (Course, error) {
 		Code:                       params.Code,
 		Name:                       params.Name,
 		Description:                params.Description,
+		TuitionAmountMinor:         params.TuitionAmountMinor,
 		Status:                     CourseStatusDraft,
 		StatusChangedAt:            params.CreatedAt,
 		CreatedAt:                  params.CreatedAt,
@@ -96,6 +99,9 @@ func (course Course) Validate() error {
 	}
 	if err := validateText("course_description", course.Description, false, maxDescriptionLength); err != nil {
 		return err
+	}
+	if course.TuitionAmountMinor < 0 {
+		return invalidField("tuition_amount_minor", "must not be negative")
 	}
 	if !course.Status.valid() {
 		return invalidField("course_status", "is unsupported")

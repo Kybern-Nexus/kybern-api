@@ -72,6 +72,7 @@ const courseProjection = `
     code,
     name,
     description,
+    tuition_amount_minor,
     status,
     status_changed_at,
     published_curriculum_version_id::text,
@@ -1120,16 +1121,16 @@ func insertCourse(
 	return scanCourse(tx.QueryRow(ctx, `
 		INSERT INTO academy.courses (
 		    id, cohort_id, lead_instructor_assignment_id,
-		    code, name, description, status, status_changed_at,
+		    code, name, description, tuition_amount_minor, status, status_changed_at,
 		    published_curriculum_version_id, published_at, archived_at,
 		    created_at, updated_at
 		) VALUES (
-		    $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8,
-		    $9::uuid, $10, $11, $12, $13
+		    $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9,
+		    $10::uuid, $11, $12, $13, $14
 		)
 		RETURNING `+courseProjection,
 		course.ID, course.CohortID, course.LeadInstructorAssignmentID,
-		course.Code, course.Name, course.Description, course.Status,
+		course.Code, course.Name, course.Description, course.TuitionAmountMinor, course.Status,
 		course.StatusChangedAt, course.PublishedCurriculumVersionID,
 		course.PublishedAt, course.ArchivedAt, course.CreatedAt, course.UpdatedAt,
 	))
@@ -1327,7 +1328,7 @@ func scanCourse(row pgx.Row) (Course, error) {
 	var course Course
 	if err := row.Scan(
 		&id, &cohortID, &leadID, &course.Code, &course.Name,
-		&course.Description, &status, &course.StatusChangedAt,
+		&course.Description, &course.TuitionAmountMinor, &status, &course.StatusChangedAt,
 		&publishedCurriculumID, &course.PublishedAt, &course.ArchivedAt,
 		&course.CreatedAt, &course.UpdatedAt,
 	); err != nil {

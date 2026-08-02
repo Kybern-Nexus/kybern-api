@@ -102,6 +102,19 @@ func (delivery *identityE2EDelivery) DeliverEmailVerification(
 	return nil
 }
 
+func (delivery *identityE2EDelivery) DeliverApplicantAccess(
+	_ context.Context,
+	created identity.ApplicantAccessDelivery,
+) error {
+	delivery.mu.Lock()
+	defer delivery.mu.Unlock()
+	delivery.verification[strings.ToLower(created.Email)] = identity.EmailVerificationDelivery{
+		UserID: created.UserID, Email: created.Email, ExpiresAt: created.ExpiresAt,
+		Token: created.Token,
+	}
+	return nil
+}
+
 func (delivery *identityE2EDelivery) invitation(
 	email string,
 ) (identity.CreatedInvitation, bool) {
