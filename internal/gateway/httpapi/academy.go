@@ -1,0 +1,713 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/Kybern-Nexus/kybern-api/internal/academy"
+	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
+	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
+)
+
+const maximumAcademyRequestBytes = 32 * 1024
+
+var ErrInvalidAcademyAPI = errors.New("invalid Gateway Academy API")
+
+type AcademyAdministrationUseCases interface {
+	CreateCohort(context.Context, academy.CreateCohortInput) (academy.Cohort, error)
+	CreateCourse(context.Context, academy.CreateCourseInput) (academy.Course, academy.CourseInstructorAssignment, error)
+	CreateCurriculum(context.Context, academy.CreateCurriculumInput) (academy.CurriculumVersion, error)
+	CloneCurriculum(context.Context, academy.CloneCurriculumInput) (academy.CurriculumVersion, error)
+	SubmitCurriculum(context.Context, academy.CurriculumMutationInput) (academy.CurriculumVersion, error)
+	RequestCurriculumChanges(context.Context, academy.RequestCurriculumChangesInput) (academy.CurriculumVersion, academy.CurriculumReview, error)
+	ApproveCurriculum(context.Context, academy.CurriculumMutationInput) (academy.CurriculumVersion, academy.CurriculumReview, error)
+	PublishCourse(context.Context, academy.CourseCurriculumInput) (academy.Course, error)
+	OpenCohortApplications(context.Context, academy.CohortMutationInput) (academy.Cohort, error)
+}
+
+type AcademyApplicationUseCases interface {
+	StartOrResumeApplication(context.Context, academy.StartOrResumeApplicationInput) (academy.ApplicationProgress, error)
+	GetApplicationProgress(context.Context, academy.UserID, academy.CourseID) (academy.ApplicationProgress, error)
+	SaveApplicationDraft(context.Context, academy.SaveApplicationDraftInput) (academy.ApplicationProgress, error)
+	SubmitApplicationForPayment(context.Context, academy.ApplicationMutationInput) (academy.ApplicationSubmission, error)
+	RenewApplication(context.Context, academy.ApplicationMutationInput) (academy.Application, academy.SeatReservation, error)
+	WithdrawApplication(context.Context, academy.ApplicationMutationInput) (academy.Application, error)
+}
+
+type AcademyCatalogUseCases interface {
+	ListPublicCohorts(context.Context, int, int, time.Time) (academy.PublicCatalogPage[academy.Cohort], error)
+	ListPublicCourses(context.Context, academy.CohortID, int, int, time.Time) (academy.PublicCatalogPage[academy.Course], error)
+}
+
+type EnrollmentCheckoutUseCases interface {
+	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
+}
+
+type ApplicantAccessUseCases interface {
+	RequestVerification(context.Context, string) (*identity.ApplicantAccessDelivery, error)
+	Confirm(context.Context, string) (identity.CreatedApplicantSession, error)
+	Verify(context.Context, string, string, bool) (identity.ApplicantSessionPrincipal, error)
+	Revoke(context.Context, string) error
+}
+
+type ApplicantAccessDelivery interface {
+	Ready(context.Context) error
+	DeliverApplicantAccess(context.Context, identity.ApplicantAccessDelivery) error
+}
+
+type AcademyAPI struct {
+	logger       *slog.Logger
+	sessions     *SessionMiddleware
+	admin        AcademyAdministrationUseCases
+	applications AcademyApplicationUseCases
+	catalog      AcademyCatalogUseCases
+	checkout     EnrollmentCheckoutUseCases
+	policy       *BrowserPolicy
+	access       ApplicantAccessUseCases
+	delivery     ApplicantAccessDelivery
+	clock        func() time.Time
+}
+
+func (api *AcademyAPI) ConfigureApplicantAccess(policy *BrowserPolicy, access ApplicantAccessUseCases, delivery ApplicantAccessDelivery) error {
+	if api == nil || policy == nil || access == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.policy, api.access, api.delivery = policy, access, delivery
+	return nil
+}
+
+func NewAcademyAPI(logger *slog.Logger, sessions *SessionMiddleware, admin AcademyAdministrationUseCases, applications AcademyApplicationUseCases, catalog AcademyCatalogUseCases, checkout EnrollmentCheckoutUseCases) (*AcademyAPI, error) {
+	if logger == nil || sessions == nil || admin == nil || applications == nil || catalog == nil {
+		return nil, ErrInvalidAcademyAPI
+	}
+	return &AcademyAPI{logger: logger, sessions: sessions, admin: admin, applications: applications, catalog: catalog, checkout: checkout, clock: time.Now}, nil
+}
+
+func (api *AcademyAPI) Register(mux *http.ServeMux) error {
+	if api == nil || mux == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.route(mux, "GET /v1/academy/cohorts", http.MethodGet, http.HandlerFunc(api.listCohorts), false)
+	api.route(mux, "GET /v1/academy/cohorts/{cohortID}/courses", http.MethodGet, http.HandlerFunc(api.listCourses), false)
+	api.route(mux, "POST /v1/academy/cohorts", http.MethodPost, http.HandlerFunc(api.createCohort), true)
+	api.route(mux, "POST /v1/academy/cohorts/{cohortID}/courses", http.MethodPost, http.HandlerFunc(api.createCourse), true)
+	api.route(mux, "POST /v1/academy/cohorts/{cohortID}/open-applications", http.MethodPost, http.HandlerFunc(api.openApplications), true)
+	api.route(mux, "POST /v1/academy/courses/{courseID}/curricula", http.MethodPost, http.HandlerFunc(api.createCurriculum), true)
+	api.route(mux, "POST /v1/academy/curricula/{versionID}/submit", http.MethodPost, http.HandlerFunc(api.submitCurriculum), true)
+	api.route(mux, "POST /v1/academy/curricula/{versionID}/reviews", http.MethodPost, http.HandlerFunc(api.reviewCurriculum), true)
+	api.route(mux, "POST /v1/academy/courses/{courseID}/publish", http.MethodPost, http.HandlerFunc(api.publishCourse), true)
+	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
+	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
+	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
+	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/submit", http.HandlerFunc(api.submitApplication), true)
+	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/renew", http.HandlerFunc(api.renewApplication), true)
+	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/withdraw", http.HandlerFunc(api.withdrawApplication), true)
+	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/checkout", http.HandlerFunc(api.initializeCheckout), true)
+	if api.access != nil && api.policy != nil {
+		mux.HandleFunc("POST /v1/academy/application-access/request", api.requestApplicationAccess)
+		mux.HandleFunc("POST /v1/academy/application-access/confirm", api.confirmApplicationAccess)
+		mux.HandleFunc("POST /v1/academy/application-access/logout", api.logoutApplicationAccess)
+		mux.HandleFunc("/v1/academy/application-access/request", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/application-access/confirm", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/application-access/logout", methodNotAllowed(http.MethodPost))
+	}
+	mux.HandleFunc("/v1/academy/cohorts", methodNotAllowed(http.MethodGet, http.MethodPost))
+	mux.HandleFunc("/v1/academy/cohorts/{cohortID}/courses", methodNotAllowed(http.MethodGet, http.MethodPost))
+	for _, path := range []string{
+		"/v1/academy/cohorts/{cohortID}/open-applications",
+		"/v1/academy/courses/{courseID}/curricula",
+		"/v1/academy/curricula/{versionID}/submit",
+		"/v1/academy/curricula/{versionID}/reviews",
+		"/v1/academy/courses/{courseID}/publish",
+		"/v1/academy/applications/start",
+		"/v1/academy/applications/{applicationID}/submit",
+		"/v1/academy/applications/{applicationID}/renew",
+		"/v1/academy/applications/{applicationID}/withdraw",
+		"/v1/academy/applications/{applicationID}/checkout",
+	} {
+		mux.HandleFunc(path, methodNotAllowed(http.MethodPost))
+	}
+	mux.HandleFunc("/v1/academy/applications/progress", methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/v1/academy/applications/{applicationID}/draft", methodNotAllowed(http.MethodPut))
+	return nil
+}
+
+func (api *AcademyAPI) applicationRoute(mux *http.ServeMux, pattern string, handler http.Handler, mutation bool) {
+	protected := api.requireApplication(handler, mutation)
+	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		protected.ServeHTTP(w, r)
+	}))
+}
+
+func (api *AcademyAPI) requireApplication(next http.Handler, mutation bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if api.policy == nil || api.access == nil {
+			if mutation {
+				api.sessions.RequireMutation(next).ServeHTTP(w, r)
+			} else {
+				api.sessions.Require(next).ServeHTTP(w, r)
+			}
+			return
+		}
+		if _, err := api.policy.ReadSessionSecret(r); err == nil || !errors.Is(err, ErrMissingSessionCookie) {
+			if mutation {
+				api.sessions.RequireMutation(next).ServeHTTP(w, r)
+			} else {
+				api.sessions.Require(next).ServeHTTP(w, r)
+			}
+			return
+		}
+		secret, err := api.policy.ReadApplicantSessionSecret(r)
+		if err != nil {
+			WriteError(w, http.StatusUnauthorized, APIError{Code: ErrorCodeAuthenticationRequired, Message: "Authentication is required."})
+			return
+		}
+		csrf := ""
+		if mutation {
+			csrf, err = api.policy.ReadBrowserMutationCSRF(r)
+			if err != nil {
+				WriteError(w, http.StatusForbidden, APIError{Code: "CSRF_VALIDATION_FAILED", Message: "CSRF validation failed."})
+				return
+			}
+		}
+		principal, err := api.access.Verify(r.Context(), secret, csrf, mutation)
+		if errors.Is(err, identity.ErrInvalidApplicantSession) {
+			WriteError(w, http.StatusUnauthorized, APIError{Code: ErrorCodeAuthenticationRequired, Message: "Authentication is required."})
+			return
+		}
+		if err != nil {
+			api.writeError(w, r, "verify_applicant_session", err)
+			return
+		}
+		ctx := gatewayauth.WithPrincipal(r.Context(), gatewayauth.Principal{UserID: string(principal.UserID), SessionID: principal.SessionID})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (api *AcademyAPI) requestApplicationAccess(w http.ResponseWriter, r *http.Request) {
+	var request emailRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	if api.delivery == nil {
+		api.writeError(w, r, "applicant_access_delivery_ready", ErrIdentityDeliveryOffline)
+		return
+	}
+	if err := api.delivery.Ready(r.Context()); err != nil {
+		api.writeError(w, r, "applicant_access_delivery_ready", err)
+		return
+	}
+	delivery, err := api.access.RequestVerification(r.Context(), request.Email)
+	if err != nil {
+		api.writeError(w, r, "request_applicant_access", err)
+		return
+	}
+	if delivery != nil {
+		if err := api.delivery.DeliverApplicantAccess(r.Context(), *delivery); err != nil {
+			api.writeError(w, r, "deliver_applicant_access", err)
+			return
+		}
+	}
+	writeAccepted(w)
+}
+
+func (api *AcademyAPI) confirmApplicationAccess(w http.ResponseWriter, r *http.Request) {
+	var request tokenRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	created, err := api.access.Confirm(r.Context(), request.Token)
+	request.Token = ""
+	if err != nil {
+		api.writeError(w, r, "confirm_applicant_access", err)
+		return
+	}
+	if err := api.policy.WriteApplicantSessionCookie(w, created.Secret, created.CreatedAt, created.ExpiresAt); err != nil {
+		api.writeError(w, r, "write_applicant_cookie", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, map[string]any{"csrfToken": created.CSRF, "sessionExpiresAt": created.ExpiresAt})
+}
+
+func (api *AcademyAPI) logoutApplicationAccess(w http.ResponseWriter, r *http.Request) {
+	secret, err := api.policy.ReadApplicantSessionSecret(r)
+	if err != nil {
+		WriteError(w, http.StatusUnauthorized, APIError{Code: ErrorCodeAuthenticationRequired, Message: "Authentication is required."})
+		return
+	}
+	csrf, err := api.policy.ReadBrowserMutationCSRF(r)
+	if err != nil {
+		WriteError(w, http.StatusForbidden, APIError{Code: "CSRF_VALIDATION_FAILED", Message: "CSRF validation failed."})
+		return
+	}
+	if _, err := api.access.Verify(r.Context(), secret, csrf, true); err != nil {
+		WriteError(w, http.StatusUnauthorized, APIError{Code: ErrorCodeAuthenticationRequired, Message: "Authentication is required."})
+		return
+	}
+	if err := api.access.Revoke(r.Context(), secret); err != nil {
+		api.writeError(w, r, "revoke_applicant_session", err)
+		return
+	}
+	if err := api.policy.ClearApplicantSessionCookie(w); err != nil {
+		api.writeError(w, r, "clear_applicant_cookie", err)
+		return
+	}
+	WriteSuccess(w, http.StatusNoContent, nil)
+}
+
+func (api *AcademyAPI) route(mux *http.ServeMux, pattern, method string, handler http.Handler, mutation bool) {
+	if mutation {
+		handler = api.sessions.RequireMutation(handler)
+	} else if pattern == "GET /v1/academy/applications/progress" {
+		handler = api.sessions.Require(handler)
+	}
+	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		handler.ServeHTTP(w, r)
+	}))
+}
+
+func (api *AcademyAPI) listCohorts(w http.ResponseWriter, r *http.Request) {
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, err := api.catalog.ListPublicCohorts(r.Context(), limit, offset, api.clock().UTC())
+	if err != nil {
+		api.writeError(w, r, "list_cohorts", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, item := range page.Items {
+		items = append(items, cohortResponse(item))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
+func (api *AcademyAPI) listCourses(w http.ResponseWriter, r *http.Request) {
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, err := api.catalog.ListPublicCourses(r.Context(), academy.CohortID(r.PathValue("cohortID")), limit, offset, api.clock().UTC())
+	if err != nil {
+		api.writeError(w, r, "list_courses", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, item := range page.Items {
+		items = append(items, courseResponse(item))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
+type createCohortRequest struct {
+	Code                string    `json:"code"`
+	Name                string    `json:"name"`
+	Description         string    `json:"description"`
+	Capacity            int       `json:"capacity"`
+	ApplicationsOpenAt  time.Time `json:"applicationsOpenAt"`
+	ApplicationsCloseAt time.Time `json:"applicationsCloseAt"`
+	StartsAt            time.Time `json:"startsAt"`
+	EndsAt              time.Time `json:"endsAt"`
+}
+
+func (api *AcademyAPI) createCohort(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var req createCohortRequest
+	if !decodeAcademyJSON(w, r, &req) {
+		return
+	}
+	result, err := api.admin.CreateCohort(r.Context(), academy.CreateCohortInput{ActorID: actor, Code: req.Code, Name: req.Name, Description: req.Description, Capacity: req.Capacity, ApplicationsOpenAt: req.ApplicationsOpenAt, ApplicationsCloseAt: req.ApplicationsCloseAt, StartsAt: req.StartsAt, EndsAt: req.EndsAt})
+	if err != nil {
+		api.writeError(w, r, "create_cohort", err)
+		return
+	}
+	api.logMutation(r, "create_cohort", actor, "cohort_id", result.ID)
+	WriteSuccess(w, http.StatusCreated, cohortResponse(result))
+}
+
+type createCourseRequest struct {
+	LeadInstructorUserID string `json:"leadInstructorUserId"`
+	Code                 string `json:"code"`
+	Name                 string `json:"name"`
+	Description          string `json:"description"`
+	TuitionAmountMinor   int64  `json:"tuitionAmountMinor"`
+}
+
+func (api *AcademyAPI) createCourse(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var req createCourseRequest
+	if !decodeAcademyJSON(w, r, &req) {
+		return
+	}
+	if req.TuitionAmountMinor <= 0 {
+		writeValidation(w)
+		return
+	}
+	course, assignment, err := api.admin.CreateCourse(r.Context(), academy.CreateCourseInput{ActorID: actor, CohortID: academy.CohortID(r.PathValue("cohortID")), LeadInstructor: academy.UserID(req.LeadInstructorUserID), Code: req.Code, Name: req.Name, Description: req.Description, TuitionAmountMinor: req.TuitionAmountMinor})
+	if err != nil {
+		api.writeError(w, r, "create_course", err)
+		return
+	}
+	api.logMutation(r, "create_course", actor, "course_id", course.ID)
+	WriteSuccess(w, http.StatusCreated, map[string]any{"course": courseResponse(course), "leadInstructorAssignment": assignmentResponse(assignment)})
+}
+
+func (api *AcademyAPI) openApplications(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.admin.OpenCohortApplications(r.Context(), academy.CohortMutationInput{ActorID: actor, CohortID: academy.CohortID(r.PathValue("cohortID"))})
+	if err != nil {
+		api.writeError(w, r, "open_applications", err)
+		return
+	}
+	api.logMutation(r, "open_applications", actor, "cohort_id", result.ID)
+	WriteSuccess(w, http.StatusOK, cohortResponse(result))
+}
+
+type createCurriculumRequest struct {
+	SourceVersionID string `json:"sourceVersionId,omitempty"`
+}
+
+func (api *AcademyAPI) createCurriculum(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var req createCurriculumRequest
+	if !decodeAcademyJSON(w, r, &req) {
+		return
+	}
+	var result academy.CurriculumVersion
+	var err error
+	if req.SourceVersionID == "" {
+		result, err = api.admin.CreateCurriculum(r.Context(), academy.CreateCurriculumInput{ActorID: actor, CourseID: academy.CourseID(r.PathValue("courseID"))})
+	} else {
+		result, err = api.admin.CloneCurriculum(r.Context(), academy.CloneCurriculumInput{ActorID: actor, CourseID: academy.CourseID(r.PathValue("courseID")), SourceVersion: academy.CurriculumVersionID(req.SourceVersionID)})
+	}
+	if err != nil {
+		api.writeError(w, r, "create_curriculum", err)
+		return
+	}
+	api.logMutation(r, "create_curriculum", actor, "curriculum_version_id", result.ID)
+	WriteSuccess(w, http.StatusCreated, curriculumResponse(result))
+}
+
+func (api *AcademyAPI) submitCurriculum(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.admin.SubmitCurriculum(r.Context(), academy.CurriculumMutationInput{ActorID: actor, VersionID: academy.CurriculumVersionID(r.PathValue("versionID"))})
+	if err != nil {
+		api.writeError(w, r, "submit_curriculum", err)
+		return
+	}
+	api.logMutation(r, "submit_curriculum", actor, "curriculum_version_id", result.ID)
+	WriteSuccess(w, http.StatusOK, curriculumResponse(result))
+}
+
+type reviewCurriculumRequest struct {
+	Decision string `json:"decision"`
+	Feedback string `json:"feedback,omitempty"`
+}
+
+func (api *AcademyAPI) reviewCurriculum(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var req reviewCurriculumRequest
+	if !decodeAcademyJSON(w, r, &req) {
+		return
+	}
+	var version academy.CurriculumVersion
+	var review academy.CurriculumReview
+	var err error
+	switch req.Decision {
+	case "approved":
+		version, review, err = api.admin.ApproveCurriculum(r.Context(), academy.CurriculumMutationInput{ActorID: actor, VersionID: academy.CurriculumVersionID(r.PathValue("versionID"))})
+	case "changes_requested":
+		version, review, err = api.admin.RequestCurriculumChanges(r.Context(), academy.RequestCurriculumChangesInput{ActorID: actor, VersionID: academy.CurriculumVersionID(r.PathValue("versionID")), Feedback: req.Feedback})
+	default:
+		writeValidation(w)
+		return
+	}
+	if err != nil {
+		api.writeError(w, r, "review_curriculum", err)
+		return
+	}
+	api.logMutation(r, "review_curriculum", actor, "curriculum_version_id", version.ID)
+	WriteSuccess(w, http.StatusOK, map[string]any{"version": curriculumResponse(version), "review": reviewResponse(review)})
+}
+
+type publishCourseRequest struct {
+	CurriculumVersionID string `json:"curriculumVersionId"`
+}
+
+func (api *AcademyAPI) publishCourse(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var req publishCourseRequest
+	if !decodeAcademyJSON(w, r, &req) {
+		return
+	}
+	result, err := api.admin.PublishCourse(r.Context(), academy.CourseCurriculumInput{ActorID: actor, CourseID: academy.CourseID(r.PathValue("courseID")), VersionID: academy.CurriculumVersionID(req.CurriculumVersionID)})
+	if err != nil {
+		api.writeError(w, r, "publish_course", err)
+		return
+	}
+	api.logMutation(r, "publish_course", actor, "course_id", result.ID)
+	WriteSuccess(w, http.StatusOK, courseResponse(result))
+}
+
+type startApplicationRequest struct {
+	CohortID string `json:"cohortId"`
+	CourseID string `json:"courseId"`
+}
+
+func (api *AcademyAPI) startApplication(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var req startApplicationRequest
+	if !decodeAcademyJSON(w, r, &req) {
+		return
+	}
+	result, err := api.applications.StartOrResumeApplication(r.Context(), academy.StartOrResumeApplicationInput{ApplicantID: actor, CohortID: academy.CohortID(req.CohortID), CourseID: academy.CourseID(req.CourseID)})
+	if err != nil {
+		api.writeError(w, r, "start_application", err)
+		return
+	}
+	api.logMutation(r, "start_application", actor, "application_id", result.Application.ID)
+	WriteSuccess(w, http.StatusOK, progressResponse(result))
+}
+
+func (api *AcademyAPI) applicationProgress(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.applications.GetApplicationProgress(r.Context(), actor, academy.CourseID(r.URL.Query().Get("courseId")))
+	if err != nil {
+		api.writeError(w, r, "application_progress", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, progressResponse(result))
+}
+
+type profileRequest struct {
+	FirstName       string `json:"firstName"`
+	LastName        string `json:"lastName"`
+	Phone           string `json:"phone"`
+	CurrentRole     string `json:"currentRole"`
+	LearningGoal    string `json:"learningGoal"`
+	ExperienceLevel string `json:"experienceLevel"`
+	HasLaptop       *bool  `json:"hasLaptop"`
+}
+
+func (req profileRequest) input() academy.ApplicationProfileInput {
+	return academy.ApplicationProfileInput{FirstName: req.FirstName, LastName: req.LastName, Phone: req.Phone, CurrentRole: req.CurrentRole, LearningGoal: req.LearningGoal, ExperienceLevel: req.ExperienceLevel, HasLaptop: req.HasLaptop}
+}
+
+func (api *AcademyAPI) saveDraft(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var req profileRequest
+	if !decodeAcademyJSON(w, r, &req) {
+		return
+	}
+	result, err := api.applications.SaveApplicationDraft(r.Context(), academy.SaveApplicationDraftInput{ActorID: actor, ApplicationID: academy.ApplicationID(r.PathValue("applicationID")), Profile: req.input()})
+	if err != nil {
+		api.writeError(w, r, "save_application_draft", err)
+		return
+	}
+	api.logMutation(r, "save_application_draft", actor, "application_id", result.Application.ID)
+	WriteSuccess(w, http.StatusOK, progressResponse(result))
+}
+
+func (api *AcademyAPI) submitApplication(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.applications.SubmitApplicationForPayment(r.Context(), academy.ApplicationMutationInput{ActorID: actor, ApplicationID: academy.ApplicationID(r.PathValue("applicationID"))})
+	if err != nil {
+		api.writeError(w, r, "submit_application", err)
+		return
+	}
+	api.logMutation(r, "submit_application", actor, "application_id", result.Application.ID)
+	WriteSuccess(w, http.StatusOK, submissionResponse(result))
+}
+func (api *AcademyAPI) renewApplication(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	application, reservation, err := api.applications.RenewApplication(r.Context(), academy.ApplicationMutationInput{ActorID: actor, ApplicationID: academy.ApplicationID(r.PathValue("applicationID"))})
+	if err != nil {
+		api.writeError(w, r, "renew_application", err)
+		return
+	}
+	api.logMutation(r, "renew_application", actor, "application_id", application.ID)
+	WriteSuccess(w, http.StatusOK, map[string]any{"application": applicationResponse(application), "reservation": reservationResponse(reservation), "nextAction": academy.ApplicationNextActionPaymentRequired})
+}
+func (api *AcademyAPI) withdrawApplication(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	application, err := api.applications.WithdrawApplication(r.Context(), academy.ApplicationMutationInput{ActorID: actor, ApplicationID: academy.ApplicationID(r.PathValue("applicationID"))})
+	if err != nil {
+		api.writeError(w, r, "withdraw_application", err)
+		return
+	}
+	api.logMutation(r, "withdraw_application", actor, "application_id", application.ID)
+	WriteSuccess(w, http.StatusOK, applicationResponse(application))
+}
+
+func (api *AcademyAPI) initializeCheckout(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	if api.checkout == nil {
+		api.writeError(w, r, "initialize_checkout", enrollmentcheckout.ErrUnavailable)
+		return
+	}
+	result, err := api.checkout.Initialize(r.Context(), actor, academy.ApplicationID(r.PathValue("applicationID")))
+	if err != nil {
+		api.writeError(w, r, "initialize_checkout", err)
+		return
+	}
+	api.logMutation(r, "initialize_checkout", actor, "application_id", r.PathValue("applicationID"))
+	WriteSuccess(w, http.StatusOK, map[string]any{"paymentId": result.Payment.ID, "transactionId": result.Transaction.ID, "amountMinor": result.Transaction.Amount.MinorUnits, "currency": result.Transaction.Amount.Currency, "authorizationUrl": result.Checkout.AuthorizationURL, "provider": result.Checkout.Provider})
+}
+
+func principalUser(w http.ResponseWriter, r *http.Request) (academy.UserID, bool) {
+	principal, ok := gatewayauth.PrincipalFromContext(r.Context())
+	if !ok {
+		WriteError(w, http.StatusServiceUnavailable, authenticationUnavailableError())
+		return "", false
+	}
+	return academy.UserID(principal.UserID), true
+}
+
+func parsePage(w http.ResponseWriter, r *http.Request) (int, int, bool) {
+	limit, offset := 20, 0
+	var err error
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		limit, err = strconv.Atoi(raw)
+	}
+	if err == nil {
+		if raw := r.URL.Query().Get("offset"); raw != "" {
+			offset, err = strconv.Atoi(raw)
+		}
+	}
+	if err != nil || limit < 1 || limit > 100 || offset < 0 || offset > 1_000_000 {
+		writeValidation(w)
+		return 0, 0, false
+	}
+	return limit, offset, true
+}
+func pageMeta(total, limit, offset int) map[string]int {
+	return map[string]int{"total": total, "limit": limit, "offset": offset}
+}
+
+func decodeAcademyJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	if r.ContentLength > maximumAcademyRequestBytes {
+		WriteError(w, http.StatusRequestEntityTooLarge, APIError{Code: "PAYLOAD_TOO_LARGE", Message: "The request payload is too large."})
+		return false
+	}
+	return decodeIdentityJSON(w, r, target)
+}
+func writeValidation(w http.ResponseWriter) {
+	WriteError(w, http.StatusBadRequest, APIError{Code: "VALIDATION_FAILED", Message: "The request is invalid."})
+}
+
+func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	switch {
+	case errors.Is(err, academy.ErrInvalidModel), errors.Is(err, identity.ErrInvalidModel):
+		writeValidation(w)
+	case errors.Is(err, identity.ErrInvalidEmailVerification):
+		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
+	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrApplicationNotFound):
+		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
+		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
+	case errors.Is(err, billing.ErrPaymentProviderRejected):
+		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})
+	default:
+		api.logger.Error("academy HTTP operation unavailable", append(requestLogAttributes(r), "operation", operation, "error", fmt.Errorf("%w", err))...)
+		WriteError(w, http.StatusServiceUnavailable, APIError{Code: "ACADEMY_UNAVAILABLE", Message: "Academy is temporarily unavailable."})
+	}
+}
+
+func (api *AcademyAPI) logMutation(r *http.Request, operation string, actor academy.UserID, resourceKey string, resource any) {
+	api.logger.Info("academy HTTP mutation", append(requestLogAttributes(r), "operation", operation, "actor_id", actor, resourceKey, resource)...)
+}
+
+func cohortResponse(value academy.Cohort) map[string]any {
+	return map[string]any{"id": value.ID, "code": value.Code, "name": value.Name, "description": value.Description, "status": value.Status, "capacity": value.Capacity, "applicationsOpenAt": value.ApplicationsOpenAt, "applicationsCloseAt": value.ApplicationsCloseAt, "startsAt": value.StartsAt, "endsAt": value.EndsAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+}
+func courseResponse(value academy.Course) map[string]any {
+	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "leadInstructorAssignmentId": value.LeadInstructorAssignmentID, "code": value.Code, "name": value.Name, "description": value.Description, "tuitionAmountMinor": value.TuitionAmountMinor, "currency": billing.CurrencyNGN, "status": value.Status, "publishedCurriculumVersionId": value.PublishedCurriculumVersionID, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+}
+func assignmentResponse(value academy.CourseInstructorAssignment) map[string]any {
+	return map[string]any{"id": value.ID, "courseId": value.CourseID, "instructorUserId": value.InstructorUserID, "role": value.Role, "assignedAt": value.AssignedAt}
+}
+func curriculumResponse(value academy.CurriculumVersion) map[string]any {
+	return map[string]any{"id": value.ID, "courseId": value.CourseID, "versionNumber": value.VersionNumber, "sourceVersionId": value.SourceVersionID, "createdByUserId": value.CreatedByUserID, "status": value.Status, "submittedAt": value.SubmittedAt, "latestReviewId": value.LatestReviewID, "approvedAt": value.ApprovedAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+}
+func reviewResponse(value academy.CurriculumReview) map[string]any {
+	return map[string]any{"id": value.ID, "curriculumVersionId": value.CurriculumVersionID, "decision": value.Decision, "reviewerUserId": value.ReviewerUserID, "feedback": value.Feedback, "decidedAt": value.DecidedAt}
+}
+func applicationResponse(value academy.Application) map[string]any {
+	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "courseId": value.CourseID, "status": value.Status, "startedAt": value.StartedAt, "submittedAt": value.SubmittedAt, "paymentConfirmedAt": value.PaymentConfirmedAt, "expiredAt": value.ExpiredAt, "withdrawnAt": value.WithdrawnAt, "updatedAt": value.UpdatedAt}
+}
+func profileResponse(value academy.ApplicationProfile) map[string]any {
+	return map[string]any{"firstName": value.FirstName, "lastName": value.LastName, "phone": value.Phone, "currentRole": value.CurrentRole, "learningGoal": value.LearningGoal, "experienceLevel": value.ExperienceLevel, "hasLaptop": value.HasLaptop, "updatedAt": value.UpdatedAt}
+}
+func reservationResponse(value academy.SeatReservation) map[string]any {
+	return map[string]any{"id": value.ID, "status": value.Status, "reservedAt": value.ReservedAt, "expiresAt": value.ExpiresAt, "confirmedAt": value.ConfirmedAt, "expiredAt": value.ExpiredAt, "releasedAt": value.ReleasedAt}
+}
+func enrollmentResponse(value academy.Enrollment) map[string]any {
+	return map[string]any{"id": value.ID, "status": value.Status, "activatedAt": value.ActivatedAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+}
+func progressResponse(value academy.ApplicationProgress) map[string]any {
+	result := map[string]any{"application": applicationResponse(value.Application), "profile": profileResponse(value.Profile), "missingFields": value.MissingFields, "nextAction": value.NextAction}
+	if value.Reservation != nil {
+		result["reservation"] = reservationResponse(*value.Reservation)
+	}
+	if value.Enrollment != nil {
+		result["enrollment"] = enrollmentResponse(*value.Enrollment)
+	}
+	return result
+}
+func submissionResponse(value academy.ApplicationSubmission) map[string]any {
+	return map[string]any{"application": applicationResponse(value.Application), "profile": profileResponse(value.Profile), "reservation": reservationResponse(value.Reservation), "nextAction": academy.ApplicationNextActionPaymentRequired}
+}

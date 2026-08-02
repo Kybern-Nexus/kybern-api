@@ -49,6 +49,11 @@ Rules:
   receipts used to make successful-charge processing database-idempotent.
 - `000011_identity_student_role` installs the fixed `academy.student` system
   role required by paid-enrollment Identity provisioning.
+- `000012_academy_course_tuition` adds the server-owned NGN minor-unit price
+  used when Billing initializes an enrollment checkout.
+- `000013_identity_applicant_sessions` adds short-lived, email-verified,
+  application-only browser sessions and returning access links for prospective
+  learners without passwords.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -127,6 +132,20 @@ data or permissions; course access remains an Academy enrollment decision.
 Rolling it back deletes only that exact system role. PostgreSQL intentionally
 rejects the rollback while student assignments still reference it, preventing
 silent privilege-history loss.
+
+Migration `000012` adds a non-negative tuition amount to each course. Existing
+pre-contract rows and non-HTTP maintenance inserts default safely to zero, while the HTTP administration
+boundary requires a positive value for every newly created course and the
+checkout boundary refuses zero-priced legacy rows. Rolling it back removes only
+that price column and its constraint.
+
+Migration `000013` stores only SHA-256 digests of independent applicant-session,
+CSRF, and returning access-link secrets. Sessions are limited to the application
+HTTP boundary, expire after 24 hours, and require an active email-verified
+Identity user. Returning links are single-use, independently expiring, and
+replace any earlier unconsumed link. Neither mechanism can authenticate
+administrator, instructor, or general account routes. Rolling the migration
+back removes only these scoped sessions and access links.
 
 ## PostgreSQL validation
 

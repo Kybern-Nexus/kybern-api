@@ -21,6 +21,14 @@ tags:
     description: Non-enumerating password reset and email verification workflows.
   - name: Billing Webhooks
     description: Signed provider callbacks handled outside browser authentication.
+  - name: Academy Catalog
+    description: Public cohorts and priced courses currently accepting applications.
+  - name: Academy Administration
+    description: Permission-checked cohort, course, instructor, and curriculum operations.
+  - name: Applications
+    description: Authenticated, resumable application and seat-reservation workflows.
+  - name: Billing Checkout
+    description: Server-priced Paystack checkout initialization for a held seat.
 paths:
   /healthz:
     parameters:
@@ -170,6 +178,469 @@ paths:
                 type: string
         "429":
           $ref: "#/components/responses/RateLimitExceeded"
+  /v1/academy/cohorts:
+    get:
+      tags: [Academy Catalog]
+      operationId: listOpenCohorts
+      summary: List cohorts currently accepting applications
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: A stable page ordered by start time and cohort ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohortListSuccess"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/AcademyUnavailable"
+    post:
+      tags: [Academy Administration]
+      operationId: createCohort
+      summary: Create a draft cohort
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCohortRequest"
+      responses:
+        "201":
+          description: The draft cohort was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohortSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/cohorts/{cohortID}/courses:
+    parameters:
+      - $ref: "#/components/parameters/CohortID"
+    get:
+      tags: [Academy Catalog]
+      operationId: listOpenCohortCourses
+      summary: List published, positively priced courses in an open cohort
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: A stable page ordered by course name and ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseListSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    post:
+      tags: [Academy Administration]
+      operationId: createCourse
+      summary: Create a draft course with its required lead and server-owned tuition
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCourseRequest"
+      responses:
+        "201":
+          description: The course and lead assignment were created atomically.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseCreationSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/cohorts/{cohortID}/open-applications:
+    parameters:
+      - $ref: "#/components/parameters/CohortID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Administration]
+      operationId: openCohortApplications
+      summary: Open a cohort after at least one course is published
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The cohort now accepts applications inside its configured window.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohortSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/courses/{courseID}/curricula:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Administration]
+      operationId: createCurriculumVersion
+      summary: Create a blank draft or clone an approved source as a new draft
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCurriculumRequest"
+      responses:
+        "201":
+          description: A new independent draft curriculum version was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurriculumSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/curricula/{versionID}/submit:
+    parameters:
+      - $ref: "#/components/parameters/CurriculumVersionID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Administration]
+      operationId: submitCurriculumVersion
+      summary: Submit an instructor-owned curriculum for review
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The version is in review.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurriculumSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/curricula/{versionID}/reviews:
+    parameters:
+      - $ref: "#/components/parameters/CurriculumVersionID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Administration]
+      operationId: reviewCurriculumVersion
+      summary: Approve a curriculum or request changes
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewCurriculumRequest" }
+      responses:
+        "200":
+          description: The immutable review and updated version were committed atomically.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurriculumReviewSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/courses/{courseID}/publish:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Administration]
+      operationId: publishCourse
+      summary: Publish a course with an approved curriculum
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishCourseRequest" }
+      responses:
+        "200":
+          description: The course is published.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CourseSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/application-access/request:
+    post:
+      tags: [Applications]
+      operationId: requestApplicationAccess
+      summary: Request a one-time email link for passwordless application access
+      description: >-
+        Creates or reuses a pending Identity subject without revealing whether
+        the email already exists. First-time applicants verify the address;
+        returning verified applicants receive a purpose-specific access link.
+        Suspended and deactivated subjects receive the same accepted response
+        without a delivery.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/Accepted" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/application-access/confirm:
+    post:
+      tags: [Applications]
+      operationId: confirmApplicationAccess
+      summary: Exchange a one-time email token for a scoped applicant session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TokenRequest" }
+      responses:
+        "200":
+          description: Email ownership or returning access was verified and the application-only cookie was written.
+          headers:
+            Set-Cookie:
+              description: Opaque HttpOnly applicant-session cookie.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicantSessionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/application-access/logout:
+    post:
+      tags: [Applications]
+      operationId: logoutApplicationAccess
+      summary: Revoke the scoped applicant session and clear its cookie
+      security:
+        - applicantCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "204":
+          description: The applicant session was revoked and its cookie cleared.
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/start:
+    post:
+      tags: [Applications]
+      operationId: startOrResumeApplication
+      summary: Start or resume the authenticated user's course-scoped application
+      description: Repeated requests reuse the same application and never create duplicates.
+      security:
+        - sessionCookie: []
+        - applicantCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartApplicationRequest" }
+      responses:
+        "200":
+          description: Current application progress and the next business action.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationProgressSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/progress:
+    get:
+      tags: [Applications]
+      operationId: getApplicationProgress
+      summary: Resume the authenticated user's application by course
+      security:
+        - sessionCookie: []
+        - applicantCookie: []
+      parameters:
+        - name: courseId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Saved profile, missing fields, reservation or enrollment, and next action.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationProgressSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/{applicationID}/draft:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+      - $ref: "#/components/parameters/CSRFToken"
+    put:
+      tags: [Applications]
+      operationId: saveApplicationDraft
+      summary: Replace the authenticated applicant's saved form snapshot
+      security:
+        - sessionCookie: []
+        - applicantCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplicationProfileInput" }
+      responses:
+        "200":
+          description: The draft was saved and missing fields were recalculated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationProgressSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/{applicationID}/submit:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Applications]
+      operationId: submitApplicationForPayment
+      summary: Validate the complete form and hold a bounded seat
+      security: [{ sessionCookie: [] }, { applicantCookie: [] }]
+      responses:
+        "200":
+          description: The seat is held and payment is the next action.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationSubmissionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/{applicationID}/renew:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Applications]
+      operationId: renewApplicationReservation
+      summary: Create a new bounded seat hold for an expired application
+      security: [{ sessionCookie: [] }, { applicantCookie: [] }]
+      responses:
+        "200":
+          description: A new reservation was created for the same application.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationSubmissionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/{applicationID}/withdraw:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Applications]
+      operationId: withdrawApplication
+      summary: Withdraw a payment-pending application and release its seat
+      security: [{ sessionCookie: [] }, { applicantCookie: [] }]
+      responses:
+        "200":
+          description: The application was withdrawn.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/{applicationID}/checkout:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Billing Checkout]
+      operationId: initializeEnrollmentCheckout
+      summary: Initialize or resume a server-priced Paystack checkout
+      description: >-
+        The Gateway derives the payer email and positive NGN amount from
+        trusted Identity, Academy, and course records. No client amount or
+        email is accepted.
+      security: [{ sessionCookie: [] }, { applicantCookie: [] }]
+      responses:
+        "200":
+          description: A reusable active checkout. Repeated calls return the same stored session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckoutSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "502":
+          description: Paystack rejected the initialization request.
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/billing/webhooks/paystack:
     post:
       tags: [Billing Webhooks]
@@ -578,6 +1049,14 @@ components:
       description: >-
         Opaque HttpOnly session cookie. Deployments may configure a different
         cookie name; browser clients receive it through Set-Cookie.
+    applicantCookie:
+      type: apiKey
+      in: cookie
+      name: kybern_local_application
+      description: >-
+        Opaque HttpOnly, email-verified, application-only session. It cannot
+        authenticate general account or privileged routes. Deployments use a
+        __Host- prefixed name in production.
   parameters:
     TraceParent:
       name: traceparent
@@ -607,6 +1086,36 @@ components:
       description: Session-bound 256-bit base64url synchronizer token.
       schema:
         $ref: "#/components/schemas/OpaqueSecret"
+    PageLimit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    PageOffset:
+      name: offset
+      in: query
+      required: false
+      schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+    CohortID:
+      name: cohortID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CourseID:
+      name: courseID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CurriculumVersionID:
+      name: versionID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ApplicationID:
+      name: applicationID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   headers:
     RequestID:
       description: Request correlation identifier generated or preserved by the Gateway.
@@ -703,6 +1212,24 @@ components:
             error:
               code: VALIDATION_FAILED
               message: The request is invalid.
+    AcademyConflict:
+      description: The Academy resource changed or conflicts with the requested lifecycle action.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            error:
+              code: ACADEMY_CONFLICT
+              message: Academy state changed or conflicts with this request.
+    AcademyUnavailable:
+      description: Academy, Billing checkout, or a required dependency is temporarily unavailable.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            error:
+              code: ACADEMY_UNAVAILABLE
+              message: Academy is temporarily unavailable.
     UnsupportedMediaType:
       description: The request body is not JSON.
       content:
@@ -794,6 +1321,310 @@ components:
           schema:
             $ref: "#/components/schemas/AcceptedSuccess"
   schemas:
+    UUID:
+      type: string
+      format: uuid
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [total, limit, offset]
+      properties:
+        total: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0 }
+    Cohort:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, description, status, capacity, applicationsOpenAt, applicationsCloseAt, startsAt, endsAt, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        code: { type: string, pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: string, maxLength: 4000 }
+        status: { type: string, enum: [draft, accepting_applications, applications_closed, active, completed, cancelled] }
+        capacity: { type: integer, minimum: 1, maximum: 10000 }
+        applicationsOpenAt: { type: string, format: date-time }
+        applicationsCloseAt: { type: string, format: date-time }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Course:
+      type: object
+      additionalProperties: false
+      required: [id, cohortId, leadInstructorAssignmentId, code, name, description, tuitionAmountMinor, currency, status, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        leadInstructorAssignmentId: { $ref: "#/components/schemas/UUID" }
+        code: { type: string, maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: string, maxLength: 4000 }
+        tuitionAmountMinor: { type: integer, format: int64, minimum: 0, description: NGN minor units (kobo). Public catalog values are always positive. }
+        currency: { type: string, const: NGN }
+        status: { type: string, enum: [draft, published, archived] }
+        publishedCurriculumVersionId: { $ref: "#/components/schemas/UUID" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    InstructorAssignment:
+      type: object
+      additionalProperties: false
+      required: [id, courseId, instructorUserId, role, assignedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        instructorUserId: { $ref: "#/components/schemas/UUID" }
+        role: { type: string, enum: [lead, assistant] }
+        assignedAt: { type: string, format: date-time }
+    CurriculumVersion:
+      type: object
+      additionalProperties: false
+      required: [id, courseId, versionNumber, createdByUserId, status, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        versionNumber: { type: integer, minimum: 1 }
+        sourceVersionId: { $ref: "#/components/schemas/UUID" }
+        createdByUserId: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [draft, in_review, changes_requested, approved] }
+        submittedAt: { type: string, format: date-time }
+        latestReviewId: { $ref: "#/components/schemas/UUID" }
+        approvedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CurriculumReview:
+      type: object
+      additionalProperties: false
+      required: [id, curriculumVersionId, decision, reviewerUserId, feedback, decidedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        curriculumVersionId: { $ref: "#/components/schemas/UUID" }
+        decision: { type: string, enum: [approved, changes_requested] }
+        reviewerUserId: { $ref: "#/components/schemas/UUID" }
+        feedback: { type: string, maxLength: 500 }
+        decidedAt: { type: string, format: date-time }
+    Application:
+      type: object
+      additionalProperties: false
+      required: [id, cohortId, courseId, status, startedAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [draft, abandoned, payment_pending, seat_confirmed, expired, withdrawn] }
+        startedAt: { type: string, format: date-time }
+        submittedAt: { type: string, format: date-time }
+        paymentConfirmedAt: { type: string, format: date-time }
+        expiredAt: { type: string, format: date-time }
+        withdrawnAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ApplicationProfile:
+      allOf:
+        - $ref: "#/components/schemas/ApplicationProfileInput"
+        - type: object
+          required: [updatedAt]
+          properties:
+            updatedAt: { type: string, format: date-time }
+    SeatReservation:
+      type: object
+      additionalProperties: false
+      required: [id, status, reservedAt, expiresAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [held, confirmed, expired, released] }
+        reservedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        confirmedAt: { type: string, format: date-time }
+        expiredAt: { type: string, format: date-time }
+        releasedAt: { type: string, format: date-time }
+    Enrollment:
+      type: object
+      additionalProperties: false
+      required: [id, status, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [pending, active, suspended, completed, cancelled] }
+        activatedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ApplicationProgress:
+      type: object
+      additionalProperties: false
+      required: [application, profile, missingFields, nextAction]
+      properties:
+        application: { $ref: "#/components/schemas/Application" }
+        profile: { $ref: "#/components/schemas/ApplicationProfile" }
+        reservation: { $ref: "#/components/schemas/SeatReservation" }
+        enrollment: { $ref: "#/components/schemas/Enrollment" }
+        missingFields:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [first_name, last_name, phone, current_role, learning_goal, experience_level, has_laptop] }
+        nextAction: { type: string, enum: [complete_application, continue_to_payment, restart_application, payment_required, renew_payment_window, access_provisioning, enrolled, withdrawn] }
+    CreateCohortRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name, description, capacity, applicationsOpenAt, applicationsCloseAt, startsAt, endsAt]
+      properties:
+        code: { type: string, maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: string, maxLength: 4000 }
+        capacity: { type: integer, minimum: 1, maximum: 10000 }
+        applicationsOpenAt: { type: string, format: date-time }
+        applicationsCloseAt: { type: string, format: date-time }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+    CreateCourseRequest:
+      type: object
+      additionalProperties: false
+      required: [leadInstructorUserId, code, name, description, tuitionAmountMinor]
+      properties:
+        leadInstructorUserId: { $ref: "#/components/schemas/UUID" }
+        code: { type: string, maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: string, maxLength: 4000 }
+        tuitionAmountMinor: { type: integer, format: int64, minimum: 1 }
+    CreateCurriculumRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        sourceVersionId: { $ref: "#/components/schemas/UUID" }
+    ReviewCurriculumRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approved, changes_requested] }
+        feedback: { type: string, maxLength: 500 }
+    PublishCourseRequest:
+      type: object
+      additionalProperties: false
+      required: [curriculumVersionId]
+      properties:
+        curriculumVersionId: { $ref: "#/components/schemas/UUID" }
+    StartApplicationRequest:
+      type: object
+      additionalProperties: false
+      required: [cohortId, courseId]
+      properties:
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+    ApplicationProfileInput:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, phone, currentRole, learningGoal, experienceLevel, hasLaptop]
+      properties:
+        firstName: { type: string, maxLength: 120 }
+        lastName: { type: string, maxLength: 120 }
+        phone: { type: string, maxLength: 32 }
+        currentRole: { type: string, maxLength: 160 }
+        learningGoal: { type: string, maxLength: 2000 }
+        experienceLevel: { type: string, maxLength: 64 }
+        hasLaptop: { type: [boolean, "null"] }
+    CohortSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Cohort" } }
+    CourseSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Course" } }
+    CurriculumSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/CurriculumVersion" } }
+    ApplicationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Application" } }
+    ApplicationProgressSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/ApplicationProgress" } }
+    CohortListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Cohort" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    CourseListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Course" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    CourseCreationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [course, leadInstructorAssignment]
+          properties:
+            course: { $ref: "#/components/schemas/Course" }
+            leadInstructorAssignment: { $ref: "#/components/schemas/InstructorAssignment" }
+    CurriculumReviewSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [version, review]
+          properties:
+            version: { $ref: "#/components/schemas/CurriculumVersion" }
+            review: { $ref: "#/components/schemas/CurriculumReview" }
+    ApplicationSubmissionSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [application, reservation, nextAction]
+          properties:
+            application: { $ref: "#/components/schemas/Application" }
+            profile: { $ref: "#/components/schemas/ApplicationProfile" }
+            reservation: { $ref: "#/components/schemas/SeatReservation" }
+            nextAction: { type: string, const: payment_required }
+    CheckoutSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [paymentId, transactionId, amountMinor, currency, authorizationUrl, provider]
+          properties:
+            paymentId: { $ref: "#/components/schemas/UUID" }
+            transactionId: { $ref: "#/components/schemas/UUID" }
+            amountMinor: { type: integer, format: int64, minimum: 1 }
+            currency: { type: string, const: NGN }
+            authorizationUrl: { type: string, format: uri, pattern: "^https://" }
+            provider: { type: string, const: paystack }
+    ApplicantSessionSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [csrfToken, sessionExpiresAt]
+          properties:
+            csrfToken: { $ref: "#/components/schemas/BrowserCSRFToken" }
+            sessionExpiresAt: { type: string, format: date-time }
     OpaqueSecret:
       type: string
       minLength: 43

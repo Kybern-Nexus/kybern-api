@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 11})
+	}), migration.State{Version: 13})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -71,36 +71,42 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertPaystackWebhookStorage(t, ctx, database, true)
 	assertPaystackWebhookConstraints(t, ctx, database)
 	assertIdentityStudentRole(t, ctx, database, true)
+	assertAcademyCourseTuition(t, ctx, database, true)
+	assertIdentityApplicantSessions(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 11})
+	}), migration.State{Version: 13})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
 		Steps:     1,
-	}), migration.State{Version: 10})
-	assertAcademyApplicationUniqueness(t, ctx, database, true)
-	assertAcademySelfServiceEnrollment(t, ctx, database, true)
-	assertBillingStorage(t, ctx, database)
-	assertPaystackInitializationStorage(t, ctx, database, true)
-	assertPaystackWebhookStorage(t, ctx, database, true)
-	assertIdentityStudentRole(t, ctx, database, false)
-
-	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp,
-		Steps:     1,
-	}), migration.State{Version: 11})
+	}), migration.State{Version: 12})
 	assertAcademyApplicationUniqueness(t, ctx, database, true)
 	assertAcademySelfServiceEnrollment(t, ctx, database, true)
 	assertBillingStorage(t, ctx, database)
 	assertPaystackInitializationStorage(t, ctx, database, true)
 	assertPaystackWebhookStorage(t, ctx, database, true)
 	assertIdentityStudentRole(t, ctx, database, true)
+	assertAcademyCourseTuition(t, ctx, database, true)
+	assertIdentityApplicantSessions(t, ctx, database, false)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 13})
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
+	assertAcademySelfServiceEnrollment(t, ctx, database, true)
+	assertBillingStorage(t, ctx, database)
+	assertPaystackInitializationStorage(t, ctx, database, true)
+	assertPaystackWebhookStorage(t, ctx, database, true)
+	assertIdentityStudentRole(t, ctx, database, true)
+	assertAcademyCourseTuition(t, ctx, database, true)
+	assertIdentityApplicantSessions(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     7,
+		Steps:     9,
 	}), migration.State{Version: 4})
 	assertAcademyRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
@@ -111,8 +117,8 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-		Steps:     7,
-	}), migration.State{Version: 11})
+		Steps:     9,
+	}), migration.State{Version: 13})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -125,16 +131,18 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertPaystackInitializationStorage(t, ctx, database, true)
 	assertPaystackWebhookStorage(t, ctx, database, true)
 	assertIdentityStudentRole(t, ctx, database, true)
+	assertAcademyCourseTuition(t, ctx, database, true)
+	assertIdentityApplicantSessions(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     11,
+		Steps:     13,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 11})
+	}), migration.State{Version: 13})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -147,6 +155,37 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertPaystackInitializationStorage(t, ctx, database, true)
 	assertPaystackWebhookStorage(t, ctx, database, true)
 	assertIdentityStudentRole(t, ctx, database, true)
+	assertAcademyCourseTuition(t, ctx, database, true)
+	assertIdentityApplicantSessions(t, ctx, database, true)
+}
+
+func assertIdentityApplicantSessions(t *testing.T, ctx context.Context, database *pgx.Conn, want bool) {
+	t.Helper()
+	var sessionsExist, tokensExist bool
+	if err := database.QueryRow(ctx, `
+		SELECT to_regclass('auth.applicant_sessions') IS NOT NULL,
+		       to_regclass('auth.applicant_access_tokens') IS NOT NULL`).Scan(&sessionsExist, &tokensExist); err != nil {
+		t.Fatalf("query Identity applicant-access tables: %v", err)
+	}
+	if sessionsExist != want || tokensExist != want {
+		t.Fatalf("Identity applicant-access tables exist = sessions:%t tokens:%t, want %t", sessionsExist, tokensExist, want)
+	}
+}
+
+func assertAcademyCourseTuition(t *testing.T, ctx context.Context, database *pgx.Conn, want bool) {
+	t.Helper()
+	var exists bool
+	if err := database.QueryRow(ctx, `
+		SELECT EXISTS (
+		    SELECT 1 FROM information_schema.columns
+		    WHERE table_schema = 'academy' AND table_name = 'courses'
+		      AND column_name = 'tuition_amount_minor'
+		)`).Scan(&exists); err != nil {
+		t.Fatalf("query Academy course tuition column: %v", err)
+	}
+	if exists != want {
+		t.Fatalf("Academy course tuition column exists = %t, want %t", exists, want)
+	}
 }
 
 func assertIdentityStudentRole(

@@ -425,6 +425,15 @@ Pull requests also compare the contract with the target branch and fail when
 OPENAPI_BASE_REF=origin/main make openapi-compat
 ```
 
+The paid-enrollment contract includes public open-cohort/course catalog reads,
+permission-checked cohort/course/curriculum administration, passwordless
+email-verified and returning applicant access, resumable draft/progress operations, bounded
+seat submission/renewal/withdrawal, and server-priced Paystack checkout. The
+Swagger request bodies intentionally contain no client-selected payment amount
+or checkout email. Notification delivery must be configured before requesting
+an applicant-access link; the confirmation and application routes remain
+provider-neutral.
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:

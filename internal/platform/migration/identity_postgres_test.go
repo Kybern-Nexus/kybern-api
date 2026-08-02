@@ -63,6 +63,22 @@ func assertIdentityTables(
 		wantTables = append(wantTables, "email_verifications", "password_resets")
 		slices.Sort(wantTables)
 	}
+	var applicantSessionsExist bool
+	if err := database.QueryRow(ctx, `SELECT to_regclass('auth.applicant_sessions') IS NOT NULL`).Scan(&applicantSessionsExist); err != nil {
+		t.Fatalf("query applicant-session table presence: %v", err)
+	}
+	if applicantSessionsExist {
+		wantTables = append(wantTables, "applicant_sessions")
+		slices.Sort(wantTables)
+	}
+	var applicantAccessTokensExist bool
+	if err := database.QueryRow(ctx, `SELECT to_regclass('auth.applicant_access_tokens') IS NOT NULL`).Scan(&applicantAccessTokensExist); err != nil {
+		t.Fatalf("query applicant-access token table presence: %v", err)
+	}
+	if applicantAccessTokensExist {
+		wantTables = append(wantTables, "applicant_access_tokens")
+		slices.Sort(wantTables)
+	}
 	rows, err := database.Query(
 		ctx,
 		`SELECT table_name

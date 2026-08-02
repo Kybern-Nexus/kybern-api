@@ -109,6 +109,14 @@ finds or creates the stable payment obligation, initializes a transaction only
 for the remaining amount, and stores the successful provider response
 atomically with the pending transaction.
 
+ENR-007 closes the trust boundary at the HTTP edge. Each course stores its NGN
+tuition in minor units; the checkout orchestrator loads the owned
+payment-pending application, unexpired held reservation, Identity email, and
+course price before calling Billing. The request contract accepts neither an
+email nor an amount, so a browser cannot lower the price or charge another
+identity. Zero-priced legacy or maintenance rows are excluded from the public
+catalog and cannot initialize checkout.
+
 `billing.checkout_sessions` is adapter persistence, not financial ledger
 state. It contains the Paystack authorization URL and access code required to
 resume an active checkout. It deliberately does not contain the customer
