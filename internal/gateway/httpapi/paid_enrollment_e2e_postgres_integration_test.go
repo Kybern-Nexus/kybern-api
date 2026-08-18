@@ -248,7 +248,8 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 		)
 	}
 
-	paidAt := time.Now().UTC()
+	paidAt := time.Now().UTC().Truncate(time.Microsecond).
+		Add(789 * time.Nanosecond)
 	webhook := webhookBody(provider.reference, 25_000_000, paidAt, "5099260599")
 	invalidWebhook := performEnrollmentE2EWebhook(t, harness, client, webhook, "00")
 	invalidWebhook.assertStatus(t, http.StatusUnauthorized)

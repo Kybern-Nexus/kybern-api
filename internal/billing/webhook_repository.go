@@ -33,6 +33,11 @@ func (store *PostgreSQLPaystackWebhookStore) ProcessChargeSuccess(
 	if err := event.Validate(); err != nil || !event.Supported() {
 		return WebhookProcessingResult{}, ErrWebhookInvalidPayload
 	}
+	// PostgreSQL stores timestamptz values with microsecond precision. Normalize
+	// the provider timestamp before both persistence and replay comparison so an
+	// exact webhook replay cannot conflict only because its RFC3339 value carried
+	// finer precision than the database can retain.
+	event.PaidAt = event.PaidAt.UTC().Truncate(time.Microsecond)
 	var result WebhookProcessingResult
 	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
 		transaction, err := scanTransaction(tx.QueryRow(ctx, `

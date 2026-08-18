@@ -59,7 +59,9 @@ func TestPaystackWebhookEndToEndAgainstPostgreSQL(t *testing.T) {
 	}
 	server := NewServer(8080, slog.Default(), WithBillingAPI(api))
 
-	paidAt := time.Now().UTC().Add(time.Second).Truncate(time.Millisecond)
+	paidAt := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond).
+		Add(789 * time.Nanosecond)
+	persistedPaidAt := paidAt.Truncate(time.Microsecond)
 	validBody := webhookBody(initialized.Transaction.ProviderReference, 25_000_000, paidAt, "5099260517")
 	invalidSignature := performWebhook(server, validBody, "00")
 	if invalidSignature.Code != http.StatusUnauthorized {
@@ -151,7 +153,8 @@ func TestPaystackWebhookEndToEndAgainstPostgreSQL(t *testing.T) {
 		payload.PayerUserID != initialized.Payment.PayerUserID || payload.SubjectID != initialized.Payment.SubjectID ||
 		payload.AmountReceivedMinor != 25_000_000 || payload.AmountDueMinor != 25_000_000 ||
 		payload.AllocatedMinor != 25_000_000 || payload.Currency != billing.CurrencyNGN ||
-		payload.PaymentStatus != billing.PaymentStatusPaid || !payload.ReceivedAt.Equal(paidAt) {
+		payload.PaymentStatus != billing.PaymentStatusPaid ||
+		!payload.ReceivedAt.Equal(persistedPaidAt) {
 		t.Fatalf("payment event payload = %+v", payload)
 	}
 	for _, forbidden := range []string{"must-not-be-stored@example.com", "5099260517", webhookSignature(validBody), "authorization", "accessCode"} {
