@@ -59,6 +59,8 @@ Rules:
 - `000015_academy_curriculum_content` adds ordered curriculum weeks and
   materials, prevents content mutation outside editable version states, and
   requires at least one week before review or approval.
+- `000016_academy_class_sessions` adds course-scoped session windows,
+  immutable reschedule history, ordered recordings, and cancellation state.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -168,6 +170,16 @@ triggers keep submitted and approved snapshots immutable and reject an empty
 submission even if a caller bypasses the service. Rolling it back removes only
 the curriculum-content tables and their two enforcement functions; curriculum
 version and review history remains owned by `000005`.
+
+Migration `000016` adds course-delivery class sessions tied to the course's
+exact published curriculum version and week. Deferred scope enforcement keeps
+each bounded UTC session window inside its cohort. Reschedules append immutable
+old/new schedule records instead of overwriting audit history, recordings are
+independent ordered immutable HTTPS records, and cancellation preserves the
+session identity needed by later attendance work. Rolling it back removes only
+the three session tables and their enforcement functions, then removes the
+composite curriculum-week key introduced for exact version binding; curriculum
+content and all earlier Academy state remain intact.
 
 ## PostgreSQL validation
 

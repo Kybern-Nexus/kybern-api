@@ -46,6 +46,7 @@ const (
 	enrollmentE2ECoursePermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000032"
 	enrollmentE2EManagePermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000033"
 	enrollmentE2EReviewPermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000034"
+	enrollmentE2ESessionPermission    identity.PermissionID     = "95000000-0000-4000-8000-000000000035"
 	enrollmentE2EAdminAssignment      identity.RoleAssignmentID = "95000000-0000-4000-8000-000000000041"
 	enrollmentE2EInstructorAssignment identity.RoleAssignmentID = "95000000-0000-4000-8000-000000000042"
 )
@@ -126,6 +127,13 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	if err := academyAPI.ConfigureCurriculumContent(curriculumContent); err != nil {
 		t.Fatalf("configure curriculum content: %v", err)
 	}
+	classSessions, err := academy.NewPostgreSQLClassSessionService(pool, identityPort)
+	if err != nil {
+		t.Fatalf("construct class session service: %v", err)
+	}
+	if err := academyAPI.ConfigureClassSessions(classSessions); err != nil {
+		t.Fatalf("configure class sessions: %v", err)
+	}
 	if err := academyAPI.ConfigureApplicantAccess(policy, applicantAccess, delivery); err != nil {
 		t.Fatalf("configure applicant access: %v", err)
 	}
@@ -160,7 +168,7 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 		t, instructorClient, enrollmentE2EInstructorEmail,
 		enrollmentE2EInstructorPassword, http.StatusOK,
 	)
-	cohort, course := createEnrollmentE2ECatalogueOverHTTP(
+	cohort, course, classSessionID := createEnrollmentE2ECatalogueOverHTTP(
 		t, harness, adminClient, adminLogin.CSRFToken,
 		instructorClient, instructorLogin.CSRFToken,
 	)
@@ -362,6 +370,20 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 		!bytes.Contains(publishedCurriculum.body, []byte(`"kind":"repository"`)) {
 		t.Fatalf("paid learner curriculum response = %s", publishedCurriculum.body)
 	}
+	publishedSessions := harness.request(
+		t, client, http.MethodGet,
+		"/v1/academy/courses/"+string(course.ID)+"/sessions", nil, "",
+	)
+	publishedSessions.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(publishedSessions.body, []byte(`"title":"Live platform foundations"`)) ||
+		!bytes.Contains(publishedSessions.body, []byte(`"meetingUrl":"https://meet.example.test/e2e?pwd=private"`)) {
+		t.Fatalf("paid learner session list = %s", publishedSessions.body)
+	}
+	publishedSession := harness.request(
+		t, client, http.MethodGet,
+		"/v1/academy/sessions/"+classSessionID, nil, "",
+	)
+	publishedSession.assertStatus(t, http.StatusOK)
 
 	replayedWebhook := performEnrollmentE2EWebhook(
 		t, harness, client, webhook, webhookSignature(webhook),
@@ -432,6 +454,7 @@ func seedEnrollmentE2EIdentity(
 		{ID: enrollmentE2ECoursePermission, Key: academy.PermissionCourseAdminister, Name: "Administer courses", Description: "Controls courses and instructors.", CreatedAt: base, UpdatedAt: base},
 		{ID: enrollmentE2EManagePermission, Key: academy.PermissionCurriculumManage, Name: "Manage curriculum", Description: "Creates assigned course curriculum.", CreatedAt: base, UpdatedAt: base},
 		{ID: enrollmentE2EReviewPermission, Key: academy.PermissionCurriculumReview, Name: "Review curriculum", Description: "Reviews submitted curriculum.", CreatedAt: base, UpdatedAt: base},
+		{ID: enrollmentE2ESessionPermission, Key: academy.PermissionSessionManage, Name: "Manage class sessions", Description: "Manages assigned course class sessions.", CreatedAt: base, UpdatedAt: base},
 	}
 	for _, permission := range permissions {
 		if _, err := repository.CreatePermission(ctx, permission); err != nil {
@@ -455,6 +478,12 @@ func seedEnrollmentE2EIdentity(
 		PermissionID: enrollmentE2EManagePermission, GrantedAt: grantAt,
 	}); err != nil {
 		t.Fatalf("grant instructor curriculum permission: %v", err)
+	}
+	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
+		RoleID: enrollmentE2EInstructorRole, PermissionID: enrollmentE2ESessionPermission,
+		GrantedAt: grantAt,
+	}); err != nil {
+		t.Fatalf("grant instructor class-session permission: %v", err)
 	}
 	for _, assignment := range []identity.RoleAssignment{
 		{ID: enrollmentE2EAdminAssignment, UserID: enrollmentE2EAdminUserID, RoleID: enrollmentE2EAdminRole, GrantedAt: grantAt},
@@ -480,7 +509,7 @@ func createEnrollmentE2ECatalogueOverHTTP(
 	adminCSRF string,
 	instructorClient *http.Client,
 	instructorCSRF string,
-) (academy.Cohort, academy.Course) {
+) (academy.Cohort, academy.Course, string) {
 	t.Helper()
 	now := time.Now().UTC()
 	cohortResponse := harness.requestJSON(
@@ -533,6 +562,17 @@ func createEnrollmentE2ECatalogueOverHTTP(
 	if !bytes.Contains(content.body, []byte(`"title":"DevOps foundations"`)) {
 		t.Fatalf("curriculum content response omitted week: %s", content.body)
 	}
+	var contentEnvelope struct {
+		Data struct {
+			Weeks []struct {
+				ID string `json:"id"`
+			} `json:"weeks"`
+		} `json:"data"`
+	}
+	content.decode(t, &contentEnvelope)
+	if len(contentEnvelope.Data.Weeks) != 1 || contentEnvelope.Data.Weeks[0].ID == "" {
+		t.Fatalf("curriculum content omitted week identity: %s", content.body)
+	}
 	submitted := harness.request(
 		t, instructorClient, http.MethodPost,
 		"/v1/academy/curricula/"+curriculumID+"/submit", nil, instructorCSRF,
@@ -550,6 +590,19 @@ func createEnrollmentE2ECatalogueOverHTTP(
 		map[string]string{"curriculumVersionId": curriculumID}, adminCSRF,
 	)
 	published.assertStatus(t, http.StatusOK)
+	meetingURL := "https://meet.example.test/e2e?pwd=private"
+	harness.rememberSensitive(meetingURL)
+	scheduled := harness.requestJSON(
+		t, instructorClient, http.MethodPost,
+		"/v1/academy/courses/"+string(courseID)+"/sessions",
+		map[string]any{
+			"curriculumWeekId": contentEnvelope.Data.Weeks[0].ID,
+			"title":            "Live platform foundations", "meetingUrl": meetingURL,
+			"startsAt": now.Add(3 * time.Hour), "endsAt": now.Add(5 * time.Hour),
+		}, instructorCSRF,
+	)
+	scheduled.assertStatus(t, http.StatusCreated)
+	classSessionID := responseNestedString(t, scheduled.body, "data", "id")
 	opened := harness.request(
 		t, adminClient, http.MethodPost,
 		"/v1/academy/cohorts/"+string(cohortID)+"/open-applications", nil,
@@ -566,7 +619,7 @@ func createEnrollmentE2ECatalogueOverHTTP(
 	if err != nil {
 		t.Fatalf("read HTTP-created course: %v", err)
 	}
-	return cohort, course
+	return cohort, course, classSessionID
 }
 
 func performEnrollmentE2EWebhook(

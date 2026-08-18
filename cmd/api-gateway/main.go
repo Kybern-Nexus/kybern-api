@@ -213,6 +213,15 @@ func main() {
 		logger.Error("Academy curriculum content HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyClassSessions, err := academy.NewPostgreSQLClassSessionService(db, academyIdentity)
+	if err != nil {
+		logger.Error("Academy class session startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureClassSessions(academyClassSessions); err != nil {
+		logger.Error("Academy class session HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	applicantAccess, err := identity.NewPostgreSQLApplicantAccessService(db, recovery)
 	if err != nil {
 		logger.Error("Applicant access startup failed", "error", err)

@@ -1613,6 +1613,9 @@ type administrationEventPayload struct {
 	Decision                  string                        `json:"decision,omitempty"`
 	WeekCount                 int                           `json:"weekCount,omitempty"`
 	MaterialCount             int                           `json:"materialCount,omitempty"`
+	ClassSessionID            *ClassSessionID               `json:"classSessionId,omitempty"`
+	CurriculumWeekID          *CurriculumWeekID             `json:"curriculumWeekId,omitempty"`
+	SessionRecordingID        *SessionRecordingID           `json:"sessionRecordingId,omitempty"`
 }
 
 func enqueueAcademyAdministrationEvent(

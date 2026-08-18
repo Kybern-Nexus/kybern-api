@@ -39,6 +39,9 @@ const (
 var academyTables = []string{
 	"application_profiles",
 	"applications",
+	"class_session_recordings",
+	"class_session_reschedules",
+	"class_sessions",
 	"cohorts",
 	"course_instructor_assignments",
 	"courses",

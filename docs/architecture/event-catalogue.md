@@ -80,6 +80,8 @@ publish `identity.password.changed.v1`.
 | `academy.lab.submitted.v1` | A Break-It Lab solution was submitted |
 | `academy.session.scheduled.v1` | A class session was scheduled |
 | `academy.session.rescheduled.v1` | A class session time changed |
+| `academy.session.cancelled.v1` | A class session was cancelled without deleting its history |
+| `academy.session.recording_published.v1` | An ordered recording was appended after the session started |
 | `academy.attendance.recorded.v1` | Student attendance was recorded |
 | `academy.capstone.submitted.v1` | A capstone entered review |
 | `academy.graduation.approved.v1` | A student graduated |
@@ -90,6 +92,11 @@ applicable. They deliberately exclude Identity profiles, email addresses,
 curriculum content, and free-form review feedback. The state mutation and event
 insert share one PostgreSQL transaction; a failed event insert rolls the
 administration mutation back.
+
+Class-session payloads additionally contain only session, course, curriculum
+version/week, actor, optional recording identifiers, and the derived bounded
+status. Meeting/recording URLs, titles, and reschedule/cancellation reasons are
+deliberately excluded; consumers resolve current authorized projections by ID.
 
 Self-service enrollment payloads contain only stable application, reservation,
 enrollment, cohort, course, user, and Billing event IDs plus bounded status and

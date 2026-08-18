@@ -136,13 +136,49 @@ Cloning never creates another approved version and never mutates or live-links
 the source. It may clone the most recent approved version or a specifically
 selected historical approved version, including a version from another cohort.
 ACY-001 owns weeks, materials, physical content copying, and the corresponding
-database/API implementation. Sessions and recordings remain ACY-002;
-assignments and grading remain ACY-004.
+database/API implementation. Assignments and grading remain ACY-004.
 
 Reviewers may read a submitted snapshot but cannot mutate it. After an approved
 version is published on its course, only a user with an active enrollment for
 that exact course can read the learner route. A suspended, completed,
 cancelled, or differently enrolled user is denied.
+
+## Class sessions and recordings
+
+A `ClassSession` is a course-delivery record, not reusable curriculum content.
+It belongs to one course, the course's exact published curriculum version, and
+one week in that version. The database enforces all three links and requires the
+15-minute-to-12-hour session window to fit inside the owning cohort schedule.
+Cloning curriculum therefore never copies past meeting links, schedules,
+recordings, or attendance into a new cohort.
+
+An administrator with `academy.course.administer` may manage any course session.
+An instructor requires both `academy.session.manage` and an active instructor
+assignment for the exact course. The assignment is checked once at the service
+boundary and again inside each write transaction so revocation cannot race a
+mutation. Active learners may read sessions only for their exact enrolled
+course. Meeting URLs are absolute HTTPS locations; completed and cancelled
+learner responses omit them, while managers retain operational access.
+
+Scheduled, live, and completed are derived from the stored UTC start/end window
+at read time. This avoids a polling worker and a stored status that can drift
+when a process is unavailable. Cancellation is the only persisted terminal
+state. Sessions are never hard-deleted because ACY-003 attendance will reference
+their stable identity.
+
+Rescheduling is allowed only before a session begins. It uses the session's
+`updated_at` as an optimistic lock and appends an immutable record containing
+the old window, new window, actor, bounded reason, and decision time in the same
+transaction. Recordings are independent, ordered, immutable HTTPS records so a
+session can publish up to 20 parts without overwriting earlier evidence.
+Publication is allowed only after the session starts and is also concurrency
+protected.
+
+Creation, rescheduling, cancellation, and recording publication each enqueue an
+outbox event atomically. Logs and event payloads contain stable identifiers,
+bounded operation/status values, and counts only—never meeting or recording
+URLs, session titles, or reschedule/cancellation reasons. Gateway HTTP telemetry
+continues to cover all routes through the common request instrumentation.
 
 ## Applications and enrollments
 
