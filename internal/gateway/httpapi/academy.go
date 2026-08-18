@@ -55,6 +55,15 @@ type CurriculumContentUseCases interface {
 	GetPublishedCourseContent(context.Context, academy.UserID, academy.CourseID) (academy.CurriculumContentResult, error)
 }
 
+type ClassSessionUseCases interface {
+	Create(context.Context, academy.CreateClassSessionInput) (academy.ClassSessionResult, error)
+	Get(context.Context, academy.UserID, academy.ClassSessionID) (academy.ClassSessionResult, error)
+	ListByCourse(context.Context, academy.UserID, academy.CourseID, int, int) (academy.ClassSessionPage, error)
+	Reschedule(context.Context, academy.RescheduleClassSessionInput) (academy.ClassSessionResult, error)
+	Cancel(context.Context, academy.CancelClassSessionInput) (academy.ClassSessionResult, error)
+	PublishRecording(context.Context, academy.PublishSessionRecordingInput) (academy.ClassSessionResult, error)
+}
+
 type EnrollmentCheckoutUseCases interface {
 	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
 }
@@ -72,17 +81,26 @@ type ApplicantAccessDelivery interface {
 }
 
 type AcademyAPI struct {
-	logger       *slog.Logger
-	sessions     *SessionMiddleware
-	admin        AcademyAdministrationUseCases
-	applications AcademyApplicationUseCases
-	catalog      AcademyCatalogUseCases
-	checkout     EnrollmentCheckoutUseCases
-	curriculum   CurriculumContentUseCases
-	policy       *BrowserPolicy
-	access       ApplicantAccessUseCases
-	delivery     ApplicantAccessDelivery
-	clock        func() time.Time
+	logger        *slog.Logger
+	sessions      *SessionMiddleware
+	admin         AcademyAdministrationUseCases
+	applications  AcademyApplicationUseCases
+	catalog       AcademyCatalogUseCases
+	checkout      EnrollmentCheckoutUseCases
+	curriculum    CurriculumContentUseCases
+	classSessions ClassSessionUseCases
+	policy        *BrowserPolicy
+	access        ApplicantAccessUseCases
+	delivery      ApplicantAccessDelivery
+	clock         func() time.Time
+}
+
+func (api *AcademyAPI) ConfigureClassSessions(classSessions ClassSessionUseCases) error {
+	if api == nil || classSessions == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.classSessions = classSessions
+	return nil
 }
 
 func (api *AcademyAPI) ConfigureCurriculumContent(curriculum CurriculumContentUseCases) error {
@@ -126,6 +144,14 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "PUT /v1/academy/curricula/{versionID}/content", http.HandlerFunc(api.replaceCurriculumContent), true)
 		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/curriculum", http.HandlerFunc(api.getPublishedCurriculum), false)
 	}
+	if api.classSessions != nil {
+		api.curriculumRoute(mux, "POST /v1/academy/courses/{courseID}/sessions", http.HandlerFunc(api.createClassSession), true)
+		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/sessions", http.HandlerFunc(api.listClassSessions), false)
+		api.curriculumRoute(mux, "GET /v1/academy/sessions/{sessionID}", http.HandlerFunc(api.getClassSession), false)
+		api.curriculumRoute(mux, "POST /v1/academy/sessions/{sessionID}/reschedule", http.HandlerFunc(api.rescheduleClassSession), true)
+		api.curriculumRoute(mux, "POST /v1/academy/sessions/{sessionID}/cancel", http.HandlerFunc(api.cancelClassSession), true)
+		api.curriculumRoute(mux, "POST /v1/academy/sessions/{sessionID}/recordings", http.HandlerFunc(api.publishSessionRecording), true)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -162,6 +188,13 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	if api.curriculum != nil {
 		mux.HandleFunc("/v1/academy/curricula/{versionID}/content", methodNotAllowed(http.MethodGet, http.MethodPut))
 		mux.HandleFunc("/v1/academy/courses/{courseID}/curriculum", methodNotAllowed(http.MethodGet))
+	}
+	if api.classSessions != nil {
+		mux.HandleFunc("/v1/academy/courses/{courseID}/sessions", methodNotAllowed(http.MethodGet, http.MethodPost))
+		mux.HandleFunc("/v1/academy/sessions/{sessionID}", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/sessions/{sessionID}/reschedule", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/sessions/{sessionID}/cancel", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/sessions/{sessionID}/recordings", methodNotAllowed(http.MethodPost))
 	}
 	return nil
 }
@@ -565,6 +598,153 @@ func (api *AcademyAPI) getPublishedCurriculum(w http.ResponseWriter, r *http.Req
 	WriteSuccess(w, http.StatusOK, curriculumContentResponse(result))
 }
 
+type createClassSessionRequest struct {
+	CurriculumWeekID string    `json:"curriculumWeekId"`
+	Title            string    `json:"title"`
+	MeetingURL       string    `json:"meetingUrl"`
+	StartsAt         time.Time `json:"startsAt"`
+	EndsAt           time.Time `json:"endsAt"`
+}
+
+func (api *AcademyAPI) createClassSession(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request createClassSessionRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.classSessions.Create(r.Context(), academy.CreateClassSessionInput{
+		ActorID: actor, CourseID: academy.CourseID(r.PathValue("courseID")),
+		CurriculumWeekID: academy.CurriculumWeekID(request.CurriculumWeekID),
+		Title:            request.Title, MeetingURL: request.MeetingURL,
+		StartsAt: request.StartsAt, EndsAt: request.EndsAt,
+	})
+	if err != nil {
+		api.writeError(w, r, "create_class_session", err)
+		return
+	}
+	api.logMutation(r, "create_class_session", actor, "class_session_id", result.Session.ID)
+	WriteSuccess(w, http.StatusCreated, classSessionResponse(result))
+}
+
+func (api *AcademyAPI) listClassSessions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, err := api.classSessions.ListByCourse(r.Context(), actor, academy.CourseID(r.PathValue("courseID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_class_sessions", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, item := range page.Items {
+		items = append(items, classSessionResponse(item))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
+func (api *AcademyAPI) getClassSession(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.classSessions.Get(r.Context(), actor, academy.ClassSessionID(r.PathValue("sessionID")))
+	if err != nil {
+		api.writeError(w, r, "get_class_session", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, classSessionResponse(result))
+}
+
+type rescheduleClassSessionRequest struct {
+	ExpectedUpdatedAt time.Time `json:"expectedUpdatedAt"`
+	StartsAt          time.Time `json:"startsAt"`
+	EndsAt            time.Time `json:"endsAt"`
+	Reason            string    `json:"reason"`
+}
+
+func (api *AcademyAPI) rescheduleClassSession(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request rescheduleClassSessionRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.classSessions.Reschedule(r.Context(), academy.RescheduleClassSessionInput{
+		ActorID: actor, SessionID: academy.ClassSessionID(r.PathValue("sessionID")),
+		ExpectedUpdatedAt: request.ExpectedUpdatedAt, StartsAt: request.StartsAt,
+		EndsAt: request.EndsAt, Reason: request.Reason,
+	})
+	if err != nil {
+		api.writeError(w, r, "reschedule_class_session", err)
+		return
+	}
+	api.logMutation(r, "reschedule_class_session", actor, "class_session_id", result.Session.ID)
+	WriteSuccess(w, http.StatusOK, classSessionResponse(result))
+}
+
+type cancelClassSessionRequest struct {
+	ExpectedUpdatedAt time.Time `json:"expectedUpdatedAt"`
+	Reason            string    `json:"reason"`
+}
+
+func (api *AcademyAPI) cancelClassSession(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request cancelClassSessionRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.classSessions.Cancel(r.Context(), academy.CancelClassSessionInput{
+		ActorID: actor, SessionID: academy.ClassSessionID(r.PathValue("sessionID")),
+		ExpectedUpdatedAt: request.ExpectedUpdatedAt, Reason: request.Reason,
+	})
+	if err != nil {
+		api.writeError(w, r, "cancel_class_session", err)
+		return
+	}
+	api.logMutation(r, "cancel_class_session", actor, "class_session_id", result.Session.ID)
+	WriteSuccess(w, http.StatusOK, classSessionResponse(result))
+}
+
+type publishSessionRecordingRequest struct {
+	ExpectedUpdatedAt time.Time `json:"expectedUpdatedAt"`
+	Title             string    `json:"title"`
+	URL               string    `json:"url"`
+}
+
+func (api *AcademyAPI) publishSessionRecording(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request publishSessionRecordingRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.classSessions.PublishRecording(r.Context(), academy.PublishSessionRecordingInput{
+		ActorID: actor, SessionID: academy.ClassSessionID(r.PathValue("sessionID")),
+		ExpectedUpdatedAt: request.ExpectedUpdatedAt, Title: request.Title, URL: request.URL,
+	})
+	if err != nil {
+		api.writeError(w, r, "publish_session_recording", err)
+		return
+	}
+	api.logMutation(r, "publish_session_recording", actor, "class_session_id", result.Session.ID)
+	WriteSuccess(w, http.StatusCreated, classSessionResponse(result))
+}
+
 type reviewCurriculumRequest struct {
 	Decision string `json:"decision"`
 	Feedback string `json:"feedback,omitempty"`
@@ -794,11 +974,11 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrApplicationNotFound):
+	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})
@@ -850,6 +1030,45 @@ func curriculumContentMaterialCount(content academy.CurriculumContent) int {
 		count += len(week.Materials)
 	}
 	return count
+}
+
+func classSessionResponse(value academy.ClassSessionResult) map[string]any {
+	session := value.Session
+	recordings := make([]any, 0, len(value.Recordings))
+	for _, recording := range value.Recordings {
+		recordings = append(recordings, map[string]any{
+			"id": recording.ID, "position": recording.Position,
+			"title": recording.Title, "url": recording.URL,
+			"publishedAt": recording.PublishedAt,
+		})
+	}
+	reschedules := make([]any, 0, len(value.Reschedules))
+	for _, change := range value.Reschedules {
+		reschedules = append(reschedules, map[string]any{
+			"id": change.ID, "actorUserId": change.ActorID,
+			"previousStartsAt": change.PreviousStartsAt,
+			"previousEndsAt":   change.PreviousEndsAt, "newStartsAt": change.NewStartsAt,
+			"newEndsAt": change.NewEndsAt, "reason": change.Reason,
+			"createdAt": change.CreatedAt,
+		})
+	}
+	result := map[string]any{
+		"id": session.ID, "courseId": session.CourseID,
+		"curriculumVersionId": session.CurriculumVersionID,
+		"curriculumWeekId":    session.CurriculumWeekID, "title": session.Title,
+		"startsAt": session.StartsAt, "endsAt": session.EndsAt,
+		"status": value.Status, "cancelledAt": session.CancelledAt,
+		"cancellationReason": session.CancellationReason,
+		"recordings":         recordings, "createdAt": session.CreatedAt,
+		"updatedAt": session.UpdatedAt,
+	}
+	if value.CanManage || value.Status == academy.ClassSessionStatusScheduled || value.Status == academy.ClassSessionStatusLive {
+		result["meetingUrl"] = session.MeetingURL
+	}
+	if value.CanManage {
+		result["reschedules"] = reschedules
+	}
+	return result
 }
 func reviewResponse(value academy.CurriculumReview) map[string]any {
 	return map[string]any{"id": value.ID, "curriculumVersionId": value.CurriculumVersionID, "decision": value.Decision, "reviewerUserId": value.ReviewerUserID, "feedback": value.Feedback, "decidedAt": value.DecidedAt}

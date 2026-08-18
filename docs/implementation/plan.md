@@ -179,8 +179,8 @@ Goal: migrate all implemented Academy V1 behaviour in cohesive increments.
 
 | ID | Feature group | Status |
 |---|---|---|
-| ACY-001 | Curriculum weeks and materials | IN PROGRESS |
-| ACY-002 | Class sessions, recordings, and rescheduling | TODO |
+| ACY-001 | Curriculum weeks and materials | DONE |
+| ACY-002 | Class sessions, recordings, and rescheduling | IN PROGRESS |
 | ACY-003 | Attendance | TODO |
 | ACY-004 | Assignments, files, grading, scores, and feedback | TODO |
 | ACY-005 | Break-It Labs, submissions, review, and winners | TODO |
@@ -294,6 +294,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 4 — Academy Feature Parity**
 
-Current task: **ACY-001 — Curriculum weeks and materials**
+Current task: **ACY-002 — Class sessions, recordings, and rescheduling**
 
-Next queued task: **ACY-002 — Class sessions, recordings, and rescheduling**
+Next queued task: **ACY-003 — Attendance**

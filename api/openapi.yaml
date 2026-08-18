@@ -25,6 +25,8 @@ tags:
     description: Public cohorts and priced courses currently accepting applications.
   - name: Academy Administration
     description: Permission-checked cohort, course, instructor, and curriculum operations.
+  - name: Academy Sessions
+    description: Course-scoped class schedules, recordings, cancellation, and reschedule history.
   - name: Applications
     description: Authenticated, resumable application and seat-reservation workflows.
   - name: Billing Checkout
@@ -489,6 +491,186 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
         "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/courses/{courseID}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+    get:
+      tags: [Academy Sessions]
+      operationId: listCourseClassSessions
+      summary: List class sessions for an enrolled learner or course manager
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: Sessions ordered by start time and stable identifier.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassSessionListSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: The course does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    post:
+      tags: [Academy Sessions]
+      operationId: createClassSession
+      summary: Schedule a class against a published curriculum week
+      description: Requires course administration or session management plus an active exact-course instructor assignment.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateClassSessionRequest" }
+      responses:
+        "201":
+          description: The class session and identifier-only outbox event were committed atomically.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassSessionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/sessions/{sessionID}:
+    parameters:
+      - $ref: "#/components/parameters/ClassSessionID"
+    get:
+      tags: [Academy Sessions]
+      operationId: getClassSession
+      summary: Read one class session and its published recordings
+      description: Course managers additionally receive immutable reschedule history. Expired meeting URLs are omitted from learner responses.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The authorized class-session view.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassSessionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: The class session does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/sessions/{sessionID}/reschedule:
+    parameters:
+      - $ref: "#/components/parameters/ClassSessionID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Sessions]
+      operationId: rescheduleClassSession
+      summary: Reschedule a class before it starts
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RescheduleClassSessionRequest" }
+      responses:
+        "200":
+          description: The session changed and immutable old/new schedule history was appended atomically.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassSessionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404":
+          description: The class session does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/sessions/{sessionID}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ClassSessionID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Sessions]
+      operationId: cancelClassSession
+      summary: Cancel a non-completed class session without deleting history
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CancelClassSessionRequest" }
+      responses:
+        "200":
+          description: The session is terminally cancelled.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassSessionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404":
+          description: The class session does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/sessions/{sessionID}/recordings:
+    parameters:
+      - $ref: "#/components/parameters/ClassSessionID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Sessions]
+      operationId: publishClassSessionRecording
+      summary: Append an ordered recording after a class has started
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishSessionRecordingRequest" }
+      responses:
+        "201":
+          description: The immutable recording and identifier-only outbox event were committed atomically.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassSessionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404":
+          description: The class session does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/application-access/request:
@@ -1224,6 +1406,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    ClassSessionID:
+      name: sessionID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ApplicationID:
       name: applicationID
       in: path
@@ -1554,6 +1741,60 @@ components:
           type: array
           maxItems: 104
           items: { $ref: "#/components/schemas/CurriculumWeek" }
+    SessionRecording:
+      type: object
+      additionalProperties: false
+      required: [id, position, title, url, publishedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        position: { type: integer, minimum: 1, maximum: 20 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        url: { type: string, format: uri, pattern: "^https://", maxLength: 2048 }
+        publishedAt: { type: string, format: date-time }
+    ClassSessionReschedule:
+      type: object
+      additionalProperties: false
+      required: [id, actorUserId, previousStartsAt, previousEndsAt, newStartsAt, newEndsAt, reason, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        actorUserId: { $ref: "#/components/schemas/UUID" }
+        previousStartsAt: { type: string, format: date-time }
+        previousEndsAt: { type: string, format: date-time }
+        newStartsAt: { type: string, format: date-time }
+        newEndsAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        createdAt: { type: string, format: date-time }
+    ClassSession:
+      type: object
+      additionalProperties: false
+      required: [id, courseId, curriculumVersionId, curriculumWeekId, title, startsAt, endsAt, status, cancelledAt, cancellationReason, recordings, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        curriculumVersionId: { $ref: "#/components/schemas/UUID" }
+        curriculumWeekId: { $ref: "#/components/schemas/UUID" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        meetingUrl:
+          type: string
+          format: uri
+          pattern: "^https://"
+          maxLength: 2048
+          description: Present to managers and to learners only while the session is scheduled or live.
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        status: { type: string, enum: [scheduled, live, completed, cancelled] }
+        cancelledAt: { type: [string, "null"], format: date-time }
+        cancellationReason: { type: string, maxLength: 500 }
+        recordings:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/SessionRecording" }
+        reschedules:
+          type: array
+          description: Present only for an authorized course manager.
+          items: { $ref: "#/components/schemas/ClassSessionReschedule" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     Application:
       type: object
       additionalProperties: false
@@ -1670,6 +1911,43 @@ components:
           type: array
           maxItems: 104
           items: { $ref: "#/components/schemas/CurriculumWeekInput" }
+    CreateClassSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [curriculumWeekId, title, meetingUrl, startsAt, endsAt]
+      properties:
+        curriculumWeekId: { $ref: "#/components/schemas/UUID" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        meetingUrl: { type: string, format: uri, pattern: "^https://", maxLength: 2048 }
+        startsAt: { type: string, format: date-time }
+        endsAt:
+          type: string
+          format: date-time
+          description: Must be 15 minutes to 12 hours after startsAt and inside the cohort schedule.
+    RescheduleClassSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, startsAt, endsAt, reason]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    CancelClassSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, reason]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    PublishSessionRecordingRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, title, url]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        url: { type: string, format: uri, pattern: "^https://", maxLength: 2048 }
     ReviewCurriculumRequest:
       type: object
       additionalProperties: false
@@ -1722,6 +2000,20 @@ components:
       additionalProperties: false
       required: [data]
       properties: { data: { $ref: "#/components/schemas/CurriculumContent" } }
+    ClassSessionSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/ClassSession" } }
+    ClassSessionListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/ClassSession" }
+        meta: { $ref: "#/components/schemas/PageMeta" }
     ApplicationSuccess:
       type: object
       additionalProperties: false

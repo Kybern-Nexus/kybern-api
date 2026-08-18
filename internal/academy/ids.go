@@ -7,6 +7,9 @@ type CurriculumVersionID string
 type CurriculumReviewID string
 type CurriculumWeekID string
 type CurriculumMaterialID string
+type ClassSessionID string
+type ClassSessionRescheduleID string
+type SessionRecordingID string
 type ApplicationID string
 type ApplicationProfileID string
 type SeatReservationID string
@@ -40,6 +43,18 @@ func validateCurriculumWeekID(value CurriculumWeekID) error {
 
 func validateCurriculumMaterialID(value CurriculumMaterialID) error {
 	return validateUUID("curriculum_material_id", string(value))
+}
+
+func validateClassSessionID(value ClassSessionID) error {
+	return validateUUID("class_session_id", string(value))
+}
+
+func validateClassSessionRescheduleID(value ClassSessionRescheduleID) error {
+	return validateUUID("class_session_reschedule_id", string(value))
+}
+
+func validateSessionRecordingID(value SessionRecordingID) error {
+	return validateUUID("session_recording_id", string(value))
 }
 
 func validateApplicationID(value ApplicationID) error {
