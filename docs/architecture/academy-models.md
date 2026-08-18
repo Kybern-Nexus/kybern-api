@@ -17,6 +17,7 @@ managed courses:
 Cohort
   `-- Course -- CourseInstructorAssignment -- stable Identity user IDs
         |-- CurriculumVersion -- CurriculumReview
+        |       `-- CurriculumWeek -- CurriculumMaterial
         `-- Application -- stable applicant user ID
               |-- ApplicationProfile
               |-- SeatReservation
@@ -81,10 +82,27 @@ that course. Publication cannot be backdated before approval.
 
 ## Curriculum versions, cloning, and review
 
-`CurriculumVersion` is the version and review envelope required before detailed
-weeks and materials arrive in ACY-001. It belongs to one course, has a positive
-version number, records its instructor author, and optionally points to the
-approved version from which it was cloned.
+`CurriculumVersion` is the immutable-publication and review envelope for an
+ordered content snapshot. It belongs to one course, has a positive version
+number, records its instructor author, and optionally points to the approved
+version from which it was cloned.
+
+Each version owns zero to 104 ordered `CurriculumWeek` rows while it is being
+drafted. A week has a bounded title and optional summary, and owns zero to 100
+ordered `CurriculumMaterial` rows. Materials use one of `link`, `document`,
+`video`, or `repository`, with a bounded title, optional description, and an
+absolute HTTPS URL without embedded credentials or a fragment. Positions are
+contiguous in the aggregate and unique in PostgreSQL.
+
+An instructor can replace the complete snapshot only when they authored the
+version, still hold an active assignment for that exact course, have the
+curriculum-management permission, and the version is `draft` or
+`changes_requested`. The replacement uses the version's `updated_at` as an
+optimistic lock. Week and material IDs are server-generated snapshot-local
+identifiers; replacing editable content may generate new IDs, so downstream
+submissions must not reference them before publication. Submitted and approved
+content is immutable at both the service and database boundaries. Submission
+requires at least one valid week.
 
 The review lifecycle is:
 
@@ -108,16 +126,23 @@ The hybrid reuse rule is:
 2. Select any approved curriculum version as the source.
 3. Create a new, independent `draft` version for the new course with
    `SourceVersionID` pointing at that source.
-4. Copy the source's ordered curriculum content in the ACY-001 repository
-   transaction; immutable media object references may be reused.
+4. Copy the source's ordered weeks and materials in the same transaction that
+   creates the version, assigning independent week and material IDs. External
+   immutable media URLs may be reused.
 5. Let the new instructor edit and submit the draft through the normal review
    process.
 
 Cloning never creates another approved version and never mutates or live-links
 the source. It may clone the most recent approved version or a specifically
 selected historical approved version, including a version from another cohort.
-ACY-001 owns weeks, modules, lessons, materials, assignments, physical content
-copying, and the corresponding database/API implementation.
+ACY-001 owns weeks, materials, physical content copying, and the corresponding
+database/API implementation. Sessions and recordings remain ACY-002;
+assignments and grading remain ACY-004.
+
+Reviewers may read a submitted snapshot but cannot mutate it. After an approved
+version is published on its course, only a user with an active enrollment for
+that exact course can read the learner route. A suspended, completed,
+cancelled, or differently enrolled user is denied.
 
 ## Applications and enrollments
 
@@ -226,6 +251,13 @@ Migration `000005_academy_models` adds reversible constraints for:
   event constraints; and
 - enrollments retaining the payment-confirmed application, course, cohort, and
   user.
+
+Migration `000015_academy_curriculum_content` adds ordered weeks and materials,
+editable-state triggers, and the non-empty-submission constraint. The
+repository commits complete snapshot replacement and
+`academy.curriculum.content_replaced.v1` in one transaction; its event payload
+contains only stable IDs and aggregate counts, never titles, summaries,
+descriptions, or URLs.
 
 Database constraints enforce structural relationships and lifecycle consistency;
 ENR-003 adds the administrator/instructor repository and authorization use cases,

@@ -119,6 +119,13 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("construct Academy API: %v", err)
 	}
+	curriculumContent, err := academy.NewPostgreSQLCurriculumContentService(pool, identityPort)
+	if err != nil {
+		t.Fatalf("construct curriculum content service: %v", err)
+	}
+	if err := academyAPI.ConfigureCurriculumContent(curriculumContent); err != nil {
+		t.Fatalf("configure curriculum content: %v", err)
+	}
 	if err := academyAPI.ConfigureApplicantAccess(policy, applicantAccess, delivery); err != nil {
 		t.Fatalf("configure applicant access: %v", err)
 	}
@@ -346,6 +353,15 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	if !bytes.Contains(progress.body, []byte(`"nextAction":"enrolled"`)) {
 		t.Fatalf("paid learner cannot access enrolled course progress: %s", progress.body)
 	}
+	publishedCurriculum := harness.request(
+		t, client, http.MethodGet,
+		"/v1/academy/courses/"+string(course.ID)+"/curriculum", nil, "",
+	)
+	publishedCurriculum.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(publishedCurriculum.body, []byte(`"title":"DevOps foundations"`)) ||
+		!bytes.Contains(publishedCurriculum.body, []byte(`"kind":"repository"`)) {
+		t.Fatalf("paid learner curriculum response = %s", publishedCurriculum.body)
+	}
 
 	replayedWebhook := performEnrollmentE2EWebhook(
 		t, harness, client, webhook, webhookSignature(webhook),
@@ -498,6 +514,25 @@ func createEnrollmentE2ECatalogueOverHTTP(
 	)
 	curriculumResponse.assertStatus(t, http.StatusCreated)
 	curriculumID := responseNestedString(t, curriculumResponse.body, "data", "id")
+	curriculumUpdatedAt := responseNestedString(t, curriculumResponse.body, "data", "updatedAt")
+	content := harness.requestJSON(
+		t, instructorClient, http.MethodPut,
+		"/v1/academy/curricula/"+curriculumID+"/content",
+		map[string]any{
+			"expectedUpdatedAt": curriculumUpdatedAt,
+			"weeks": []map[string]any{{
+				"title": "DevOps foundations", "summary": "Build production-ready delivery foundations.",
+				"materials": []map[string]any{{
+					"kind": "repository", "title": "Course repository",
+					"url": "https://github.com/Kybern-Nexus/course-platform", "description": "Starter exercises.",
+				}},
+			}},
+		}, instructorCSRF,
+	)
+	content.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(content.body, []byte(`"title":"DevOps foundations"`)) {
+		t.Fatalf("curriculum content response omitted week: %s", content.body)
+	}
 	submitted := harness.request(
 		t, instructorClient, http.MethodPost,
 		"/v1/academy/curricula/"+curriculumID+"/submit", nil, instructorCSRF,

@@ -106,6 +106,7 @@ type AdministrationStore interface {
 		CourseID,
 		int,
 	) ([]CurriculumVersion, error)
+	HasCurriculumContent(context.Context, CurriculumVersionID) (bool, error)
 	UpdateCurriculumVersion(
 		context.Context,
 		CurriculumVersion,
@@ -527,6 +528,13 @@ func (service *AdministrationService) SubmitCurriculum(
 	version, err := service.store.FindCurriculumVersion(ctx, input.VersionID)
 	if err != nil {
 		return CurriculumVersion{}, service.storeFailure("find curriculum version", err)
+	}
+	hasContent, err := service.store.HasCurriculumContent(ctx, version.ID)
+	if err != nil {
+		return CurriculumVersion{}, service.storeFailure("check curriculum content", err)
+	}
+	if !hasContent {
+		return CurriculumVersion{}, invalidField("curriculum_weeks", "requires at least one week before submission")
 	}
 	assignment, err := service.store.FindActiveInstructorAssignment(
 		ctx, version.CourseID, input.ActorID, now,

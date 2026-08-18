@@ -44,6 +44,8 @@ const (
 	academyIntegrationApprovalReviewID     = "48000000-0000-4000-8000-000000000008"
 	academyIntegrationReplacementLeadID    = "49000000-0000-4000-8000-000000000009"
 	academyIntegrationCloneID              = "4a000000-0000-4000-8000-00000000000a"
+	academyIntegrationWeekID               = "4c000000-0000-4000-8000-00000000000c"
+	academyIntegrationMaterialID           = "4d000000-0000-4000-8000-00000000000d"
 )
 
 func TestAcademyAdministrationAgainstPostgreSQL(t *testing.T) {
@@ -79,6 +81,17 @@ func TestAcademyAdministrationAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewAdministrationService() error = %v", err)
 	}
+	contentService, err := academy.NewCurriculumContentService(
+		academy.NewPostgreSQLCurriculumContentStore(pool),
+		identityAcademyAuthorizer{service: authorization},
+		&sequenceAcademyIDs{ids: []string{
+			academyIntegrationWeekID, academyIntegrationMaterialID,
+		}},
+		clock,
+	)
+	if err != nil {
+		t.Fatalf("NewCurriculumContentService() error = %v", err)
+	}
 
 	cohort := createAcademyIntegrationCohort(t, ctx, service, base)
 	assertDuplicateAcademyCohortRollsBack(t, ctx, service, pool, base)
@@ -86,7 +99,7 @@ func TestAcademyAdministrationAgainstPostgreSQL(t *testing.T) {
 	course, lead := createAcademyIntegrationCourse(t, ctx, service, clock, cohort)
 	assignAcademyIntegrationAssistant(t, ctx, service, clock, course)
 	version := exerciseAcademyCurriculumReview(
-		t, ctx, service, clock, course, lead,
+		t, ctx, service, contentService, clock, course, lead,
 	)
 	course = publishAcademyIntegrationCourse(
 		t, ctx, service, clock, course, version,
@@ -99,6 +112,9 @@ func TestAcademyAdministrationAgainstPostgreSQL(t *testing.T) {
 	)
 	clone := cloneAcademyIntegrationCurriculum(
 		t, ctx, service, clock, course, version,
+	)
+	assertAcademyCurriculumCloneContent(
+		t, ctx, contentService, version, clone,
 	)
 	clone = assertConcurrentAcademyCurriculumSubmission(
 		t, ctx, store, clock, clone,
@@ -352,6 +368,7 @@ func exerciseAcademyCurriculumReview(
 	t *testing.T,
 	ctx context.Context,
 	service *academy.AdministrationService,
+	contentService *academy.CurriculumContentService,
 	clock *mutableAcademyClock,
 	course academy.Course,
 	lead academy.CourseInstructorAssignment,
@@ -367,6 +384,32 @@ func exerciseAcademyCurriculumReview(
 	if version.ID != academy.CurriculumVersionID(academyIntegrationCurriculumID) ||
 		version.VersionNumber != 1 || version.CreatedByUserID != lead.InstructorUserID {
 		t.Fatalf("created curriculum = %+v", version)
+	}
+	clock.Advance(time.Minute)
+	content, err := contentService.ReplaceVersionContent(ctx, academy.ReplaceCurriculumContentInput{
+		ActorID: academy.UserID(academyLeadUserID), VersionID: version.ID,
+		ExpectedUpdatedAt: version.UpdatedAt,
+		Weeks: []academy.CurriculumWeekDraft{{
+			Title: "Platform foundations", Summary: "Build and operate a secure platform.",
+			Materials: []academy.CurriculumMaterialDraft{{
+				Kind: academy.CurriculumMaterialKindRepository, Title: "Course repository",
+				URL: "https://github.com/Kybern-Nexus/course-platform", Description: "Starter repository.",
+			}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("ReplaceVersionContent() error = %v", err)
+	}
+	version = content.Version
+	if len(content.Content.Weeks) != 1 || len(content.Content.Weeks[0].Materials) != 1 {
+		t.Fatalf("curriculum content = %+v", content.Content)
+	}
+	_, err = contentService.ReplaceVersionContent(ctx, academy.ReplaceCurriculumContentInput{
+		ActorID: academy.UserID(academyLeadUserID), VersionID: version.ID,
+		ExpectedUpdatedAt: version.CreatedAt, Weeks: []academy.CurriculumWeekDraft{},
+	})
+	if !errors.Is(err, academy.ErrConcurrentAdministrationUpdate) {
+		t.Fatalf("stale ReplaceVersionContent() error = %v, want concurrent update", err)
 	}
 	clock.Advance(time.Minute)
 	version, err = service.SubmitCurriculum(ctx, academy.CurriculumMutationInput{
@@ -553,6 +596,46 @@ func cloneAcademyIntegrationCurriculum(
 		t.Fatalf("cloned curriculum = %+v", clone)
 	}
 	return clone
+}
+
+func assertAcademyCurriculumCloneContent(
+	t *testing.T,
+	ctx context.Context,
+	service *academy.CurriculumContentService,
+	source academy.CurriculumVersion,
+	clone academy.CurriculumVersion,
+) {
+	t.Helper()
+	sourceResult, err := service.GetVersionContent(
+		ctx, academy.UserID(academyAdminUserID), source.ID,
+	)
+	if err != nil {
+		t.Fatalf("GetVersionContent(source) error = %v", err)
+	}
+	cloneResult, err := service.GetVersionContent(
+		ctx, academy.UserID(academyReplacementUserID), clone.ID,
+	)
+	if err != nil {
+		t.Fatalf("GetVersionContent(clone) error = %v", err)
+	}
+	if len(sourceResult.Content.Weeks) != 1 || len(cloneResult.Content.Weeks) != 1 ||
+		sourceResult.Content.Weeks[0].Title != cloneResult.Content.Weeks[0].Title ||
+		len(sourceResult.Content.Weeks[0].Materials) != 1 ||
+		len(cloneResult.Content.Weeks[0].Materials) != 1 ||
+		sourceResult.Content.Weeks[0].Materials[0].URL != cloneResult.Content.Weeks[0].Materials[0].URL {
+		t.Fatalf("cloned curriculum content differs: source=%+v clone=%+v", sourceResult.Content, cloneResult.Content)
+	}
+	if sourceResult.Content.Weeks[0].ID == cloneResult.Content.Weeks[0].ID ||
+		sourceResult.Content.Weeks[0].Materials[0].ID == cloneResult.Content.Weeks[0].Materials[0].ID {
+		t.Fatalf("cloned curriculum reused source row IDs: source=%+v clone=%+v", sourceResult.Content, cloneResult.Content)
+	}
+	_, err = service.ReplaceVersionContent(ctx, academy.ReplaceCurriculumContentInput{
+		ActorID: academy.UserID(academyLeadUserID), VersionID: source.ID,
+		ExpectedUpdatedAt: source.UpdatedAt, Weeks: []academy.CurriculumWeekDraft{},
+	})
+	if !errors.Is(err, academy.ErrCurriculumContentConflict) {
+		t.Fatalf("ReplaceVersionContent(approved source) error = %v, want conflict", err)
+	}
 }
 
 func assertAcademyArchiveRollback(
@@ -780,6 +863,9 @@ func assertAcademyAdministrationEvents(
 		if strings.Contains(string(payload), "@") {
 			t.Errorf("event %q contains email-like data: %s", eventType, payload)
 		}
+		if strings.Contains(string(payload), "github.com") || strings.Contains(string(payload), "Platform foundations") {
+			t.Errorf("event %q contains curriculum prose or URL: %s", eventType, payload)
+		}
 		var decoded map[string]any
 		if err := json.Unmarshal(payload, &decoded); err != nil {
 			t.Fatalf("decode event %q payload: %v", eventType, err)
@@ -795,18 +881,19 @@ func assertAcademyAdministrationEvents(
 		t.Fatalf("iterate Academy administration events: %v", err)
 	}
 	wantCounts := map[string]int{
-		academy.AcademyCohortCreatedEventType:            1,
-		academy.AcademyCohortStatusChangedEventType:      4,
-		academy.AcademyCourseCreatedEventType:            1,
-		academy.AcademyCourseStatusChangedEventType:      2,
-		academy.AcademyCourseInstructorAssignedEventType: 2,
-		academy.AcademyCourseLeadReplacedEventType:       1,
-		academy.AcademyCurriculumVersionCreatedEventType: 2,
-		academy.AcademyCurriculumSubmittedEventType:      3,
-		academy.AcademyCurriculumReviewedEventType:       2,
+		academy.AcademyCohortCreatedEventType:             1,
+		academy.AcademyCohortStatusChangedEventType:       4,
+		academy.AcademyCourseCreatedEventType:             1,
+		academy.AcademyCourseStatusChangedEventType:       2,
+		academy.AcademyCourseInstructorAssignedEventType:  2,
+		academy.AcademyCourseLeadReplacedEventType:        1,
+		academy.AcademyCurriculumVersionCreatedEventType:  2,
+		academy.AcademyCurriculumSubmittedEventType:       3,
+		academy.AcademyCurriculumReviewedEventType:        2,
+		academy.AcademyCurriculumContentReplacedEventType: 1,
 	}
-	if total != 18 {
-		t.Errorf("Academy administration event total = %d, want 18", total)
+	if total != 19 {
+		t.Errorf("Academy administration event total = %d, want 19", total)
 	}
 	for eventType, want := range wantCounts {
 		if counts[eventType] != want {

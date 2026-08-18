@@ -350,6 +350,65 @@ paths:
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/curricula/{versionID}/content:
+    parameters:
+      - $ref: "#/components/parameters/CurriculumVersionID"
+    get:
+      tags: [Academy Administration]
+      operationId: getCurriculumVersionContent
+      summary: Read curriculum weeks and materials for instructor editing or review
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The exact curriculum-version content snapshot.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurriculumContentSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: The curriculum version does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    put:
+      tags: [Academy Administration]
+      operationId: replaceCurriculumVersionContent
+      summary: Atomically replace an instructor-owned editable curriculum snapshot
+      description: >-
+        Uses expectedUpdatedAt as an optimistic lock. Content is mutable only
+        while the version is draft or changes_requested.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReplaceCurriculumContentRequest" }
+      responses:
+        "200":
+          description: The complete replacement snapshot was committed atomically.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurriculumContentSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404":
+          description: The curriculum version does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/curricula/{versionID}/reviews:
     parameters:
       - $ref: "#/components/parameters/CurriculumVersionID"
@@ -404,6 +463,32 @@ paths:
         "403": { $ref: "#/components/responses/BrowserMutationDenied" }
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/courses/{courseID}/curriculum:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+    get:
+      tags: [Academy Administration]
+      operationId: getPublishedCourseCurriculum
+      summary: Read the published curriculum as an actively enrolled learner
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The course's exact published curriculum snapshot.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurriculumContentSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: The course does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/application-access/request:
@@ -1431,6 +1516,44 @@ components:
         reviewerUserId: { $ref: "#/components/schemas/UUID" }
         feedback: { type: string, maxLength: 500 }
         decidedAt: { type: string, format: date-time }
+    CurriculumMaterial:
+      type: object
+      additionalProperties: false
+      required: [id, position, kind, title, url, description, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        position: { type: integer, minimum: 1, maximum: 100 }
+        kind: { type: string, enum: [link, document, video, repository] }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        url: { type: string, format: uri, pattern: "^https://", maxLength: 2048 }
+        description: { type: string, maxLength: 1000 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CurriculumWeek:
+      type: object
+      additionalProperties: false
+      required: [id, position, title, summary, materials, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        position: { type: integer, minimum: 1, maximum: 104 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        summary: { type: string, maxLength: 2000 }
+        materials:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/CurriculumMaterial" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CurriculumContent:
+      type: object
+      additionalProperties: false
+      required: [version, weeks]
+      properties:
+        version: { $ref: "#/components/schemas/CurriculumVersion" }
+        weeks:
+          type: array
+          maxItems: 104
+          items: { $ref: "#/components/schemas/CurriculumWeek" }
     Application:
       type: object
       additionalProperties: false
@@ -1517,6 +1640,36 @@ components:
       additionalProperties: false
       properties:
         sourceVersionId: { $ref: "#/components/schemas/UUID" }
+    CurriculumMaterialInput:
+      type: object
+      additionalProperties: false
+      required: [kind, title, url]
+      properties:
+        kind: { type: string, enum: [link, document, video, repository] }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        url: { type: string, format: uri, pattern: "^https://", maxLength: 2048 }
+        description: { type: string, maxLength: 1000 }
+    CurriculumWeekInput:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        summary: { type: string, maxLength: 2000 }
+        materials:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/CurriculumMaterialInput" }
+    ReplaceCurriculumContentRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, weeks]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        weeks:
+          type: array
+          maxItems: 104
+          items: { $ref: "#/components/schemas/CurriculumWeekInput" }
     ReviewCurriculumRequest:
       type: object
       additionalProperties: false
@@ -1564,6 +1717,11 @@ components:
       additionalProperties: false
       required: [data]
       properties: { data: { $ref: "#/components/schemas/CurriculumVersion" } }
+    CurriculumContentSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/CurriculumContent" } }
     ApplicationSuccess:
       type: object
       additionalProperties: false

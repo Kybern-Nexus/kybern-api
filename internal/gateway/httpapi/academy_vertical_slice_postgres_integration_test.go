@@ -35,6 +35,10 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("application service: %v", err)
 	}
+	curriculumContent, err := academy.NewPostgreSQLCurriculumContentService(db, identityPort)
+	if err != nil {
+		t.Fatalf("curriculum content service: %v", err)
+	}
 
 	adminID := academy.UserID("91000000-0000-4000-8000-000000000001")
 	instructorID := academy.UserID("91000000-0000-4000-8000-000000000002")
@@ -51,6 +55,19 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateCurriculum() error = %v", err)
 	}
+	content, err := curriculumContent.ReplaceVersionContent(ctx, academy.ReplaceCurriculumContentInput{
+		ActorID: instructorID, VersionID: curriculum.ID, ExpectedUpdatedAt: curriculum.UpdatedAt,
+		Weeks: []academy.CurriculumWeekDraft{{
+			Title: "Production foundations", Materials: []academy.CurriculumMaterialDraft{{
+				Kind: academy.CurriculumMaterialKindDocument, Title: "Course handbook",
+				URL: "https://academy.kybern.example/handbook",
+			}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("ReplaceVersionContent() error = %v", err)
+	}
+	curriculum = content.Version
 	curriculum, err = administration.SubmitCurriculum(ctx, academy.CurriculumMutationInput{ActorID: instructorID, VersionID: curriculum.ID})
 	if err != nil {
 		t.Fatalf("SubmitCurriculum() error = %v", err)
@@ -87,6 +104,9 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	api, err := NewAcademyAPI(slog.Default(), middleware, administration, applications, academy.NewPostgreSQLAdministrationStore(db), checkout)
 	if err != nil {
 		t.Fatalf("NewAcademyAPI() error = %v", err)
+	}
+	if err := api.ConfigureCurriculumContent(curriculumContent); err != nil {
+		t.Fatalf("ConfigureCurriculumContent() error = %v", err)
 	}
 	delivery := newIdentityE2EDelivery()
 	if err := api.ConfigureApplicantAccess(policy, access, delivery); err != nil {

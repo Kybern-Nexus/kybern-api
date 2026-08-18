@@ -16,7 +16,10 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 )
 
-const maximumAcademyRequestBytes = 32 * 1024
+const (
+	maximumAcademyRequestBytes           = 32 * 1024
+	maximumCurriculumContentRequestBytes = 256 * 1024
+)
 
 var ErrInvalidAcademyAPI = errors.New("invalid Gateway Academy API")
 
@@ -46,6 +49,12 @@ type AcademyCatalogUseCases interface {
 	ListPublicCourses(context.Context, academy.CohortID, int, int, time.Time) (academy.PublicCatalogPage[academy.Course], error)
 }
 
+type CurriculumContentUseCases interface {
+	GetVersionContent(context.Context, academy.UserID, academy.CurriculumVersionID) (academy.CurriculumContentResult, error)
+	ReplaceVersionContent(context.Context, academy.ReplaceCurriculumContentInput) (academy.CurriculumContentResult, error)
+	GetPublishedCourseContent(context.Context, academy.UserID, academy.CourseID) (academy.CurriculumContentResult, error)
+}
+
 type EnrollmentCheckoutUseCases interface {
 	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
 }
@@ -69,10 +78,19 @@ type AcademyAPI struct {
 	applications AcademyApplicationUseCases
 	catalog      AcademyCatalogUseCases
 	checkout     EnrollmentCheckoutUseCases
+	curriculum   CurriculumContentUseCases
 	policy       *BrowserPolicy
 	access       ApplicantAccessUseCases
 	delivery     ApplicantAccessDelivery
 	clock        func() time.Time
+}
+
+func (api *AcademyAPI) ConfigureCurriculumContent(curriculum CurriculumContentUseCases) error {
+	if api == nil || curriculum == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.curriculum = curriculum
+	return nil
 }
 
 func (api *AcademyAPI) ConfigureApplicantAccess(policy *BrowserPolicy, access ApplicantAccessUseCases, delivery ApplicantAccessDelivery) error {
@@ -103,6 +121,11 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/submit", http.MethodPost, http.HandlerFunc(api.submitCurriculum), true)
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/reviews", http.MethodPost, http.HandlerFunc(api.reviewCurriculum), true)
 	api.route(mux, "POST /v1/academy/courses/{courseID}/publish", http.MethodPost, http.HandlerFunc(api.publishCourse), true)
+	if api.curriculum != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/curricula/{versionID}/content", http.HandlerFunc(api.getCurriculumContent), false)
+		api.curriculumRoute(mux, "PUT /v1/academy/curricula/{versionID}/content", http.HandlerFunc(api.replaceCurriculumContent), true)
+		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/curriculum", http.HandlerFunc(api.getPublishedCurriculum), false)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -136,7 +159,23 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	}
 	mux.HandleFunc("/v1/academy/applications/progress", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("/v1/academy/applications/{applicationID}/draft", methodNotAllowed(http.MethodPut))
+	if api.curriculum != nil {
+		mux.HandleFunc("/v1/academy/curricula/{versionID}/content", methodNotAllowed(http.MethodGet, http.MethodPut))
+		mux.HandleFunc("/v1/academy/courses/{courseID}/curriculum", methodNotAllowed(http.MethodGet))
+	}
 	return nil
+}
+
+func (api *AcademyAPI) curriculumRoute(mux *http.ServeMux, pattern string, handler http.Handler, mutation bool) {
+	if mutation {
+		handler = api.sessions.RequireMutation(handler)
+	} else {
+		handler = api.sessions.Require(handler)
+	}
+	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		handler.ServeHTTP(w, r)
+	}))
 }
 
 func (api *AcademyAPI) applicantAccessRoute(
@@ -435,6 +474,97 @@ func (api *AcademyAPI) submitCurriculum(w http.ResponseWriter, r *http.Request) 
 	WriteSuccess(w, http.StatusOK, curriculumResponse(result))
 }
 
+type replaceCurriculumContentRequest struct {
+	ExpectedUpdatedAt time.Time                    `json:"expectedUpdatedAt"`
+	Weeks             []curriculumWeekDraftRequest `json:"weeks"`
+}
+
+type curriculumWeekDraftRequest struct {
+	Title     string                           `json:"title"`
+	Summary   string                           `json:"summary"`
+	Materials []curriculumMaterialDraftRequest `json:"materials"`
+}
+
+type curriculumMaterialDraftRequest struct {
+	Kind        academy.CurriculumMaterialKind `json:"kind"`
+	Title       string                         `json:"title"`
+	URL         string                         `json:"url"`
+	Description string                         `json:"description"`
+}
+
+func (request replaceCurriculumContentRequest) drafts() []academy.CurriculumWeekDraft {
+	weeks := make([]academy.CurriculumWeekDraft, 0, len(request.Weeks))
+	for _, requestWeek := range request.Weeks {
+		materials := make([]academy.CurriculumMaterialDraft, 0, len(requestWeek.Materials))
+		for _, requestMaterial := range requestWeek.Materials {
+			materials = append(materials, academy.CurriculumMaterialDraft{
+				Kind: requestMaterial.Kind, Title: requestMaterial.Title,
+				URL: requestMaterial.URL, Description: requestMaterial.Description,
+			})
+		}
+		weeks = append(weeks, academy.CurriculumWeekDraft{
+			Title: requestWeek.Title, Summary: requestWeek.Summary, Materials: materials,
+		})
+	}
+	return weeks
+}
+
+func (api *AcademyAPI) getCurriculumContent(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.curriculum.GetVersionContent(
+		r.Context(), actor, academy.CurriculumVersionID(r.PathValue("versionID")),
+	)
+	if err != nil {
+		api.writeError(w, r, "get_curriculum_content", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, curriculumContentResponse(result))
+}
+
+func (api *AcademyAPI) replaceCurriculumContent(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request replaceCurriculumContentRequest
+	if !decodeStrictJSON(w, r, &request, maximumCurriculumContentRequestBytes) {
+		return
+	}
+	result, err := api.curriculum.ReplaceVersionContent(r.Context(), academy.ReplaceCurriculumContentInput{
+		ActorID: actor, VersionID: academy.CurriculumVersionID(r.PathValue("versionID")),
+		ExpectedUpdatedAt: request.ExpectedUpdatedAt, Weeks: request.drafts(),
+	})
+	if err != nil {
+		api.writeError(w, r, "replace_curriculum_content", err)
+		return
+	}
+	api.logger.Info("academy HTTP mutation", append(
+		requestLogAttributes(r), "operation", "replace_curriculum_content",
+		"actor_id", actor, "curriculum_version_id", result.Version.ID,
+		"week_count", len(result.Content.Weeks),
+		"material_count", curriculumContentMaterialCount(result.Content),
+	)...)
+	WriteSuccess(w, http.StatusOK, curriculumContentResponse(result))
+}
+
+func (api *AcademyAPI) getPublishedCurriculum(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.curriculum.GetPublishedCourseContent(
+		r.Context(), actor, academy.CourseID(r.PathValue("courseID")),
+	)
+	if err != nil {
+		api.writeError(w, r, "get_published_curriculum", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, curriculumContentResponse(result))
+}
+
 type reviewCurriculumRequest struct {
 	Decision string `json:"decision"`
 	Feedback string `json:"feedback,omitempty"`
@@ -652,7 +782,7 @@ func decodeAcademyJSON(w http.ResponseWriter, r *http.Request, target any) bool 
 		WriteError(w, http.StatusRequestEntityTooLarge, APIError{Code: "PAYLOAD_TOO_LARGE", Message: "The request payload is too large."})
 		return false
 	}
-	return decodeIdentityJSON(w, r, target)
+	return decodeStrictJSON(w, r, target, maximumAcademyRequestBytes)
 }
 func writeValidation(w http.ResponseWriter) {
 	WriteError(w, http.StatusBadRequest, APIError{Code: "VALIDATION_FAILED", Message: "The request is invalid."})
@@ -664,11 +794,11 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrApplicationNotFound):
+	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrApplicationNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})
@@ -693,6 +823,33 @@ func assignmentResponse(value academy.CourseInstructorAssignment) map[string]any
 }
 func curriculumResponse(value academy.CurriculumVersion) map[string]any {
 	return map[string]any{"id": value.ID, "courseId": value.CourseID, "versionNumber": value.VersionNumber, "sourceVersionId": value.SourceVersionID, "createdByUserId": value.CreatedByUserID, "status": value.Status, "submittedAt": value.SubmittedAt, "latestReviewId": value.LatestReviewID, "approvedAt": value.ApprovedAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+}
+func curriculumContentResponse(value academy.CurriculumContentResult) map[string]any {
+	weeks := make([]any, 0, len(value.Content.Weeks))
+	for _, week := range value.Content.Weeks {
+		materials := make([]any, 0, len(week.Materials))
+		for _, material := range week.Materials {
+			materials = append(materials, map[string]any{
+				"id": material.ID, "position": material.Position, "kind": material.Kind,
+				"title": material.Title, "url": material.URL,
+				"description": material.Description, "createdAt": material.CreatedAt,
+				"updatedAt": material.UpdatedAt,
+			})
+		}
+		weeks = append(weeks, map[string]any{
+			"id": week.ID, "position": week.Position, "title": week.Title,
+			"summary": week.Summary, "materials": materials,
+			"createdAt": week.CreatedAt, "updatedAt": week.UpdatedAt,
+		})
+	}
+	return map[string]any{"version": curriculumResponse(value.Version), "weeks": weeks}
+}
+func curriculumContentMaterialCount(content academy.CurriculumContent) int {
+	count := 0
+	for _, week := range content.Weeks {
+		count += len(week.Materials)
+	}
+	return count
 }
 func reviewResponse(value academy.CurriculumReview) map[string]any {
 	return map[string]any{"id": value.ID, "curriculumVersionId": value.CurriculumVersionID, "decision": value.Decision, "reviewerUserId": value.ReviewerUserID, "feedback": value.Feedback, "decidedAt": value.DecidedAt}

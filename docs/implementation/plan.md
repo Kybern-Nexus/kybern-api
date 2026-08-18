@@ -153,7 +153,7 @@ Identity, Academy, Billing, Admin, events, and notifications.
 | ENR-005 | Activate enrollment and student Identity from verified payment events | DONE | BIL-005 |
 | ENR-006 | Send secure account-setup and enrollment notification through Platform ports | DONE | ENR-005 |
 | ENR-007 | Publish OpenAPI contracts for the vertical slice | DONE | ENR-003, ENR-006 |
-| ENR-008 | Add full integration and end-to-end tests | IN PROGRESS | ENR-007 |
+| ENR-008 | Add full integration and end-to-end tests | DONE | ENR-007 |
 
 Exit criteria:
 
@@ -179,7 +179,7 @@ Goal: migrate all implemented Academy V1 behaviour in cohesive increments.
 
 | ID | Feature group | Status |
 |---|---|---|
-| ACY-001 | Curriculum weeks and materials | TODO |
+| ACY-001 | Curriculum weeks and materials | IN PROGRESS |
 | ACY-002 | Class sessions, recordings, and rescheduling | TODO |
 | ACY-003 | Attendance | TODO |
 | ACY-004 | Assignments, files, grading, scores, and feedback | TODO |
@@ -292,8 +292,8 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Current milestone: **Milestone 3 — Paid Enrollment Vertical Slice**
+Current milestone: **Milestone 4 — Academy Feature Parity**
 
-Current task: **ENR-008 — Add full integration and end-to-end tests**
+Current task: **ACY-001 — Curriculum weeks and materials**
 
-Next queued task: **ACY-001 — Curriculum weeks and materials**
+Next queued task: **ACY-002 — Class sessions, recordings, and rescheduling**

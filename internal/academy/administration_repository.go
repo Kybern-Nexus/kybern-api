@@ -9,6 +9,7 @@ import (
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/outbox"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -868,6 +869,13 @@ func (store *PostgreSQLAdministrationStore) CreateCurriculumVersion(
 		if insertErr != nil {
 			return insertErr
 		}
+		if stored.SourceVersionID != nil {
+			if cloneErr := cloneCurriculumContent(
+				ctx, tx, *stored.SourceVersionID, stored.ID, stored.CreatedAt,
+			); cloneErr != nil {
+				return cloneErr
+			}
+		}
 		return enqueueAcademyAdministrationEvent(ctx, tx, administrationEvent{
 			Type:    AcademyCurriculumVersionCreatedEventType,
 			Subject: string(stored.ID), OccurredAt: stored.CreatedAt,
@@ -906,6 +914,28 @@ func (store *PostgreSQLAdministrationStore) FindCurriculumVersion(
 		return CurriculumVersion{}, mapAcademyReadError("find academy curriculum version", err)
 	}
 	return version, nil
+}
+
+func (store *PostgreSQLAdministrationStore) HasCurriculumContent(
+	ctx context.Context,
+	versionID CurriculumVersionID,
+) (bool, error) {
+	if err := store.available(); err != nil {
+		return false, err
+	}
+	if err := validateCurriculumVersionID(versionID); err != nil {
+		return false, err
+	}
+	var exists bool
+	if err := store.db.QueryRow(ctx, `
+		SELECT EXISTS (
+		    SELECT 1
+		    FROM academy.curriculum_weeks
+		    WHERE curriculum_version_id = $1::uuid
+		)`, versionID).Scan(&exists); err != nil {
+		return false, mapAcademyReadError("check academy curriculum content", err)
+	}
+	return exists, nil
 }
 
 func (store *PostgreSQLAdministrationStore) ListCurriculumVersionsByCourse(
@@ -1256,6 +1286,52 @@ func insertCurriculumVersion(
 	))
 }
 
+func cloneCurriculumContent(
+	ctx context.Context,
+	tx database.Transaction,
+	sourceVersionID CurriculumVersionID,
+	targetVersionID CurriculumVersionID,
+	createdAt time.Time,
+) error {
+	source, err := findCurriculumContent(ctx, tx, sourceVersionID)
+	if err != nil {
+		return err
+	}
+	weeks := make([]CurriculumWeek, 0, len(source.Weeks))
+	for _, sourceWeek := range source.Weeks {
+		weekID := CurriculumWeekID(uuid.NewString())
+		materials := make([]CurriculumMaterial, 0, len(sourceWeek.Materials))
+		for _, sourceMaterial := range sourceWeek.Materials {
+			material, materialErr := NewCurriculumMaterial(
+				CurriculumMaterialID(uuid.NewString()), weekID,
+				sourceMaterial.Position,
+				CurriculumMaterialDraft{
+					Kind: sourceMaterial.Kind, Title: sourceMaterial.Title,
+					URL: sourceMaterial.URL, Description: sourceMaterial.Description,
+				},
+				createdAt,
+			)
+			if materialErr != nil {
+				return materialErr
+			}
+			materials = append(materials, material)
+		}
+		week, weekErr := NewCurriculumWeek(
+			weekID, targetVersionID, sourceWeek.Position,
+			sourceWeek.Title, sourceWeek.Summary, materials, createdAt,
+		)
+		if weekErr != nil {
+			return weekErr
+		}
+		weeks = append(weeks, week)
+	}
+	cloned, err := NewCurriculumContent(targetVersionID, weeks, createdAt)
+	if err != nil {
+		return err
+	}
+	return insertCurriculumContent(ctx, tx, cloned)
+}
+
 func updateCurriculumVersion(
 	ctx context.Context,
 	tx database.Transaction,
@@ -1535,6 +1611,8 @@ type administrationEventPayload struct {
 	Status                    string                        `json:"status,omitempty"`
 	Role                      string                        `json:"role,omitempty"`
 	Decision                  string                        `json:"decision,omitempty"`
+	WeekCount                 int                           `json:"weekCount,omitempty"`
+	MaterialCount             int                           `json:"materialCount,omitempty"`
 }
 
 func enqueueAcademyAdministrationEvent(
