@@ -32,6 +32,8 @@ const (
 	testAcademyMismatchApplicantID = "15000000-0000-4000-8000-000000000015"
 	testAcademyDraftApplicationID  = "16000000-0000-4000-8000-000000000016"
 	testAcademyDraftApplicantID    = "17000000-0000-4000-8000-000000000017"
+	testAcademyCurriculumWeekID    = "18000000-0000-4000-8000-000000000018"
+	testAcademyCloneWeekID         = "19000000-0000-4000-8000-000000000019"
 )
 
 var academyTables = []string{
@@ -40,8 +42,10 @@ var academyTables = []string{
 	"cohorts",
 	"course_instructor_assignments",
 	"courses",
+	"curriculum_materials",
 	"curriculum_reviews",
 	"curriculum_versions",
+	"curriculum_weeks",
 	"enrollments",
 	"seat_reservations",
 }
@@ -168,9 +172,11 @@ func assertAcademyIndexes(
 		"idx_course_instructors_course_history",
 		"idx_course_instructors_instructor_active",
 		"idx_courses_cohort_status",
+		"idx_curriculum_materials_week",
 		"idx_curriculum_reviews_version_decided",
 		"idx_curriculum_versions_course_status",
 		"idx_curriculum_versions_source",
+		"idx_curriculum_weeks_version",
 		"idx_enrollments_cohort_status",
 		"idx_enrollments_course_user_status",
 		"idx_seat_reservations_active_application",
@@ -354,6 +360,15 @@ func assertAcademyValidLifecycle(
 	)
 	if err != nil {
 		t.Fatalf("insert curriculum draft: %v", err)
+	}
+	_, err = database.Exec(ctx, `
+		INSERT INTO academy.curriculum_weeks (
+		    id, curriculum_version_id, position, title, summary, created_at, updated_at
+		) VALUES ($1::uuid, $2::uuid, 1, 'Foundations', 'Core concepts.', $3, $3)`,
+		testAcademyCurriculumWeekID, testAcademyCurriculumID, base.Add(time.Minute),
+	)
+	if err != nil {
+		t.Fatalf("insert curriculum week: %v", err)
 	}
 
 	submittedAt := base.Add(2 * time.Minute)
@@ -766,6 +781,12 @@ func assertAcademyCurriculumConstraints(
 	assertPostgreSQLCode(t, err, "23514", "delete immutable curriculum review")
 
 	_, err = database.Exec(ctx, `
+		UPDATE academy.curriculum_weeks
+		SET title = 'Changed after approval'
+		WHERE id = $1::uuid`, testAcademyCurriculumWeekID)
+	assertPostgreSQLCode(t, err, "23514", "update approved curriculum content")
+
+	_, err = database.Exec(ctx, `
 		INSERT INTO academy.curriculum_versions (
 		    course_id, version_number, created_by_user_id,
 		    status_changed_at, created_at, updated_at
@@ -791,6 +812,15 @@ func assertAcademyCurriculumConstraints(
 	if err != nil {
 		t.Fatalf("insert valid approved-source curriculum clone: %v", err)
 	}
+	_, err = database.Exec(ctx, `
+		INSERT INTO academy.curriculum_weeks (
+		    id, curriculum_version_id, position, title, summary, created_at, updated_at
+		) VALUES ($1::uuid, $2::uuid, 1, 'Clone foundations', '', $3, $3)`,
+		testAcademyCloneWeekID, testAcademyOtherCurriculumID, cloneAt,
+	)
+	if err != nil {
+		t.Fatalf("insert cloned curriculum week: %v", err)
+	}
 
 	draftAt := base.Add(21 * time.Minute)
 	_, err = database.Exec(ctx, `
@@ -806,6 +836,13 @@ func assertAcademyCurriculumConstraints(
 	if err != nil {
 		t.Fatalf("insert draft curriculum source: %v", err)
 	}
+
+	_, err = database.Exec(ctx, `
+		UPDATE academy.curriculum_versions
+		SET status = 'in_review', status_changed_at = $2,
+		    submitted_at = $2, updated_at = $2
+		WHERE id = $1::uuid`, testAcademyDraftSourceID, draftAt.Add(time.Minute))
+	assertPostgreSQLCode(t, err, "23514", "submit empty curriculum")
 
 	err = runAcademyTransaction(ctx, database, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `

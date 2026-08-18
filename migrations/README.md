@@ -56,6 +56,9 @@ Rules:
   learners without passwords.
 - `000014_identity_password_setup` adds a dedicated one-time first-password
   setup binding for paid learners who did not previously own a credential.
+- `000015_academy_curriculum_content` adds ordered curriculum weeks and
+  materials, prevents content mutation outside editable version states, and
+  requires at least one week before review or approval.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -158,6 +161,13 @@ Completing setup atomically consumes the token and creates the first Argon2id
 credential. Rolling the migration back removes setup bindings and any remaining
 setup-purpose secrets before restoring the earlier purpose constraint; existing
 credentials created through a completed setup are intentionally preserved.
+
+Migration `000015` stores each version's ordered weeks and bounded material
+metadata as normalized Academy rows rather than an untracked JSON blob. Database
+triggers keep submitted and approved snapshots immutable and reject an empty
+submission even if a caller bypasses the service. Rolling it back removes only
+the curriculum-content tables and their two enforcement functions; curriculum
+version and review history remains owned by `000005`.
 
 ## PostgreSQL validation
 

@@ -31,6 +31,8 @@ const (
 	workflowLeadID                                        = "79000000-0000-4000-8000-000000000009"
 	workflowCurriculumID                                  = "7a000000-0000-4000-8000-00000000000a"
 	workflowReviewID                                      = "7b000000-0000-4000-8000-00000000000b"
+	workflowCurriculumWeekID                              = "7c000000-0000-4000-8000-00000000000c"
+	workflowCurriculumMaterialID                          = "7d000000-0000-4000-8000-00000000000d"
 	workflowBillingEventA          academy.BillingEventID = "8a000000-0000-4000-8000-00000000000a"
 	workflowBillingEventB          academy.BillingEventID = "8b000000-0000-4000-8000-00000000000b"
 )
@@ -421,6 +423,30 @@ func createPublishedWorkflowCourse(t *testing.T, ctx context.Context, pool acade
 	if err != nil {
 		t.Fatalf("CreateCurriculum(): %v", err)
 	}
+	contentService, err := academy.NewCurriculumContentService(
+		academy.NewPostgreSQLCurriculumContentStore(pool),
+		identityAcademyAuthorizer{service: authorization},
+		&sequenceAcademyIDs{ids: []string{workflowCurriculumWeekID, workflowCurriculumMaterialID}},
+		clock,
+	)
+	if err != nil {
+		t.Fatalf("NewCurriculumContentService(): %v", err)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	content, err := contentService.ReplaceVersionContent(ctx, academy.ReplaceCurriculumContentInput{
+		ActorID: academy.UserID(academyLeadUserID), VersionID: version.ID,
+		ExpectedUpdatedAt: version.UpdatedAt,
+		Weeks: []academy.CurriculumWeekDraft{{
+			Title: "DevOps foundations", Materials: []academy.CurriculumMaterialDraft{{
+				Kind: academy.CurriculumMaterialKindLink, Title: "Course guide",
+				URL: "https://academy.kybern.example/devops-guide",
+			}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("ReplaceVersionContent(): %v", err)
+	}
+	version = content.Version
 	clock.now = clock.now.Add(time.Minute)
 	version, err = service.SubmitCurriculum(ctx, academy.CurriculumMutationInput{ActorID: academy.UserID(academyLeadUserID), VersionID: version.ID})
 	if err != nil {

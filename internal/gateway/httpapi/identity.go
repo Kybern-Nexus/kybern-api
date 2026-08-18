@@ -576,12 +576,16 @@ func (api *IdentityAPI) writeUnavailable(w http.ResponseWriter, r *http.Request,
 }
 
 func decodeIdentityJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	return decodeStrictJSON(w, r, target, maximumIdentityRequestBytes)
+}
+
+func decodeStrictJSON(w http.ResponseWriter, r *http.Request, target any, maximumBytes int64) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		WriteError(w, http.StatusUnsupportedMediaType, APIError{Code: "UNSUPPORTED_MEDIA_TYPE", Message: "Content-Type must be application/json."})
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maximumIdentityRequestBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maximumBytes)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {

@@ -204,6 +204,15 @@ func main() {
 		logger.Error("Academy HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyCurriculum, err := academy.NewPostgreSQLCurriculumContentService(db, academyIdentity)
+	if err != nil {
+		logger.Error("Academy curriculum content startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureCurriculumContent(academyCurriculum); err != nil {
+		logger.Error("Academy curriculum content HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	applicantAccess, err := identity.NewPostgreSQLApplicantAccessService(db, recovery)
 	if err != nil {
 		logger.Error("Applicant access startup failed", "error", err)

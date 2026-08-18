@@ -5,6 +5,8 @@ type CohortID string
 type CourseInstructorAssignmentID string
 type CurriculumVersionID string
 type CurriculumReviewID string
+type CurriculumWeekID string
+type CurriculumMaterialID string
 type ApplicationID string
 type ApplicationProfileID string
 type SeatReservationID string
@@ -30,6 +32,14 @@ func validateCurriculumVersionID(value CurriculumVersionID) error {
 
 func validateCurriculumReviewID(value CurriculumReviewID) error {
 	return validateUUID("curriculum_review_id", string(value))
+}
+
+func validateCurriculumWeekID(value CurriculumWeekID) error {
+	return validateUUID("curriculum_week_id", string(value))
+}
+
+func validateCurriculumMaterialID(value CurriculumMaterialID) error {
+	return validateUUID("curriculum_material_id", string(value))
 }
 
 func validateApplicationID(value ApplicationID) error {

@@ -155,7 +155,7 @@ func TestAdministrationServiceRejectsCurriculumSubmissionByDifferentInstructor(t
 		t.Fatalf("NewCourseInstructorAssignment() error = %v", err)
 	}
 	store := &administrationStoreStub{
-		version: version, activeAssignment: otherAssignment,
+		version: version, activeAssignment: otherAssignment, hasCurriculumContent: true,
 	}
 	authorizer := &administrationAuthorizerStub{decisions: map[string]bool{
 		permissionDecisionKey(adminOtherUserID, PermissionCurriculumManage): true,
@@ -272,6 +272,7 @@ type administrationStoreStub struct {
 	createCourseCalls     int
 	updateCurriculumCalls int
 	reviewCurriculumCalls int
+	hasCurriculumContent  bool
 }
 
 func (stub *administrationStoreStub) CreateCohort(
@@ -342,6 +343,13 @@ func (stub *administrationStoreStub) FindCurriculumVersion(
 	CurriculumVersionID,
 ) (CurriculumVersion, error) {
 	return stub.version, nil
+}
+
+func (stub *administrationStoreStub) HasCurriculumContent(
+	context.Context,
+	CurriculumVersionID,
+) (bool, error) {
+	return stub.hasCurriculumContent, nil
 }
 
 func (stub *administrationStoreStub) UpdateCurriculumVersion(
