@@ -82,7 +82,7 @@ publish `identity.password.changed.v1`.
 | `academy.session.rescheduled.v1` | A class session time changed |
 | `academy.session.cancelled.v1` | A class session was cancelled without deleting its history |
 | `academy.session.recording_published.v1` | An ordered recording was appended after the session started |
-| `academy.attendance.recorded.v1` | Student attendance was recorded |
+| `academy.attendance.recorded.v1` | A learner's first exact-enrollment join was recorded |
 | `academy.capstone.submitted.v1` | A capstone entered review |
 | `academy.graduation.approved.v1` | A student graduated |
 
@@ -97,6 +97,11 @@ Class-session payloads additionally contain only session, course, curriculum
 version/week, actor, optional recording identifiers, and the derived bounded
 status. Meeting/recording URLs, titles, and reschedule/cancellation reasons are
 deliberately excluded; consumers resolve current authorized projections by ID.
+
+Attendance payloads contain only attendance-record, enrollment, course,
+session, learner-user, and actor identifiers plus the bounded `recorded` state.
+Repeat joins update the latest join timestamp without producing duplicate
+events. Meeting URLs and Academy-owned learner names are excluded.
 
 Self-service enrollment payloads contain only stable application, reservation,
 enrollment, cohort, course, user, and Billing event IDs plus bounded status and

@@ -10,6 +10,7 @@ type CurriculumMaterialID string
 type ClassSessionID string
 type ClassSessionRescheduleID string
 type SessionRecordingID string
+type AttendanceRecordID string
 type ApplicationID string
 type ApplicationProfileID string
 type SeatReservationID string
@@ -55,6 +56,10 @@ func validateClassSessionRescheduleID(value ClassSessionRescheduleID) error {
 
 func validateSessionRecordingID(value SessionRecordingID) error {
 	return validateUUID("session_recording_id", string(value))
+}
+
+func validateAttendanceRecordID(value AttendanceRecordID) error {
+	return validateUUID("attendance_record_id", string(value))
 }
 
 func validateApplicationID(value ApplicationID) error {

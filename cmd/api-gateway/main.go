@@ -222,6 +222,15 @@ func main() {
 		logger.Error("Academy class session HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyAttendance, err := academy.NewPostgreSQLAttendanceService(db, academyIdentity)
+	if err != nil {
+		logger.Error("Academy attendance startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureAttendance(academyAttendance); err != nil {
+		logger.Error("Academy attendance HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	applicantAccess, err := identity.NewPostgreSQLApplicantAccessService(db, recovery)
 	if err != nil {
 		logger.Error("Applicant access startup failed", "error", err)

@@ -61,6 +61,8 @@ Rules:
   requires at least one week before review or approval.
 - `000016_academy_class_sessions` adds course-scoped session windows,
   immutable reschedule history, ordered recordings, and cancellation state.
+- `000017_academy_attendance` adds exact-session/enrollment attendance evidence,
+  immutable first joins, bounded repeat joins, and join-window enforcement.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -180,6 +182,16 @@ session identity needed by later attendance work. Rolling it back removes only
 the three session tables and their enforcement functions, then removes the
 composite curriculum-week key introduced for exact version binding; curriculum
 content and all earlier Academy state remain intact.
+
+Migration `000017` adds one attendance record per class-session/enrollment pair.
+Composite foreign keys bind the record to the session and enrollment's exact
+course and learner. Deferred scope enforcement requires an active enrollment
+and a join between 15 minutes before start and the session end; updates preserve
+the immutable first join, may only advance the latest join, and deletion is
+blocked. A session with attendance evidence can no longer be rescheduled.
+Rolling it back
+removes attendance storage and its enforcement functions, then removes only the
+composite enrollment key introduced for exact ownership.
 
 ## PostgreSQL validation
 

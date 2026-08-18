@@ -157,8 +157,9 @@ An instructor requires both `academy.session.manage` and an active instructor
 assignment for the exact course. The assignment is checked once at the service
 boundary and again inside each write transaction so revocation cannot race a
 mutation. Active learners may read sessions only for their exact enrolled
-course. Meeting URLs are absolute HTTPS locations; completed and cancelled
-learner responses omit them, while managers retain operational access.
+course. Meeting URLs are absolute HTTPS locations and remain visible to
+managers. Learners obtain the URL only from the attendance join operation so a
+normal list/detail read cannot bypass attendance recording.
 
 Scheduled, live, and completed are derived from the stored UTC start/end window
 at read time. This avoids a polling worker and a stored status that can drift
@@ -179,6 +180,43 @@ outbox event atomically. Logs and event payloads contain stable identifiers,
 bounded operation/status values, and counts only—never meeting or recording
 URLs, session titles, or reschedule/cancellation reasons. Gateway HTTP telemetry
 continues to cover all routes through the common request instrumentation.
+
+## Attendance evidence
+
+An `AttendanceRecord` binds one class session to one exact-course enrollment
+and learner user ID. Composite foreign keys prevent cross-course records, and a
+unique session/enrollment key makes joining idempotent. Learners use a
+CSRF-protected `POST` join operation from 15 minutes before a non-cancelled
+session starts until its end. The operation records attendance and returns the
+HTTPS meeting URL as JSON; it is deliberately not a state-changing `GET` or an
+HTTP redirect.
+
+The first join time and record identity are immutable, and attendance evidence
+cannot be hard-deleted. Repeat joins keep that
+first evidence, advance only the latest join time, and do not emit another
+domain event. Both the service and a deferred database trigger require the
+enrollment to be active, activated before the join, and owned by the session's
+exact course. Concurrent repeats serialize on the enrollment and preserve one
+record.
+
+Once the first attendance record exists, the session schedule is frozen at the
+database boundary so early entry cannot be detached from a later reschedule.
+Managers may still cancel the session; cancellation preserves both the session
+and its attendance evidence for audit while excluding it from learner history.
+
+Active and completed learners can read their course history. Sessions that
+started after initial activation are labelled `recorded` or `unrecorded`;
+missing evidence is not called `absent` and no compliance rate is calculated.
+That distinction is intentional because the current Enrollment model does not
+retain every historical suspension interval. Administrators and actively
+assigned course instructors can read the recorded attendee roster, including
+Academy-owned application-profile names. Manual overrides, absence decisions,
+duration tracking, and conferencing-provider webhooks remain future policy.
+
+Only the first join atomically enqueues `academy.attendance.recorded.v1`. Its
+payload contains the attendance, enrollment, course, session, user, and actor
+identifiers plus a bounded status. Meeting URLs and learner names never enter
+the outbox or structured mutation logs.
 
 ## Applications and enrollments
 
