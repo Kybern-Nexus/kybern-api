@@ -102,6 +102,38 @@ func TestAcademyAPIAllowsEmailVerifiedApplicantSessionWithIndependentCSRF(t *tes
 	}
 }
 
+func TestAcademyAPIApplicantAccessResponsesAreNotCacheable(t *testing.T) {
+	stub := &academyAPIStub{}
+	api := newAcademyAPIForTest(t, stub)
+	policy, err := testBrowserPolicy()
+	if err != nil {
+		t.Fatalf("testBrowserPolicy() error = %v", err)
+	}
+	if err := api.ConfigureApplicantAccess(
+		policy, &applicantAccessStub{}, nil,
+	); err != nil {
+		t.Fatalf("ConfigureApplicantAccess() error = %v", err)
+	}
+	mux := http.NewServeMux()
+	if err := api.Register(mux); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+	request := httptest.NewRequest(
+		http.MethodPost, "/v1/academy/application-access/request",
+		strings.NewReader(`{"email":"learner@example.com"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusServiceUnavailable ||
+		recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf(
+			"applicant access response = %d Cache-Control:%q body:%s",
+			recorder.Code, recorder.Header().Get("Cache-Control"), recorder.Body.String(),
+		)
+	}
+}
+
 func newAcademyAPIForTest(t *testing.T, stub *academyAPIStub) *AcademyAPI {
 	t.Helper()
 	var logs bytes.Buffer

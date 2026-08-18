@@ -372,6 +372,286 @@ func (store *PostgreSQLRecoveryStore) CompletePasswordReset(
 	return result, nil
 }
 
+func (store *PostgreSQLRecoveryStore) IssuePasswordSetup(
+	ctx context.Context,
+	normalizedEmail string,
+	issue RecoverySecretIssue,
+) (User, OneTimeSecret, error) {
+	if err := store.available(); err != nil {
+		return User{}, OneTimeSecret{}, err
+	}
+	if normalized, err := NormalizeEmail(normalizedEmail); err != nil {
+		return User{}, OneTimeSecret{}, err
+	} else if normalized != normalizedEmail {
+		return User{}, OneTimeSecret{}, invalidField("normalized_email", "must be normalized")
+	}
+	if err := issue.Validate(); err != nil {
+		return User{}, OneTimeSecret{}, err
+	}
+	if issue.Purpose != OneTimeSecretPurposePasswordSetup {
+		return User{}, OneTimeSecret{}, invalidField(
+			"one_time_secret_purpose", "must be password_setup",
+		)
+	}
+
+	var user User
+	var secret OneTimeSecret
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		var findErr error
+		user, findErr = findLockedPasswordSetupSubject(ctx, tx, normalizedEmail)
+		if findErr != nil {
+			return findErr
+		}
+		if revokeErr := revokeActiveRecoverySecrets(
+			ctx, tx, user.ID, issue.Purpose, issue.IssuedAt,
+		); revokeErr != nil {
+			return revokeErr
+		}
+		secret = recoveryOneTimeSecret(user.ID, issue)
+		var createErr error
+		secret, createErr = NewOneTimeSecretRepository(tx).Create(ctx, secret)
+		if createErr != nil {
+			return createErr
+		}
+		_, createErr = tx.Exec(ctx, `
+			INSERT INTO auth.password_setups (
+			    one_time_secret_id, user_id, one_time_secret_purpose,
+			    normalized_email, created_at
+			) VALUES ($1::uuid, $2::uuid, 'password_setup', $3, $4)`,
+			secret.ID, user.ID, user.NormalizedEmail, issue.IssuedAt,
+		)
+		if createErr = mapRecoveryWriteError(
+			"create identity password setup binding", createErr,
+		); createErr != nil {
+			return createErr
+		}
+		return enqueueSecurityAudit(ctx, tx, SecurityAuditRecord{
+			Operation: SecurityOperationPasswordSetupIssue,
+			Outcome:   SecurityOutcomeSuccess, Reason: SecurityReasonRecoveryIssued,
+			UserID: &user.ID, OccurredAt: issue.IssuedAt,
+		})
+	})
+	if err != nil {
+		return User{}, OneTimeSecret{}, err
+	}
+	return user, secret, nil
+}
+
+func (store *PostgreSQLRecoveryStore) FindPendingPasswordSetup(
+	ctx context.Context,
+	digest SecretDigest,
+	at time.Time,
+) (PendingPasswordSetup, error) {
+	if err := store.available(); err != nil {
+		return PendingPasswordSetup{}, err
+	}
+	if digest.empty() {
+		return PendingPasswordSetup{}, invalidField("secret_digest", "is required")
+	}
+	if err := validateTime("evaluated_at", at); err != nil {
+		return PendingPasswordSetup{}, err
+	}
+	digestBytes := digest.Bytes()
+	defer clear(digestBytes)
+	var secretID, userID, normalizedEmail string
+	var createdAt time.Time
+	err := store.db.QueryRow(ctx, `
+		SELECT secret.id::text, secret.user_id::text,
+		       setup.normalized_email, setup.created_at
+		FROM auth.one_time_secrets AS secret
+		JOIN auth.password_setups AS setup
+		  ON setup.one_time_secret_id = secret.id
+		 AND setup.user_id = secret.user_id
+		 AND setup.one_time_secret_purpose = secret.purpose
+		JOIN auth.users AS users ON users.id = secret.user_id
+		WHERE secret.secret_digest = $1
+		  AND secret.purpose = 'password_setup'
+		  AND secret.status = 'active'
+		  AND secret.created_at <= $2 AND secret.expires_at > $2
+		  AND users.status = 'active' AND users.email_verified_at IS NOT NULL
+		  AND users.normalized_email = setup.normalized_email
+		  AND NOT EXISTS (
+		      SELECT 1 FROM auth.credentials AS credential
+		      WHERE credential.user_id = users.id
+		        AND credential.kind = 'password' AND credential.status = 'active'
+		  )`, digestBytes, at,
+	).Scan(&secretID, &userID, &normalizedEmail, &createdAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PendingPasswordSetup{}, ErrOneTimeSecretNotUsable
+	}
+	if err != nil {
+		return PendingPasswordSetup{}, mapSessionReadError("find pending identity password setup", err)
+	}
+	secret, err := NewOneTimeSecretRepository(store.db).FindByDigest(
+		ctx, digest, OneTimeSecretPurposePasswordSetup,
+	)
+	if err != nil {
+		return PendingPasswordSetup{}, err
+	}
+	user, err := NewUserRepository(store.db).FindByID(ctx, UserID(userID))
+	if err != nil {
+		return PendingPasswordSetup{}, err
+	}
+	binding := PasswordSetupBinding{
+		OneTimeSecretID: OneTimeSecretID(secretID), UserID: UserID(userID),
+		NormalizedEmail: normalizedEmail, CreatedAt: createdAt,
+	}
+	pending := PendingPasswordSetup{Secret: secret, User: user, Binding: binding}
+	if err := validatePendingPasswordSetup(pending); err != nil {
+		return PendingPasswordSetup{}, err
+	}
+	return pending, nil
+}
+
+func (store *PostgreSQLRecoveryStore) CompletePasswordSetup(
+	ctx context.Context,
+	pending PendingPasswordSetup,
+	credentialID CredentialID,
+	hash PasswordHash,
+	completedAt time.Time,
+) (PasswordSetupCompletion, error) {
+	if err := store.available(); err != nil {
+		return PasswordSetupCompletion{}, err
+	}
+	if err := validatePendingPasswordSetup(pending); err != nil {
+		return PasswordSetupCompletion{}, err
+	}
+	if err := validateCredentialID(credentialID); err != nil {
+		return PasswordSetupCompletion{}, err
+	}
+	if hash.empty() {
+		return PasswordSetupCompletion{}, invalidField("password_hash", "is required")
+	}
+	if err := validateTime("completed_at", completedAt); err != nil {
+		return PasswordSetupCompletion{}, err
+	}
+
+	var result PasswordSetupCompletion
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		consumed, err := NewOneTimeSecretRepository(tx).Consume(
+			ctx, pending.Secret.Digest, OneTimeSecretPurposePasswordSetup, completedAt,
+		)
+		if err != nil {
+			return err
+		}
+		if consumed.ID != pending.Secret.ID || consumed.UserID != pending.Secret.UserID {
+			return ErrOneTimeSecretNotUsable
+		}
+		binding, err := lockPasswordSetupBinding(ctx, tx, consumed.ID)
+		if err != nil {
+			return err
+		}
+		user, err := lockRecoveryUser(ctx, tx, consumed.UserID)
+		if err != nil {
+			return err
+		}
+		if binding != pending.Binding || user.ID != binding.UserID ||
+			user.Status != UserStatusActive || user.EmailVerifiedAt == nil ||
+			user.NormalizedEmail != binding.NormalizedEmail {
+			return ErrOneTimeSecretNotUsable
+		}
+		var activeCredential bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+			    SELECT 1 FROM auth.credentials
+			    WHERE user_id = $1::uuid AND kind = 'password' AND status = 'active'
+			)`, user.ID).Scan(&activeCredential); err != nil {
+			return err
+		}
+		if activeCredential {
+			return ErrOneTimeSecretNotUsable
+		}
+		credential, err := NewPasswordCredential(NewPasswordCredentialParams{
+			ID: credentialID, UserID: user.ID, Algorithm: PasswordAlgorithmArgon2id,
+			EncodedHash: hash.Encoded(), CreatedAt: completedAt,
+		})
+		if err != nil {
+			return err
+		}
+		credential, err = NewCredentialRepository(tx).Create(ctx, credential)
+		if err != nil {
+			return err
+		}
+		result = PasswordSetupCompletion{Credential: credential}
+		if err := enqueueSecurityAudit(ctx, tx, SecurityAuditRecord{
+			Operation: SecurityOperationPasswordSetupConfirm,
+			Outcome:   SecurityOutcomeSuccess, Reason: SecurityReasonPasswordChanged,
+			UserID: &user.ID, CredentialID: &credential.ID, OccurredAt: completedAt,
+		}); err != nil {
+			return err
+		}
+		return enqueueIdentityEvent(ctx, tx, passwordChangedEventType, string(user.ID), completedAt,
+			passwordChangedPayload{UserID: user.ID, CredentialID: credential.ID, Reason: "password_setup"})
+	})
+	if err != nil {
+		return PasswordSetupCompletion{}, err
+	}
+	return result, nil
+}
+
+func (store *PostgreSQLRecoveryStore) RevokePasswordSetup(
+	ctx context.Context,
+	secretID OneTimeSecretID,
+	userID UserID,
+	digest SecretDigest,
+	revokedAt time.Time,
+	reason string,
+) error {
+	if err := store.available(); err != nil {
+		return err
+	}
+	if err := validateOneTimeSecretID(secretID); err != nil {
+		return err
+	}
+	if err := validateUserID(userID); err != nil {
+		return err
+	}
+	if digest.empty() {
+		return invalidField("secret_digest", "is required")
+	}
+	if err := validateTime("revoked_at", revokedAt); err != nil {
+		return err
+	}
+	if err := validateReason("revocation_reason", reason); err != nil {
+		return err
+	}
+	digestBytes := digest.Bytes()
+	defer clear(digestBytes)
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		var boundUser UserID
+		if err := tx.QueryRow(ctx, `
+			SELECT setup.user_id::text
+			FROM auth.one_time_secrets AS secret
+			JOIN auth.password_setups AS setup
+			  ON setup.one_time_secret_id = secret.id
+			 AND setup.user_id = secret.user_id
+			 AND setup.one_time_secret_purpose = secret.purpose
+			WHERE secret.id = $1::uuid AND secret.user_id = $2::uuid
+			  AND secret.purpose = 'password_setup'
+			  AND secret.secret_digest = $3 AND secret.status = 'active'
+			FOR UPDATE OF secret`, secretID, userID, digestBytes,
+		).Scan(&boundUser); errors.Is(err, pgx.ErrNoRows) {
+			return ErrOneTimeSecretNotUsable
+		} else if err != nil {
+			return err
+		}
+		if boundUser != userID {
+			return ErrOneTimeSecretNotUsable
+		}
+		if _, err := NewOneTimeSecretRepository(tx).Revoke(
+			ctx, secretID, OneTimeSecretPurposePasswordSetup, revokedAt, reason,
+		); err != nil {
+			return err
+		}
+		return enqueueSecurityAudit(ctx, tx, SecurityAuditRecord{
+			Operation: SecurityOperationPasswordSetupIssue,
+			Outcome:   SecurityOutcomeFailure, Reason: SecurityReasonUnavailable,
+			UserID: &userID, OccurredAt: revokedAt,
+		})
+	})
+	return mapRecoveryWriteError("revoke identity password setup delivery", err)
+}
+
 func (store *PostgreSQLRecoveryStore) IssueEmailVerification(
 	ctx context.Context,
 	normalizedEmail string,
@@ -698,6 +978,33 @@ func findLockedEmailVerificationSubject(
 	return user, nil
 }
 
+func findLockedPasswordSetupSubject(
+	ctx context.Context,
+	tx database.Transaction,
+	normalizedEmail string,
+) (User, error) {
+	user, err := scanUser(tx.QueryRow(ctx, `
+		SELECT `+userProjection+`
+		FROM auth.users
+		WHERE normalized_email = $1
+		  AND status = 'active'
+		  AND email_verified_at IS NOT NULL
+		  AND NOT EXISTS (
+		      SELECT 1 FROM auth.credentials AS credential
+		      WHERE credential.user_id = auth.users.id
+		        AND credential.kind = 'password' AND credential.status = 'active'
+		  )
+		FOR UPDATE`, normalizedEmail,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, errRecoverySubjectNotEligible
+	}
+	if err != nil {
+		return User{}, mapSessionReadError("find password setup subject", err)
+	}
+	return user, nil
+}
+
 func hasInvitationBinding(
 	ctx context.Context,
 	tx database.Transaction,
@@ -778,6 +1085,26 @@ func validatePendingPasswordReset(pending PendingPasswordReset) error {
 	return nil
 }
 
+func validatePendingPasswordSetup(pending PendingPasswordSetup) error {
+	if err := pending.Secret.Validate(); err != nil {
+		return err
+	}
+	if err := pending.User.Validate(); err != nil {
+		return err
+	}
+	if err := pending.Binding.Validate(); err != nil {
+		return err
+	}
+	if pending.Secret.Purpose != OneTimeSecretPurposePasswordSetup ||
+		pending.Secret.ID != pending.Binding.OneTimeSecretID ||
+		pending.Secret.UserID != pending.Binding.UserID ||
+		pending.User.ID != pending.Binding.UserID ||
+		pending.User.NormalizedEmail != pending.Binding.NormalizedEmail {
+		return invalidField("pending_password_setup", "contains inconsistent state")
+	}
+	return nil
+}
+
 func validatePendingEmailVerification(pending PendingEmailVerification) error {
 	if err := pending.Secret.Validate(); err != nil {
 		return err
@@ -834,6 +1161,34 @@ func lockPasswordResetBinding(
 	binding.CredentialID = CredentialID(credentialID)
 	if err := binding.Validate(); err != nil {
 		return PasswordResetBinding{}, fmt.Errorf("decode password reset binding: %w", err)
+	}
+	return binding, nil
+}
+
+func lockPasswordSetupBinding(
+	ctx context.Context,
+	tx database.Transaction,
+	secretID OneTimeSecretID,
+) (PasswordSetupBinding, error) {
+	var binding PasswordSetupBinding
+	var id, userID string
+	err := tx.QueryRow(ctx, `
+		SELECT one_time_secret_id::text, user_id::text,
+		       normalized_email, created_at
+		FROM auth.password_setups
+		WHERE one_time_secret_id = $1::uuid
+		FOR UPDATE`, secretID,
+	).Scan(&id, &userID, &binding.NormalizedEmail, &binding.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PasswordSetupBinding{}, ErrOneTimeSecretNotUsable
+	}
+	if err != nil {
+		return PasswordSetupBinding{}, mapSessionReadError("lock identity password setup binding", err)
+	}
+	binding.OneTimeSecretID = OneTimeSecretID(id)
+	binding.UserID = UserID(userID)
+	if err := binding.Validate(); err != nil {
+		return PasswordSetupBinding{}, fmt.Errorf("decode password setup binding: %w", err)
 	}
 	return binding, nil
 }
@@ -930,7 +1285,7 @@ func mapRecoveryWriteError(operation string, err error) error {
 	}
 	if pgError.Code == "23505" {
 		switch pgError.ConstraintName {
-		case "password_resets_pkey", "email_verifications_pkey",
+		case "password_resets_pkey", "password_setups_pkey", "email_verifications_pkey",
 			"uq_one_time_secrets_active_user_purpose":
 			return fmt.Errorf("%s: %w", operation, ErrOneTimeSecretAlreadyExists)
 		}

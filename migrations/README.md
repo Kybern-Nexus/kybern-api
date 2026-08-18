@@ -54,6 +54,8 @@ Rules:
 - `000013_identity_applicant_sessions` adds short-lived, email-verified,
   application-only browser sessions and returning access links for prospective
   learners without passwords.
+- `000014_identity_password_setup` adds a dedicated one-time first-password
+  setup binding for paid learners who did not previously own a credential.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -146,6 +148,16 @@ Identity user. Returning links are single-use, independently expiring, and
 replace any earlier unconsumed link. Neither mechanism can authenticate
 administrator, instructor, or general account routes. Rolling the migration
 back removes only these scoped sessions and access links.
+
+Migration `000014` keeps first-password setup separate from password recovery:
+only an active, email-verified user without an active password credential is
+eligible. The raw setup token is delivered once and only its SHA-256 digest is
+stored. A binding table locks the token to the exact user and normalized email,
+while the existing one-active-secret constraint supersedes older setup links.
+Completing setup atomically consumes the token and creates the first Argon2id
+credential. Rolling the migration back removes setup bindings and any remaining
+setup-purpose secrets before restoring the earlier purpose constraint; existing
+credentials created through a completed setup are intentionally preserved.
 
 ## PostgreSQL validation
 

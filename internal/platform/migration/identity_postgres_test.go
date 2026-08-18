@@ -79,6 +79,14 @@ func assertIdentityTables(
 		wantTables = append(wantTables, "applicant_access_tokens")
 		slices.Sort(wantTables)
 	}
+	var passwordSetupsExist bool
+	if err := database.QueryRow(ctx, `SELECT to_regclass('auth.password_setups') IS NOT NULL`).Scan(&passwordSetupsExist); err != nil {
+		t.Fatalf("query password-setup table presence: %v", err)
+	}
+	if passwordSetupsExist {
+		wantTables = append(wantTables, "password_setups")
+		slices.Sort(wantTables)
+	}
 	rows, err := database.Query(
 		ctx,
 		`SELECT table_name
@@ -120,6 +128,9 @@ func assertIdentityTables(
 			"idx_password_resets_credential",
 			"uq_one_time_secrets_active_user_purpose",
 		)
+	}
+	if passwordSetupsExist {
+		wantIndexes = append(wantIndexes, "idx_password_setups_user")
 	}
 	rows, err = database.Query(
 		ctx,

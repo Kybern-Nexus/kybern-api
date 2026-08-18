@@ -111,9 +111,9 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/withdraw", http.HandlerFunc(api.withdrawApplication), true)
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/checkout", http.HandlerFunc(api.initializeCheckout), true)
 	if api.access != nil && api.policy != nil {
-		mux.HandleFunc("POST /v1/academy/application-access/request", api.requestApplicationAccess)
-		mux.HandleFunc("POST /v1/academy/application-access/confirm", api.confirmApplicationAccess)
-		mux.HandleFunc("POST /v1/academy/application-access/logout", api.logoutApplicationAccess)
+		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/request", api.requestApplicationAccess)
+		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/confirm", api.confirmApplicationAccess)
+		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/logout", api.logoutApplicationAccess)
 		mux.HandleFunc("/v1/academy/application-access/request", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/academy/application-access/confirm", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/academy/application-access/logout", methodNotAllowed(http.MethodPost))
@@ -137,6 +137,17 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	mux.HandleFunc("/v1/academy/applications/progress", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("/v1/academy/applications/{applicationID}/draft", methodNotAllowed(http.MethodPut))
 	return nil
+}
+
+func (api *AcademyAPI) applicantAccessRoute(
+	mux *http.ServeMux,
+	pattern string,
+	handler http.HandlerFunc,
+) {
+	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		handler.ServeHTTP(w, r)
+	}))
 }
 
 func (api *AcademyAPI) applicationRoute(mux *http.ServeMux, pattern string, handler http.Handler, mutation bool) {

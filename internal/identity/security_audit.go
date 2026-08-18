@@ -34,6 +34,8 @@ const (
 	SecurityOperationFirstLoginPasswordChange SecurityOperation = "first_login_password_change"
 	SecurityOperationPasswordResetRequest     SecurityOperation = "password_reset_request"
 	SecurityOperationPasswordResetConfirm     SecurityOperation = "password_reset_confirm"
+	SecurityOperationPasswordSetupIssue       SecurityOperation = "password_setup_issue"
+	SecurityOperationPasswordSetupConfirm     SecurityOperation = "password_setup_confirm"
 	SecurityOperationEmailVerificationRequest SecurityOperation = "email_verification_request"
 	SecurityOperationEmailVerificationConfirm SecurityOperation = "email_verification_confirm"
 	SecurityOperationInvitationIssue          SecurityOperation = "invitation_issue"
@@ -70,6 +72,7 @@ const (
 	SecurityReasonOriginDenied             = "origin_denied"
 	SecurityReasonInvalidInvitation        = "invalid_invitation"
 	SecurityReasonInvalidPasswordReset     = "invalid_password_reset"
+	SecurityReasonInvalidPasswordSetup     = "invalid_password_setup"
 	SecurityReasonInvalidEmailVerification = "invalid_email_verification"
 	SecurityReasonForbidden                = "forbidden"
 	SecurityReasonConflict                 = "conflict"
@@ -147,6 +150,7 @@ func validSecurityReason(reason string) bool {
 		SecurityReasonOriginDenied,
 		SecurityReasonInvalidInvitation,
 		SecurityReasonInvalidPasswordReset,
+		SecurityReasonInvalidPasswordSetup,
 		SecurityReasonInvalidEmailVerification,
 		SecurityReasonForbidden,
 		SecurityReasonConflict,
@@ -172,6 +176,8 @@ func validSecurityOperation(operation SecurityOperation) bool {
 		SecurityOperationFirstLoginPasswordChange,
 		SecurityOperationPasswordResetRequest,
 		SecurityOperationPasswordResetConfirm,
+		SecurityOperationPasswordSetupIssue,
+		SecurityOperationPasswordSetupConfirm,
 		SecurityOperationEmailVerificationRequest,
 		SecurityOperationEmailVerificationConfirm,
 		SecurityOperationInvitationIssue,

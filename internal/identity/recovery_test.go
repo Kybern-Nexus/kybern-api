@@ -124,6 +124,122 @@ func TestRecoveryRevokesFailedPasswordResetDelivery(t *testing.T) {
 	}
 }
 
+func TestPasswordSetupIssuesAndRevokesFirstCredentialDelivery(t *testing.T) {
+	now := testTime()
+	user, _ := authenticationFixtures(t, now.Add(-time.Hour))
+	token := invitationTestToken()
+	secret := recoveryTestSecret(
+		t, user.ID, OneTimeSecretID(recoveryTestSecretID),
+		OneTimeSecretPurposePasswordSetup, token, now,
+		DefaultRecoveryConfig().PasswordSetupTTL,
+	)
+	store := &recoveryStoreStub{issueUser: user, issueSecret: secret}
+	service, err := NewRecoveryService(
+		store, &passwordEngineStub{},
+		&sequenceIDGenerator{ids: []string{recoveryTestSecretID, recoveryTestSecretID}},
+		&invitationTokenGeneratorStub{token: token},
+		&sequenceRecoveryClock{times: []time.Time{
+			now, now.Add(time.Minute), now.Add(2 * time.Minute),
+		}},
+		DefaultRecoveryConfig(),
+	)
+	if err != nil {
+		t.Fatalf("construct recovery service: %v", err)
+	}
+	delivery, err := service.RequestPasswordSetup(
+		context.Background(), " USER@Example.com ",
+	)
+	if err != nil || delivery == nil {
+		t.Fatalf("RequestPasswordSetup() = %+v, %v", delivery, err)
+	}
+	if store.normalizedEmail != "user@example.com" ||
+		store.issue.Purpose != OneTimeSecretPurposePasswordSetup ||
+		!store.issue.ExpiresAt.Equal(now.Add(DefaultRecoveryConfig().PasswordSetupTTL)) {
+		t.Fatalf("password setup issue = %+v", store.issue)
+	}
+	if _, err := json.Marshal(delivery); !errors.Is(
+		err, ErrSensitiveValueSerialization,
+	) {
+		t.Fatalf("password setup delivery JSON error = %v", err)
+	}
+	if err := service.RevokePasswordSetupDelivery(
+		context.Background(), *delivery, "notification_delivery_failed",
+	); err != nil {
+		t.Fatalf("RevokePasswordSetupDelivery() error = %v", err)
+	}
+	digest, _ := token.Digest()
+	if store.revokedSecretID != secret.ID || store.revokedUserID != user.ID ||
+		store.revokedDigest != digest ||
+		!store.revokedAt.Equal(now.Add(time.Minute)) ||
+		store.revocationReason != "notification_delivery_failed" {
+		t.Fatalf("password setup revocation store call = %+v", store)
+	}
+
+	store.issueErr = errRecoverySubjectNotEligible
+	delivery, err = service.RequestPasswordSetup(
+		context.Background(), "existing@example.com",
+	)
+	if err != nil || delivery != nil {
+		t.Fatalf("ineligible password setup request = %+v, %v", delivery, err)
+	}
+}
+
+func TestPasswordSetupCompletionCreatesFirstCredentialAndMapsReplay(t *testing.T) {
+	now := testTime()
+	token := invitationTestToken()
+	pending := recoveryPendingPasswordSetup(t, token, now)
+	credentialID := CredentialID(invitationTestSecretID)
+	credential, err := NewPasswordCredential(NewPasswordCredentialParams{
+		ID: credentialID, UserID: pending.User.ID,
+		Algorithm:   PasswordAlgorithmArgon2id,
+		EncodedHash: "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA",
+		CreatedAt:   now.Add(2 * time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("create completed setup credential: %v", err)
+	}
+	store := &recoveryStoreStub{
+		pendingSetup:    pending,
+		setupCompletion: PasswordSetupCompletion{Credential: credential},
+	}
+	passwords := &passwordEngineStub{}
+	service, err := NewRecoveryService(
+		store, passwords,
+		&sequenceIDGenerator{ids: []string{string(credentialID)}},
+		&invitationTokenGeneratorStub{token: token},
+		&sequenceRecoveryClock{times: []time.Time{
+			now.Add(time.Minute), now.Add(2 * time.Minute), now.Add(3 * time.Minute),
+		}},
+		DefaultRecoveryConfig(),
+	)
+	if err != nil {
+		t.Fatalf("construct recovery service: %v", err)
+	}
+	completed, err := service.SetupPassword(
+		context.Background(), token.Encoded(), []byte("orchid-summit-compass-57"),
+	)
+	if err != nil {
+		t.Fatalf("SetupPassword() error = %v", err)
+	}
+	if completed.Credential.ID != credentialID || passwords.hashCalls != 1 ||
+		store.setupCredentialID != credentialID || store.setupCompletedHash.empty() ||
+		!store.setupCompletedAt.Equal(now.Add(2*time.Minute)) {
+		t.Fatalf("password setup completion/store = %+v / %+v", completed, store)
+	}
+
+	if _, err := service.SetupPassword(
+		context.Background(), "not-a-token", []byte("orchid-summit-compass-57"),
+	); !errors.Is(err, ErrInvalidPasswordSetup) {
+		t.Fatalf("malformed setup token error = %v", err)
+	}
+	store.findSetupErr = ErrOneTimeSecretNotUsable
+	if _, err := service.SetupPassword(
+		context.Background(), token.Encoded(), []byte("orchid-summit-compass-57"),
+	); !errors.Is(err, ErrInvalidPasswordSetup) {
+		t.Fatalf("replayed setup token error = %v", err)
+	}
+}
+
 func TestRecoveryCompletionHashesAndMapsTokenFailures(t *testing.T) {
 	now := testTime()
 	token := invitationTestToken()
@@ -210,12 +326,14 @@ func TestEmailVerificationCompletionMapsEveryUnusableToken(t *testing.T) {
 
 func TestRecoveryConfigBoundsLifetimesAndPasswordCapacity(t *testing.T) {
 	tests := []RecoveryConfig{
-		{PasswordResetTTL: 0, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: 1},
-		{PasswordResetTTL: maximumPasswordResetTTL + time.Second, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: 1},
-		{PasswordResetTTL: time.Hour, EmailVerificationTTL: 0, MaxConcurrentPasswordOperations: 1},
-		{PasswordResetTTL: time.Hour, EmailVerificationTTL: maximumEmailVerificationTTL + time.Second, MaxConcurrentPasswordOperations: 1},
-		{PasswordResetTTL: time.Hour, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: 0},
-		{PasswordResetTTL: time.Hour, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: maximumConcurrentPasswordVerifications + 1},
+		{PasswordResetTTL: 0, PasswordSetupTTL: time.Hour, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: 1},
+		{PasswordResetTTL: maximumPasswordResetTTL + time.Second, PasswordSetupTTL: time.Hour, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: 1},
+		{PasswordResetTTL: time.Hour, PasswordSetupTTL: 0, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: 1},
+		{PasswordResetTTL: time.Hour, PasswordSetupTTL: maximumPasswordSetupTTL + time.Second, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: 1},
+		{PasswordResetTTL: time.Hour, PasswordSetupTTL: time.Hour, EmailVerificationTTL: 0, MaxConcurrentPasswordOperations: 1},
+		{PasswordResetTTL: time.Hour, PasswordSetupTTL: time.Hour, EmailVerificationTTL: maximumEmailVerificationTTL + time.Second, MaxConcurrentPasswordOperations: 1},
+		{PasswordResetTTL: time.Hour, PasswordSetupTTL: time.Hour, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: 0},
+		{PasswordResetTTL: time.Hour, PasswordSetupTTL: time.Hour, EmailVerificationTTL: time.Hour, MaxConcurrentPasswordOperations: maximumConcurrentPasswordVerifications + 1},
 	}
 	for _, config := range tests {
 		if err := config.Validate(); err == nil {
@@ -245,6 +363,14 @@ type recoveryStoreStub struct {
 	revokedAt               time.Time
 	revocationReason        string
 	revokeResetErr          error
+	pendingSetup            PendingPasswordSetup
+	findSetupErr            error
+	setupCredentialID       CredentialID
+	setupCompletedHash      PasswordHash
+	setupCompletedAt        time.Time
+	setupCompletion         PasswordSetupCompletion
+	completeSetupErr        error
+	revokeSetupErr          error
 	pendingVerification     PendingEmailVerification
 	findVerificationErr     error
 	verifiedUser            User
@@ -294,6 +420,53 @@ func (store *recoveryStoreStub) RevokePasswordReset(
 	store.revokedAt = revokedAt
 	store.revocationReason = reason
 	return store.revokeResetErr
+}
+
+func (store *recoveryStoreStub) IssuePasswordSetup(
+	_ context.Context,
+	normalizedEmail string,
+	issue RecoverySecretIssue,
+) (User, OneTimeSecret, error) {
+	store.normalizedEmail = normalizedEmail
+	store.issue = issue
+	return store.issueUser, store.issueSecret, store.issueErr
+}
+
+func (store *recoveryStoreStub) FindPendingPasswordSetup(
+	_ context.Context,
+	_ SecretDigest,
+	_ time.Time,
+) (PendingPasswordSetup, error) {
+	return store.pendingSetup, store.findSetupErr
+}
+
+func (store *recoveryStoreStub) CompletePasswordSetup(
+	_ context.Context,
+	_ PendingPasswordSetup,
+	credentialID CredentialID,
+	hash PasswordHash,
+	completedAt time.Time,
+) (PasswordSetupCompletion, error) {
+	store.setupCredentialID = credentialID
+	store.setupCompletedHash = hash
+	store.setupCompletedAt = completedAt
+	return store.setupCompletion, store.completeSetupErr
+}
+
+func (store *recoveryStoreStub) RevokePasswordSetup(
+	_ context.Context,
+	secretID OneTimeSecretID,
+	userID UserID,
+	digest SecretDigest,
+	revokedAt time.Time,
+	reason string,
+) error {
+	store.revokedSecretID = secretID
+	store.revokedUserID = userID
+	store.revokedDigest = digest
+	store.revokedAt = revokedAt
+	store.revocationReason = reason
+	return store.revokeSetupErr
 }
 
 type sequenceRecoveryClock struct {
@@ -376,6 +549,29 @@ func recoveryPendingPasswordReset(
 		Binding: PasswordResetBinding{
 			OneTimeSecretID: secret.ID, UserID: user.ID,
 			CredentialID: credential.ID, CredentialUpdatedAt: credential.UpdatedAt,
+			NormalizedEmail: user.NormalizedEmail, CreatedAt: createdAt,
+		},
+	}
+}
+
+func recoveryPendingPasswordSetup(
+	t *testing.T,
+	token OneTimeSecretToken,
+	createdAt time.Time,
+) PendingPasswordSetup {
+	t.Helper()
+	user, _ := authenticationFixtures(t, createdAt.Add(-time.Hour))
+	verifiedAt := createdAt.Add(-30 * time.Minute)
+	user.EmailVerifiedAt = &verifiedAt
+	user.UpdatedAt = verifiedAt
+	secret := recoveryTestSecret(
+		t, user.ID, OneTimeSecretID(recoveryTestSecretID),
+		OneTimeSecretPurposePasswordSetup, token, createdAt, time.Hour,
+	)
+	return PendingPasswordSetup{
+		Secret: secret, User: user,
+		Binding: PasswordSetupBinding{
+			OneTimeSecretID: secret.ID, UserID: user.ID,
 			NormalizedEmail: user.NormalizedEmail, CreatedAt: createdAt,
 		},
 	}

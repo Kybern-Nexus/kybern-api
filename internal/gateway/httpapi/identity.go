@@ -48,6 +48,11 @@ type RecoveryUseCases interface {
 		string,
 		[]byte,
 	) (identity.PasswordResetCompletion, error)
+	SetupPassword(
+		context.Context,
+		string,
+		[]byte,
+	) (identity.PasswordSetupCompletion, error)
 	RequestEmailVerification(
 		context.Context,
 		string,
@@ -128,6 +133,7 @@ func (api *IdentityAPI) Register(mux *http.ServeMux) error {
 	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
 	api.route(mux, "POST /v1/auth/password-reset/request", http.MethodPost, http.HandlerFunc(api.requestPasswordReset))
 	api.route(mux, "POST /v1/auth/password-reset/confirm", http.MethodPost, http.HandlerFunc(api.confirmPasswordReset))
+	api.route(mux, "POST /v1/auth/password-setup/confirm", http.MethodPost, http.HandlerFunc(api.confirmPasswordSetup))
 	api.route(mux, "POST /v1/auth/email-verification/request", http.MethodPost, http.HandlerFunc(api.requestEmailVerification))
 	api.route(mux, "POST /v1/auth/email-verification/confirm", http.MethodPost, http.HandlerFunc(api.confirmEmailVerification))
 	api.route(mux, "POST /v1/identity/invitations", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.issueInvitation)))
@@ -349,6 +355,26 @@ func (api *IdentityAPI) confirmPasswordReset(w http.ResponseWriter, r *http.Requ
 	WriteSuccess(w, http.StatusNoContent, nil)
 }
 
+func (api *IdentityAPI) confirmPasswordSetup(w http.ResponseWriter, r *http.Request) {
+	var request tokenPasswordRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	password := []byte(request.NewPassword)
+	token := request.Token
+	request.NewPassword, request.Token = "", ""
+	defer clear(password)
+	_, err := api.recovery.SetupPassword(r.Context(), token, password)
+	token = ""
+	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationPasswordSetupConfirm, identity.SecurityReasonPasswordChanged, err)
+		api.writeError(w, r, "confirm_password_setup", err)
+		return
+	}
+	api.observeSecurity(r, identity.SecurityOperationPasswordSetupConfirm, identity.SecurityReasonPasswordChanged, nil)
+	WriteSuccess(w, http.StatusNoContent, nil)
+}
+
 func (api *IdentityAPI) requestEmailVerification(w http.ResponseWriter, r *http.Request) {
 	var request emailRequest
 	if !decodeIdentityJSON(w, r, &request) {
@@ -535,6 +561,8 @@ func (api *IdentityAPI) writeError(w http.ResponseWriter, r *http.Request, opera
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_INVITATION", Message: "The invitation is invalid or expired."})
 	case errors.Is(err, identity.ErrInvalidPasswordReset):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_PASSWORD_RESET", Message: "The password reset is invalid or expired."})
+	case errors.Is(err, identity.ErrInvalidPasswordSetup):
+		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_PASSWORD_SETUP", Message: "The password setup is invalid or expired."})
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
 	default:
@@ -617,6 +645,8 @@ func identitySecurityReason(err error) string {
 		return identity.SecurityReasonInvalidInvitation
 	case errors.Is(err, identity.ErrInvalidPasswordReset):
 		return identity.SecurityReasonInvalidPasswordReset
+	case errors.Is(err, identity.ErrInvalidPasswordSetup):
+		return identity.SecurityReasonInvalidPasswordSetup
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		return identity.SecurityReasonInvalidEmailVerification
 	case errors.Is(err, identity.ErrInvitationForbidden):

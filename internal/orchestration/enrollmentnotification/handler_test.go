@@ -50,6 +50,22 @@ func TestHandlerSendsProtectedEnrollmentSetupNotification(t *testing.T) {
 	}
 }
 
+func TestHandlerSendsConfirmationWithoutSetupForExistingCredential(t *testing.T) {
+	academyReader, identityService, sender, event := notificationFixtures(t)
+	identityService.delivery = nil
+	handler, err := NewHandler(academyReader, identityService, sender)
+	if err != nil {
+		t.Fatalf("NewHandler() error = %v", err)
+	}
+	if err := handler.Handle(context.Background(), event); err != nil {
+		t.Fatalf("Handle() error = %v", err)
+	}
+	if sender.message.Action != nil || sender.message.Recipient != identityService.user.Email ||
+		sender.message.IdempotencyKey == event.ID || identityService.revokeCalls != 0 {
+		t.Fatalf("existing-credential message = %+v", sender.message)
+	}
+}
+
 func TestHandlerChecksReadinessBeforeIssuingSecret(t *testing.T) {
 	academyReader, identityService, sender, event := notificationFixtures(t)
 	sender.readyErr = errors.New("provider offline")
@@ -138,7 +154,7 @@ func (stub *notificationAcademyStub) FindCohort(context.Context, academy.CohortI
 
 type notificationIdentityStub struct {
 	user             identity.User
-	delivery         *identity.PasswordResetDelivery
+	delivery         *identity.PasswordSetupDelivery
 	issueCalls       int
 	revokeCalls      int
 	revocationReason string
@@ -148,12 +164,12 @@ func (stub *notificationIdentityStub) FindUser(context.Context, identity.UserID)
 	return stub.user, nil
 }
 
-func (stub *notificationIdentityStub) IssuePasswordSetup(context.Context, string) (*identity.PasswordResetDelivery, error) {
+func (stub *notificationIdentityStub) IssuePasswordSetup(context.Context, string) (*identity.PasswordSetupDelivery, error) {
 	stub.issueCalls++
 	return stub.delivery, nil
 }
 
-func (stub *notificationIdentityStub) RevokePasswordSetup(_ context.Context, _ identity.PasswordResetDelivery, reason string) error {
+func (stub *notificationIdentityStub) RevokePasswordSetup(_ context.Context, _ identity.PasswordSetupDelivery, reason string) error {
 	stub.revokeCalls++
 	stub.revocationReason = reason
 	return nil
@@ -219,7 +235,7 @@ func notificationFixtures(t *testing.T) (*notificationAcademyStub, *notification
 			NormalizedEmail: "student@example.com", Status: identity.UserStatusActive,
 			EmailVerifiedAt: &verifiedAt,
 		},
-		delivery: &identity.PasswordResetDelivery{
+		delivery: &identity.PasswordSetupDelivery{
 			SecretID: notificationSecretID, UserID: notificationUserID,
 			Email: "student@example.com", ExpiresAt: now.Add(30 * time.Minute),
 			Token: token,

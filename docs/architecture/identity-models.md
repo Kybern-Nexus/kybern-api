@@ -138,13 +138,14 @@ assignment without another event. Inactive users fail closed and enter normal
 worker retry/terminal-failure operations.
 
 ENR-006 consumes the later enrollment-activation event only after the Platform
-notification sender reports ready. It issues a password-setup link through the
-existing password-reset primitive for the exact active, email-verified user
-with an active credential. The raw 256-bit token is handed directly to the
-notification port; PostgreSQL retains only its SHA-256 digest and the outbox
-never contains the token or email address. The default setup link expires after
-30 minutes and uses the existing atomic password-reset completion, including
-session revocation.
+notification sender reports ready. For an active, email-verified learner who
+has no password credential, it issues a dedicated first-password setup link.
+The raw 256-bit token is handed directly to the notification port; PostgreSQL
+retains only its SHA-256 digest and the outbox never contains the token or email
+address. The setup link expires after 24 hours by default and completion
+atomically consumes it while creating the first Argon2id credential. A learner
+who already owns a credential receives enrollment confirmation without a
+password action, so payment never replaces an existing password.
 
 If provider delivery fails or has an unknown outcome, Identity atomically
 revokes that attempt's token and publishes an identifier-only security record.
@@ -239,10 +240,10 @@ fall back to cached authority.
 
 ## One-time secrets
 
-`OneTimeSecret` supports invitation, password-reset, and email-verification
-flows. It stores only a 32-byte digest and has active, consumed, or revoked
-state. Consumption must occur before expiry and is mutually exclusive with
-revocation.
+`OneTimeSecret` supports invitation, password-reset, first-password setup, and
+email-verification flows. It stores only a 32-byte digest and has active,
+consumed, or revoked state. Consumption must occur before expiry and is
+mutually exclusive with revocation.
 
 Purpose and user binding prevent one flow from accepting a secret created for
 another flow. Repositories must make consumption atomic so concurrent requests
@@ -300,6 +301,12 @@ and normalized email that existed at issuance. An email verification records
 the exact normalized address that received the message. Changing the password
 or address therefore invalidates an outstanding link rather than applying it
 to newer account state.
+
+The reversible `000014_identity_password_setup` migration adds a separate
+binding for passwordless paid learners. Setup is deliberately not recovery: it
+is issued only when the active, verified user has no active password credential,
+and completion creates rather than replaces a credential. Delivery failure
+revokes the undisclosed token before a worker retry issues a fresh link.
 
 Password-reset completion validates the shared Unicode-aware password policy,
 performs a capacity-bounded Argon2id hash, atomically consumes the secret,

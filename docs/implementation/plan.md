@@ -152,8 +152,8 @@ Identity, Academy, Billing, Admin, events, and notifications.
 | BIL-005 | Publish `billing.payment.received.v1` | DONE | BIL-004 |
 | ENR-005 | Activate enrollment and student Identity from verified payment events | DONE | BIL-005 |
 | ENR-006 | Send secure account-setup and enrollment notification through Platform ports | DONE | ENR-005 |
-| ENR-007 | Publish OpenAPI contracts for the vertical slice | IN PROGRESS | ENR-003, ENR-006 |
-| ENR-008 | Add full integration and end-to-end tests | TODO | ENR-007 |
+| ENR-007 | Publish OpenAPI contracts for the vertical slice | DONE | ENR-003, ENR-006 |
+| ENR-008 | Add full integration and end-to-end tests | IN PROGRESS | ENR-007 |
 
 Exit criteria:
 
@@ -294,6 +294,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 3 — Paid Enrollment Vertical Slice**
 
-Current task: **ENR-007 — Publish OpenAPI contracts for the vertical slice**
+Current task: **ENR-008 — Add full integration and end-to-end tests**
 
-Next queued task: **ENR-008 — Add full integration and end-to-end tests**
+Next queued task: **ACY-001 — Curriculum weeks and materials**
