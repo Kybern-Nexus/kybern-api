@@ -248,6 +248,18 @@ With Compose PostgreSQL available on port `5435`, run only this journey with:
 make test-identity-e2e
 ```
 
+The paid-enrollment end-to-end suite drives a real HTTP client and browser
+cookie jar through the public catalogue, passwordless application access,
+resumable form, idempotent checkout, signed Paystack webhook, outbox worker,
+student provisioning, retried setup notification, first-password creation,
+login, and selected-course access. It also proves webhook and application
+replays stay single-row and that failed or consumed setup links cannot be used.
+Run this complete Milestone 3 journey against Compose PostgreSQL on port `5435`:
+
+```sh
+make test-enrollment-e2e
+```
+
 The test creates and force-drops its own temporary database; it does not add
 users, sessions, tokens, or outbox events to the main `kybern_v2` database.
 
@@ -331,14 +343,15 @@ frontend origin and a matching
 the durable PostgreSQL session, so neither the digest nor session state crosses
 into Gateway transport models.
 
-Invitation, password-reset, and email-verification raw tokens are handed only
-to the `IdentityDelivery` port. They are never encoded in an HTTP response or
-written to logs. The API Gateway currently starts without a notification
-adapter: token-issuing endpoints therefore fail closed with HTTP 503 before
-creating state, while login, current-user, refresh, logout, invitation
-acceptance, password-reset confirmation, and email-verification confirmation
-remain available. A later notification adapter can satisfy the port without
-changing the Identity HTTP contract.
+Invitation, password-reset, first-password setup, and email-verification raw
+tokens are handed only to the `IdentityDelivery` port. They are never encoded
+in an HTTP response or written to logs. The API Gateway currently starts
+without a notification adapter: token-issuing endpoints therefore fail closed
+with HTTP 503 before creating state, while login, current-user, refresh, logout,
+invitation acceptance, password-reset confirmation, first-password setup
+confirmation, and email-verification confirmation remain available. A later
+notification adapter can satisfy the port without changing the Identity HTTP
+contract.
 
 All Identity request bodies are bounded and decoded strictly as
 `application/json`; unknown fields and multiple JSON values are rejected. The

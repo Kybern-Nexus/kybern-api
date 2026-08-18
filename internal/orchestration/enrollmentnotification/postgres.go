@@ -48,14 +48,14 @@ func (service *postgresIdentity) FindUser(
 func (service *postgresIdentity) IssuePasswordSetup(
 	ctx context.Context,
 	email string,
-) (*identity.PasswordResetDelivery, error) {
-	return service.recovery.RequestPasswordReset(ctx, email)
+) (*identity.PasswordSetupDelivery, error) {
+	return service.recovery.RequestPasswordSetup(ctx, email)
 }
 
 func (service *postgresIdentity) RevokePasswordSetup(
 	ctx context.Context,
-	delivery identity.PasswordResetDelivery,
+	delivery identity.PasswordSetupDelivery,
 	reason string,
 ) error {
-	return service.recovery.RevokePasswordResetDelivery(ctx, delivery, reason)
+	return service.recovery.RevokePasswordSetupDelivery(ctx, delivery, reason)
 }

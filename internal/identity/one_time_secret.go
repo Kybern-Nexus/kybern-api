@@ -9,6 +9,7 @@ type OneTimeSecretPurpose string
 const (
 	OneTimeSecretPurposeInvitation        OneTimeSecretPurpose = "invitation"
 	OneTimeSecretPurposePasswordReset     OneTimeSecretPurpose = "password_reset"
+	OneTimeSecretPurposePasswordSetup     OneTimeSecretPurpose = "password_setup"
 	OneTimeSecretPurposeEmailVerification OneTimeSecretPurpose = "email_verification"
 )
 
@@ -131,6 +132,7 @@ func (purpose OneTimeSecretPurpose) valid() bool {
 	switch purpose {
 	case OneTimeSecretPurposeInvitation,
 		OneTimeSecretPurposePasswordReset,
+		OneTimeSecretPurposePasswordSetup,
 		OneTimeSecretPurposeEmailVerification:
 		return true
 	default:

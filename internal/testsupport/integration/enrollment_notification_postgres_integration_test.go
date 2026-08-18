@@ -23,8 +23,6 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/migrations"
 )
 
-const enrollmentNotificationCredentialID identity.CredentialID = "b9000000-0000-4000-8000-000000000009"
-
 func TestEnrollmentNotificationWorkerAgainstPostgreSQL(t *testing.T) {
 	testDatabase := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -40,11 +38,8 @@ func TestEnrollmentNotificationWorkerAgainstPostgreSQL(t *testing.T) {
 		identity.UserStatusActive,
 	)
 	applicant := verifyEnrollmentNotificationUser(t, ctx, users)
-	oldPassword := []byte("enrollment-copper-harbor-91")
 	newPassword := []byte("enrollment-violet-summit-83")
-	defer clear(oldPassword)
 	defer clear(newPassword)
-	createEnrollmentNotificationCredential(t, ctx, pool, applicant, oldPassword)
 
 	cohort, course := createPublishedWorkflowCourse(t, ctx, pool, authorization, base)
 	academyClock := &mutableAcademyClock{now: cohort.ApplicationsOpenAt.Add(time.Minute)}
@@ -141,12 +136,12 @@ func TestEnrollmentNotificationWorkerAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create recovery service: %v", err)
 	}
-	if _, err := recovery.ResetPassword(ctx, failedToken, newPassword); !errors.Is(
-		err, identity.ErrInvalidPasswordReset,
+	if _, err := recovery.SetupPassword(ctx, failedToken, newPassword); !errors.Is(
+		err, identity.ErrInvalidPasswordSetup,
 	) {
 		t.Fatalf("failed-delivery setup token error = %v", err)
 	}
-	if _, err := recovery.ResetPassword(
+	if _, err := recovery.SetupPassword(
 		ctx, delivered.Action.Secret.Encoded(), newPassword,
 	); err != nil {
 		t.Fatalf("complete delivered account setup: %v", err)
@@ -156,11 +151,6 @@ func TestEnrollmentNotificationWorkerAgainstPostgreSQL(t *testing.T) {
 	)
 	if err != nil {
 		t.Fatalf("create authentication service: %v", err)
-	}
-	if _, err := authentication.Login(ctx, identity.LoginInput{
-		Email: applicant.Email, Password: oldPassword,
-	}); !errors.Is(err, identity.ErrInvalidCredentials) {
-		t.Fatalf("old password login error = %v", err)
 	}
 	login, err := authentication.Login(ctx, identity.LoginInput{
 		Email: applicant.Email, Password: newPassword,
@@ -189,32 +179,6 @@ func verifyEnrollmentNotificationUser(
 		t.Fatalf("verify notification applicant email: %v", err)
 	}
 	return updated
-}
-
-func createEnrollmentNotificationCredential(
-	t *testing.T,
-	ctx context.Context,
-	pool *database.Pool,
-	user identity.User,
-	password []byte,
-) {
-	t.Helper()
-	hash, err := identity.NewPasswordHasher().Hash(password)
-	if err != nil {
-		t.Fatalf("hash notification applicant password: %v", err)
-	}
-	createdAt := user.UpdatedAt.Add(time.Microsecond)
-	credential, err := identity.NewPasswordCredential(identity.NewPasswordCredentialParams{
-		ID: enrollmentNotificationCredentialID, UserID: user.ID,
-		Algorithm: identity.PasswordAlgorithmArgon2id, EncodedHash: hash.Encoded(),
-		CreatedAt: createdAt,
-	})
-	if err != nil {
-		t.Fatalf("create notification applicant credential: %v", err)
-	}
-	if _, err := identity.NewCredentialRepository(pool).Create(ctx, credential); err != nil {
-		t.Fatalf("store notification applicant credential: %v", err)
-	}
 }
 
 type retryingNotificationSender struct {

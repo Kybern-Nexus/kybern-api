@@ -40,8 +40,8 @@ type Academy interface {
 
 type Identity interface {
 	FindUser(context.Context, identity.UserID) (identity.User, error)
-	IssuePasswordSetup(context.Context, string) (*identity.PasswordResetDelivery, error)
-	RevokePasswordSetup(context.Context, identity.PasswordResetDelivery, string) error
+	IssuePasswordSetup(context.Context, string) (*identity.PasswordSetupDelivery, error)
+	RevokePasswordSetup(context.Context, identity.PasswordSetupDelivery, string) error
 }
 
 type Handler struct {
@@ -111,27 +111,32 @@ func (handler *Handler) Handle(ctx context.Context, event outbox.StoredEvent) er
 	if err != nil {
 		return fmt.Errorf("issue setup secret for enrolled identity %s: %w", user.ID, err)
 	}
-	if delivery == nil {
-		return fmt.Errorf("%w: setup subject is not eligible", ErrEnrollmentNotificationConflict)
-	}
-	if delivery.UserID != user.ID || delivery.Email != user.Email ||
-		delivery.SecretID == "" || delivery.ExpiresAt.IsZero() {
-		return handler.cancelDelivery(
-			ctx, *delivery,
-			fmt.Errorf("%w: setup delivery ownership is inconsistent", ErrEnrollmentNotificationConflict),
-		)
-	}
-	secret, err := notification.NewOneTimeSecret(delivery.Token.Encoded())
-	if err != nil {
-		return handler.cancelDelivery(ctx, *delivery, err)
+	var action *notification.OneTimeAction
+	idempotencyMaterial := []byte("enrollment-confirmation-without-password-setup")
+	if delivery != nil {
+		if delivery.UserID != user.ID || delivery.Email != user.Email ||
+			delivery.SecretID == "" || delivery.ExpiresAt.IsZero() {
+			return handler.cancelDelivery(
+				ctx, *delivery,
+				fmt.Errorf("%w: setup delivery ownership is inconsistent", ErrEnrollmentNotificationConflict),
+			)
+		}
+		secret, secretErr := notification.NewOneTimeSecret(delivery.Token.Encoded())
+		if secretErr != nil {
+			return handler.cancelDelivery(ctx, *delivery, secretErr)
+		}
+		idempotencyMaterial = []byte(secret.Fingerprint())
+		action = &notification.OneTimeAction{
+			Kind: PasswordSetupAction, Secret: secret, ExpiresAt: delivery.ExpiresAt,
+		}
 	}
 	message := notification.Message{
 		CorrelationID: event.ID,
 		IdempotencyKey: uuid.NewHash(
-			sha256.New(), uuid.MustParse(event.ID), []byte(secret.Fingerprint()), 8,
+			sha256.New(), uuid.MustParse(event.ID), idempotencyMaterial, 8,
 		).String(),
 		Template:  EnrollmentTemplate,
-		Recipient: delivery.Email,
+		Recipient: user.Email,
 		Parameters: map[string]string{
 			"course_name":      course.Name,
 			"course_code":      course.Code,
@@ -139,17 +144,21 @@ func (handler *Handler) Handle(ctx context.Context, event outbox.StoredEvent) er
 			"cohort_code":      cohort.Code,
 			"cohort_starts_at": cohort.StartsAt.UTC().Format(time.RFC3339),
 		},
-		Action: &notification.OneTimeAction{
-			Kind: PasswordSetupAction, Secret: secret, ExpiresAt: delivery.ExpiresAt,
-		},
+		Action: action,
 	}
 	if err := message.Validate(); err != nil {
-		return handler.cancelDelivery(ctx, *delivery, err)
+		if delivery != nil {
+			return handler.cancelDelivery(ctx, *delivery, err)
+		}
+		return err
 	}
 	if err := handler.sender.Send(ctx, message); err != nil {
+		cause := fmt.Errorf("%w: send enrollment notification: %w", notification.ErrDeliveryUnavailable, err)
+		if delivery == nil {
+			return cause
+		}
 		return handler.cancelDelivery(
-			ctx, *delivery,
-			fmt.Errorf("%w: send enrollment notification: %w", notification.ErrDeliveryUnavailable, err),
+			ctx, *delivery, cause,
 		)
 	}
 	return nil
@@ -157,7 +166,7 @@ func (handler *Handler) Handle(ctx context.Context, event outbox.StoredEvent) er
 
 func (handler *Handler) cancelDelivery(
 	ctx context.Context,
-	delivery identity.PasswordResetDelivery,
+	delivery identity.PasswordSetupDelivery,
 	cause error,
 ) error {
 	cleanupCtx, cancel := context.WithTimeout(

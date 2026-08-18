@@ -44,11 +44,12 @@ the subject or payload.
 
 The initial audited operations are login/session creation, refresh rotation,
 logout revocation, suspicious refresh replay, first-login password change,
-password-reset request/completion, email-verification request/completion, and
-privileged invitation issue/accept/revoke. Invitation acceptance also publishes
+password-reset request/completion, first-password setup issue/completion,
+email-verification request/completion, and privileged invitation
+issue/accept/revoke. Invitation acceptance also publishes
 `identity.user.role_changed.v1` and `identity.user.email_verified.v1`;
-first-login and recovered password replacements publish
-`identity.password.changed.v1`.
+the first-login, recovered-password, and completed first-password-setup flows
+publish `identity.password.changed.v1`.
 
 ## Academy Events
 

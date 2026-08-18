@@ -884,6 +884,34 @@ paths:
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
           $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/password-setup/confirm:
+    post:
+      tags: [Recovery]
+      operationId: confirmPasswordSetup
+      summary: Create a first password with a paid-enrollment setup token
+      description: >-
+        Available only to an active, email-verified user who does not already
+        own an active password credential. The one-time token is consumed in
+        the same transaction that creates the Argon2id credential.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenPasswordRequest"
+      responses:
+        "204":
+          description: The first password credential was created.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/BrowserOriginDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
   /v1/auth/email-verification/request:
     post:
       tags: [Recovery]

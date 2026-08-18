@@ -162,10 +162,14 @@ func (academyHTTPIdentityPort) HasPermission(context.Context, academy.UserID, st
 	return true, nil
 }
 
-type academyHTTPPaystackStub struct{ calls int }
+type academyHTTPPaystackStub struct {
+	calls     int
+	reference string
+}
 
 func (stub *academyHTTPPaystackStub) Initialize(_ context.Context, request billing.ProviderInitializationRequest) (billing.ProviderInitialization, error) {
 	stub.calls++
+	stub.reference = request.Reference
 	return billing.ProviderInitialization{AuthorizationURL: "https://checkout.paystack.com/vertical", AccessCode: "access_vertical", Reference: request.Reference}, nil
 }
 

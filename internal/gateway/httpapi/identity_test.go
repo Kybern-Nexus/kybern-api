@@ -73,6 +73,10 @@ func (*invitationUseCasesStub) Revoke(context.Context, identity.RevokeInvitation
 type recoveryUseCasesStub struct {
 	passwordDelivery *identity.PasswordResetDelivery
 	requests         int
+	setupToken       string
+	setupPassword    string
+	setupCalls       int
+	setupErr         error
 }
 
 func (stub *recoveryUseCasesStub) RequestPasswordReset(context.Context, string) (*identity.PasswordResetDelivery, error) {
@@ -81,6 +85,12 @@ func (stub *recoveryUseCasesStub) RequestPasswordReset(context.Context, string) 
 }
 func (*recoveryUseCasesStub) ResetPassword(context.Context, string, []byte) (identity.PasswordResetCompletion, error) {
 	return identity.PasswordResetCompletion{}, nil
+}
+func (stub *recoveryUseCasesStub) SetupPassword(_ context.Context, token string, password []byte) (identity.PasswordSetupCompletion, error) {
+	stub.setupToken = token
+	stub.setupPassword = string(password)
+	stub.setupCalls++
+	return identity.PasswordSetupCompletion{}, stub.setupErr
 }
 func (*recoveryUseCasesStub) RequestEmailVerification(context.Context, string) (*identity.EmailVerificationDelivery, error) {
 	return nil, nil
@@ -193,6 +203,42 @@ func TestIdentityRecoveryFailsClosedWithoutDeliveryAndNeverReturnsToken(t *testi
 	}
 	if strings.Contains(recorder.Body.String(), token.Encoded()) {
 		t.Fatalf("recovery response exposed token: %s", recorder.Body.String())
+	}
+}
+
+func TestIdentityPasswordSetupConfirmationUsesDedicatedRecoveryFlow(t *testing.T) {
+	recovery := &recoveryUseCasesStub{}
+	handler, _ := newIdentityHTTPHandler(
+		t, &authenticationUseCasesStub{}, recovery, &identityDeliveryStub{},
+	)
+	request := httptest.NewRequest(
+		http.MethodPost, "/v1/auth/password-setup/confirm",
+		strings.NewReader(`{"token":"setup-token","newPassword":"orchid-summit-compass-57"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent || recovery.setupCalls != 1 ||
+		recovery.setupToken != "setup-token" ||
+		recovery.setupPassword != "orchid-summit-compass-57" {
+		t.Fatalf(
+			"password setup HTTP result = status:%d calls:%d token:%q password:%q body:%s",
+			recorder.Code, recovery.setupCalls, recovery.setupToken,
+			recovery.setupPassword, recorder.Body.String(),
+		)
+	}
+
+	recovery.setupErr = identity.ErrInvalidPasswordSetup
+	request = httptest.NewRequest(
+		http.MethodPost, "/v1/auth/password-setup/confirm",
+		strings.NewReader(`{"token":"replayed-token","newPassword":"orchid-summit-compass-57"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusBadRequest ||
+		!strings.Contains(recorder.Body.String(), `"code":"INVALID_PASSWORD_SETUP"`) {
+		t.Fatalf("invalid password setup response = %d/%s", recorder.Code, recorder.Body.String())
 	}
 }
 
