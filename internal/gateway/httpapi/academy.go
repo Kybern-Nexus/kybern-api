@@ -64,6 +64,12 @@ type ClassSessionUseCases interface {
 	PublishRecording(context.Context, academy.PublishSessionRecordingInput) (academy.ClassSessionResult, error)
 }
 
+type AttendanceUseCases interface {
+	Join(context.Context, academy.UserID, academy.ClassSessionID) (academy.JoinClassSessionResult, error)
+	History(context.Context, academy.UserID, academy.CourseID, int, int) (academy.AttendanceHistory, error)
+	ListSession(context.Context, academy.UserID, academy.ClassSessionID, int, int) (academy.AttendancePage, error)
+}
+
 type EnrollmentCheckoutUseCases interface {
 	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
 }
@@ -89,10 +95,19 @@ type AcademyAPI struct {
 	checkout      EnrollmentCheckoutUseCases
 	curriculum    CurriculumContentUseCases
 	classSessions ClassSessionUseCases
+	attendance    AttendanceUseCases
 	policy        *BrowserPolicy
 	access        ApplicantAccessUseCases
 	delivery      ApplicantAccessDelivery
 	clock         func() time.Time
+}
+
+func (api *AcademyAPI) ConfigureAttendance(attendance AttendanceUseCases) error {
+	if api == nil || attendance == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.attendance = attendance
+	return nil
 }
 
 func (api *AcademyAPI) ConfigureClassSessions(classSessions ClassSessionUseCases) error {
@@ -152,6 +167,11 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "POST /v1/academy/sessions/{sessionID}/cancel", http.HandlerFunc(api.cancelClassSession), true)
 		api.curriculumRoute(mux, "POST /v1/academy/sessions/{sessionID}/recordings", http.HandlerFunc(api.publishSessionRecording), true)
 	}
+	if api.attendance != nil {
+		api.curriculumRoute(mux, "POST /v1/academy/sessions/{sessionID}/join", http.HandlerFunc(api.joinClassSession), true)
+		api.curriculumRoute(mux, "GET /v1/academy/sessions/{sessionID}/attendance", http.HandlerFunc(api.listSessionAttendance), false)
+		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/attendance/me", http.HandlerFunc(api.getAttendanceHistory), false)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -195,6 +215,11 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/reschedule", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/cancel", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/recordings", methodNotAllowed(http.MethodPost))
+	}
+	if api.attendance != nil {
+		mux.HandleFunc("/v1/academy/sessions/{sessionID}/join", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/sessions/{sessionID}/attendance", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/courses/{courseID}/attendance/me", methodNotAllowed(http.MethodGet))
 	}
 	return nil
 }
@@ -745,6 +770,79 @@ func (api *AcademyAPI) publishSessionRecording(w http.ResponseWriter, r *http.Re
 	WriteSuccess(w, http.StatusCreated, classSessionResponse(result))
 }
 
+func (api *AcademyAPI) joinClassSession(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.attendance.Join(r.Context(), actor, academy.ClassSessionID(r.PathValue("sessionID")))
+	if err != nil {
+		api.writeError(w, r, "join_class_session", err)
+		return
+	}
+	api.logMutation(r, "join_class_session", actor, "attendance_record_id", result.Attendance.ID)
+	WriteSuccess(w, http.StatusOK, map[string]any{
+		"meetingUrl": result.MeetingURL,
+		"recorded":   result.Recorded,
+		"attendance": attendanceRecordResponse(result.Attendance),
+	})
+}
+
+func (api *AcademyAPI) getAttendanceHistory(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	history, err := api.attendance.History(r.Context(), actor, academy.CourseID(r.PathValue("courseID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "get_attendance_history", err)
+		return
+	}
+	items := make([]any, 0, len(history.Items))
+	for _, item := range history.Items {
+		entry := map[string]any{
+			"session":  attendanceSessionResponse(item.Session, item.Status),
+			"evidence": item.Evidence,
+		}
+		if item.Record != nil {
+			entry["attendance"] = attendanceRecordResponse(*item.Record)
+		}
+		items = append(items, entry)
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(history.Total, history.Limit, history.Offset))
+}
+
+func (api *AcademyAPI) listSessionAttendance(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, err := api.attendance.ListSession(r.Context(), actor, academy.ClassSessionID(r.PathValue("sessionID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_session_attendance", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, entry := range page.Items {
+		items = append(items, map[string]any{
+			"attendance": attendanceRecordResponse(entry.Record),
+			"learner": map[string]any{
+				"userId": entry.Record.UserID, "enrollmentId": entry.Record.EnrollmentID,
+				"firstName": entry.FirstName, "lastName": entry.LastName,
+			},
+		})
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
 type reviewCurriculumRequest struct {
 	Decision string `json:"decision"`
 	Feedback string `json:"feedback,omitempty"`
@@ -976,9 +1074,9 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
 	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})
@@ -1062,13 +1160,30 @@ func classSessionResponse(value academy.ClassSessionResult) map[string]any {
 		"recordings":         recordings, "createdAt": session.CreatedAt,
 		"updatedAt": session.UpdatedAt,
 	}
-	if value.CanManage || value.Status == academy.ClassSessionStatusScheduled || value.Status == academy.ClassSessionStatusLive {
-		result["meetingUrl"] = session.MeetingURL
-	}
 	if value.CanManage {
+		result["meetingUrl"] = session.MeetingURL
 		result["reschedules"] = reschedules
 	}
 	return result
+}
+
+func attendanceRecordResponse(value academy.AttendanceRecord) map[string]any {
+	return map[string]any{
+		"id": value.ID, "sessionId": value.SessionID,
+		"enrollmentId": value.EnrollmentID, "courseId": value.CourseID,
+		"userId": value.UserID, "firstJoinedAt": value.FirstJoinedAt,
+		"lastJoinedAt": value.LastJoinedAt,
+	}
+}
+
+func attendanceSessionResponse(value academy.ClassSession, status academy.ClassSessionStatus) map[string]any {
+	return map[string]any{
+		"id": value.ID, "courseId": value.CourseID,
+		"curriculumVersionId": value.CurriculumVersionID,
+		"curriculumWeekId":    value.CurriculumWeekID,
+		"title":               value.Title, "startsAt": value.StartsAt, "endsAt": value.EndsAt,
+		"status": status,
+	}
 }
 func reviewResponse(value academy.CurriculumReview) map[string]any {
 	return map[string]any{"id": value.ID, "curriculumVersionId": value.CurriculumVersionID, "decision": value.Decision, "reviewerUserId": value.ReviewerUserID, "feedback": value.Feedback, "decidedAt": value.DecidedAt}

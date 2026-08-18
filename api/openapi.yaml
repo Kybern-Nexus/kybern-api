@@ -27,6 +27,8 @@ tags:
     description: Permission-checked cohort, course, instructor, and curriculum operations.
   - name: Academy Sessions
     description: Course-scoped class schedules, recordings, cancellation, and reschedule history.
+  - name: Academy Attendance
+    description: Exact-enrollment join evidence and authorized attendance history.
   - name: Applications
     description: Authenticated, resumable application and seat-reservation workflows.
   - name: Billing Checkout
@@ -605,6 +607,93 @@ paths:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/sessions/{sessionID}/join:
+    parameters:
+      - $ref: "#/components/parameters/ClassSessionID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Attendance]
+      operationId: joinClassSession
+      summary: Record exact-enrollment attendance and obtain the meeting URL
+      description: >-
+        Requires an active enrollment in the session's exact course. Joining is
+        allowed from 15 minutes before the non-cancelled session starts until
+        its end. Repeat joins preserve the first join and do not duplicate the
+        attendance event.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Attendance evidence was recorded or reused and the HTTPS meeting URL is returned for client navigation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JoinClassSessionSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404":
+          description: The class session does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/sessions/{sessionID}/attendance:
+    parameters:
+      - $ref: "#/components/parameters/ClassSessionID"
+    get:
+      tags: [Academy Attendance]
+      operationId: listClassSessionAttendance
+      summary: List recorded attendance for an authorized course manager
+      description: Returns recorded evidence only and does not infer that omitted learners were absent.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: Recorded attendance ordered by first join time.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttendanceRosterSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: The class session does not exist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/courses/{courseID}/attendance/me:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+    get:
+      tags: [Academy Attendance]
+      operationId: getMyCourseAttendance
+      summary: Read the authenticated learner's exact-course attendance history
+      description: >-
+        Available to active and completed enrollments. Missing evidence is
+        reported as unrecorded, not absent.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: Started, non-cancelled sessions since enrollment activation with attendance evidence.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttendanceHistorySuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/sessions/{sessionID}/cancel:
@@ -1779,7 +1868,7 @@ components:
           format: uri
           pattern: "^https://"
           maxLength: 2048
-          description: Present to managers and to learners only while the session is scheduled or live.
+          description: Present only to authorized course managers. Learners obtain it from the attendance join operation.
         startsAt: { type: string, format: date-time }
         endsAt: { type: string, format: date-time }
         status: { type: string, enum: [scheduled, live, completed, cancelled] }
@@ -1795,6 +1884,55 @@ components:
           items: { $ref: "#/components/schemas/ClassSessionReschedule" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    AttendanceRecord:
+      type: object
+      additionalProperties: false
+      required: [id, sessionId, enrollmentId, courseId, userId, firstJoinedAt, lastJoinedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        sessionId: { $ref: "#/components/schemas/UUID" }
+        enrollmentId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        userId: { $ref: "#/components/schemas/UUID" }
+        firstJoinedAt: { type: string, format: date-time }
+        lastJoinedAt: { type: string, format: date-time }
+    AttendanceSession:
+      type: object
+      additionalProperties: false
+      required: [id, courseId, curriculumVersionId, curriculumWeekId, title, startsAt, endsAt, status]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        curriculumVersionId: { $ref: "#/components/schemas/UUID" }
+        curriculumWeekId: { $ref: "#/components/schemas/UUID" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        status: { type: string, enum: [live, completed] }
+    AttendanceHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [session, evidence]
+      properties:
+        session: { $ref: "#/components/schemas/AttendanceSession" }
+        evidence: { type: string, enum: [recorded, unrecorded] }
+        attendance: { $ref: "#/components/schemas/AttendanceRecord" }
+    AttendanceLearner:
+      type: object
+      additionalProperties: false
+      required: [userId, enrollmentId, firstName, lastName]
+      properties:
+        userId: { $ref: "#/components/schemas/UUID" }
+        enrollmentId: { $ref: "#/components/schemas/UUID" }
+        firstName: { type: string, minLength: 1, maxLength: 120 }
+        lastName: { type: string, minLength: 1, maxLength: 120 }
+    AttendanceRosterEntry:
+      type: object
+      additionalProperties: false
+      required: [attendance, learner]
+      properties:
+        attendance: { $ref: "#/components/schemas/AttendanceRecord" }
+        learner: { $ref: "#/components/schemas/AttendanceLearner" }
     Application:
       type: object
       additionalProperties: false
@@ -2013,6 +2151,39 @@ components:
         data:
           type: array
           items: { $ref: "#/components/schemas/ClassSession" }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    JoinClassSessionSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [meetingUrl, recorded, attendance]
+          properties:
+            meetingUrl: { type: string, format: uri, pattern: "^https://", maxLength: 2048 }
+            recorded:
+              type: boolean
+              description: True only when this call created the unique attendance record and event.
+            attendance: { $ref: "#/components/schemas/AttendanceRecord" }
+    AttendanceHistorySuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/AttendanceHistoryItem" }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    AttendanceRosterSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/AttendanceRosterEntry" }
         meta: { $ref: "#/components/schemas/PageMeta" }
     ApplicationSuccess:
       type: object

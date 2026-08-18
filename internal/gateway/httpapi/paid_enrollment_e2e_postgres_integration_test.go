@@ -27,6 +27,7 @@ import (
 	platformworker "github.com/Kybern-Nexus/kybern-api/internal/platform/worker"
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
 	"github.com/Kybern-Nexus/kybern-api/migrations"
+	"github.com/google/uuid"
 )
 
 const (
@@ -134,6 +135,17 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	if err := academyAPI.ConfigureClassSessions(classSessions); err != nil {
 		t.Fatalf("configure class sessions: %v", err)
 	}
+	attendanceClock := &enrollmentE2EAcademyClock{now: time.Now().UTC()}
+	attendance, err := academy.NewAttendanceService(
+		academy.NewPostgreSQLAttendanceStore(pool), identityPort,
+		enrollmentE2EAcademyIDs{}, attendanceClock,
+	)
+	if err != nil {
+		t.Fatalf("construct attendance service: %v", err)
+	}
+	if err := academyAPI.ConfigureAttendance(attendance); err != nil {
+		t.Fatalf("configure attendance: %v", err)
+	}
 	if err := academyAPI.ConfigureApplicantAccess(policy, applicantAccess, delivery); err != nil {
 		t.Fatalf("configure applicant access: %v", err)
 	}
@@ -172,6 +184,11 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 		t, harness, adminClient, adminLogin.CSRFToken,
 		instructorClient, instructorLogin.CSRFToken,
 	)
+	scheduledSession, _, err := academy.NewPostgreSQLClassSessionStore(pool).FindClassSession(ctx, academy.ClassSessionID(classSessionID))
+	if err != nil {
+		t.Fatalf("read HTTP-created class session: %v", err)
+	}
+	attendanceClock.now = scheduledSession.StartsAt.Add(time.Minute)
 	client := harness.newClient(t)
 
 	catalogue := harness.request(
@@ -376,7 +393,7 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	)
 	publishedSessions.assertStatus(t, http.StatusOK)
 	if !bytes.Contains(publishedSessions.body, []byte(`"title":"Live platform foundations"`)) ||
-		!bytes.Contains(publishedSessions.body, []byte(`"meetingUrl":"https://meet.example.test/e2e?pwd=private"`)) {
+		bytes.Contains(publishedSessions.body, []byte(`"meetingUrl"`)) {
 		t.Fatalf("paid learner session list = %s", publishedSessions.body)
 	}
 	publishedSession := harness.request(
@@ -384,6 +401,51 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 		"/v1/academy/sessions/"+classSessionID, nil, "",
 	)
 	publishedSession.assertStatus(t, http.StatusOK)
+	if bytes.Contains(publishedSession.body, []byte(`"meetingUrl"`)) {
+		t.Fatalf("learner session detail bypasses attendance join: %s", publishedSession.body)
+	}
+	joinWithoutCSRF := harness.request(
+		t, client, http.MethodPost,
+		"/v1/academy/sessions/"+classSessionID+"/join", nil, "",
+	)
+	joinWithoutCSRF.assertError(t, http.StatusForbidden, "CSRF_VALIDATION_FAILED")
+	joined := harness.request(
+		t, client, http.MethodPost,
+		"/v1/academy/sessions/"+classSessionID+"/join", nil, login.CSRFToken,
+	)
+	joined.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(joined.body, []byte(`"meetingUrl":"https://meet.example.test/e2e?pwd=private"`)) ||
+		!bytes.Contains(joined.body, []byte(`"recorded":true`)) {
+		t.Fatalf("first learner join = %s", joined.body)
+	}
+	attendanceID := responseNestedString(t, joined.body, "data", "attendance", "id")
+	firstJoinedAt := responseNestedString(t, joined.body, "data", "attendance", "firstJoinedAt")
+	rejoined := harness.request(
+		t, client, http.MethodPost,
+		"/v1/academy/sessions/"+classSessionID+"/join", nil, login.CSRFToken,
+	)
+	rejoined.assertStatus(t, http.StatusOK)
+	if responseNestedString(t, rejoined.body, "data", "attendance", "id") != attendanceID ||
+		responseNestedString(t, rejoined.body, "data", "attendance", "firstJoinedAt") != firstJoinedAt ||
+		!bytes.Contains(rejoined.body, []byte(`"recorded":false`)) {
+		t.Fatalf("repeat learner join = %s", rejoined.body)
+	}
+	history := harness.request(
+		t, client, http.MethodGet,
+		"/v1/academy/courses/"+string(course.ID)+"/attendance/me", nil, "",
+	)
+	history.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(history.body, []byte(`"evidence":"recorded"`)) || !bytes.Contains(history.body, []byte(attendanceID)) {
+		t.Fatalf("learner attendance history = %s", history.body)
+	}
+	roster := harness.request(
+		t, instructorClient, http.MethodGet,
+		"/v1/academy/sessions/"+classSessionID+"/attendance", nil, "",
+	)
+	roster.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(roster.body, []byte(`"firstName":"Ada"`)) || !bytes.Contains(roster.body, []byte(attendanceID)) {
+		t.Fatalf("instructor attendance roster = %s", roster.body)
+	}
 
 	replayedWebhook := performEnrollmentE2EWebhook(
 		t, harness, client, webhook, webhookSignature(webhook),
@@ -395,6 +457,14 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	)
 	harness.assertSensitiveValuesAbsentFromLogs(t)
 }
+
+type enrollmentE2EAcademyIDs struct{}
+
+func (enrollmentE2EAcademyIDs) NewID() (string, error) { return uuid.NewString(), nil }
+
+type enrollmentE2EAcademyClock struct{ now time.Time }
+
+func (clock *enrollmentE2EAcademyClock) Now() time.Time { return clock.now }
 
 type enrollmentE2EIdentityPort struct {
 	users         *identity.UserRepository
@@ -518,8 +588,8 @@ func createEnrollmentE2ECatalogueOverHTTP(
 			"code": "cohort-enrollment-e2e", "name": "Cohort Enrollment E2E",
 			"description": "Complete paid enrollment journey", "capacity": 25,
 			"applicationsOpenAt":  now.Add(-time.Hour),
-			"applicationsCloseAt": now.Add(time.Hour),
-			"startsAt":            now.Add(2 * time.Hour),
+			"applicationsCloseAt": now.Add(5 * time.Minute),
+			"startsAt":            now.Add(10 * time.Minute),
 			"endsAt":              now.Add(30 * 24 * time.Hour),
 		}, adminCSRF,
 	)
@@ -598,7 +668,7 @@ func createEnrollmentE2ECatalogueOverHTTP(
 		map[string]any{
 			"curriculumWeekId": contentEnvelope.Data.Weeks[0].ID,
 			"title":            "Live platform foundations", "meetingUrl": meetingURL,
-			"startsAt": now.Add(3 * time.Hour), "endsAt": now.Add(5 * time.Hour),
+			"startsAt": now.Add(12 * time.Minute), "endsAt": now.Add(2 * time.Hour),
 		}, instructorCSRF,
 	)
 	scheduled.assertStatus(t, http.StatusCreated)
