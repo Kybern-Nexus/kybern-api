@@ -417,3 +417,31 @@ and curriculum changes require both that Identity capability and an active
 Academy assignment for the exact course. Event payloads contain only stable IDs,
 bounded state, and operation metadata—never email addresses or curriculum
 content.
+
+## Assignment delivery and grading boundary
+
+ACY-004 keeps assignment definitions inside the course's exact published
+curriculum version and week. An administrator with course administration may
+manage any course; an instructor must hold `academy.assignment.manage` and have
+an active instructor assignment for that exact course. A definition declares
+its opening/deadline window, maximum and passing scores, and whether a safe
+HTTPS repository, files, or both are required. Definitions use optimistic
+updates and become immutable once open or once any learner has submitted.
+
+An active enrollment owns one logical submission per assignment. Each attempt
+appends an immutable revision with a bounded repository URL, comment, and up to
+ten ordered file metadata records. Pending and failed work may be resubmitted
+before the deadline, up to twenty revisions; passed work is terminal. Backing
+object keys must be learner-prefixed and path-safe, but are never returned by
+the HTTP API or written to logs/events. ACY-004 records only the business
+metadata and checksum. Upload/download authorization and short-lived S3 URLs
+remain the Platform media boundary scheduled in OPS-006, so local Academy tests
+do not depend on AWS.
+
+Each grade is an immutable revision tied to the submission's current revision.
+The server and database derive `passed` or `failed` from score and the assignment
+threshold; clients cannot choose an inconsistent outcome. Corrections must name
+and supersede the current grade, while expected revision and grade identifiers
+reject stale instructors. Feedback is required and bounded. PostgreSQL commits
+definitions, submissions, revisions, grades, and privacy-safe identifier-only
+outbox events atomically.

@@ -48,6 +48,7 @@ const (
 	enrollmentE2EManagePermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000033"
 	enrollmentE2EReviewPermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000034"
 	enrollmentE2ESessionPermission    identity.PermissionID     = "95000000-0000-4000-8000-000000000035"
+	enrollmentE2EAssignmentPermission identity.PermissionID     = "95000000-0000-4000-8000-000000000036"
 	enrollmentE2EAdminAssignment      identity.RoleAssignmentID = "95000000-0000-4000-8000-000000000041"
 	enrollmentE2EInstructorAssignment identity.RoleAssignmentID = "95000000-0000-4000-8000-000000000042"
 )
@@ -146,6 +147,17 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	if err := academyAPI.ConfigureAttendance(attendance); err != nil {
 		t.Fatalf("configure attendance: %v", err)
 	}
+	assignmentClock := &enrollmentE2EAcademyClock{now: time.Now().UTC()}
+	assignments, err := academy.NewAssignmentService(
+		academy.NewPostgreSQLAssignmentStore(pool), identityPort,
+		enrollmentE2EAcademyIDs{}, assignmentClock,
+	)
+	if err != nil {
+		t.Fatalf("construct assignment service: %v", err)
+	}
+	if err := academyAPI.ConfigureAssignments(assignments); err != nil {
+		t.Fatalf("configure assignments: %v", err)
+	}
 	if err := academyAPI.ConfigureApplicantAccess(policy, applicantAccess, delivery); err != nil {
 		t.Fatalf("configure applicant access: %v", err)
 	}
@@ -184,6 +196,25 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 		t, harness, adminClient, adminLogin.CSRFToken,
 		instructorClient, instructorLogin.CSRFToken,
 	)
+	var curriculumWeekID string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM academy.curriculum_weeks WHERE curriculum_version_id=$1::uuid ORDER BY position LIMIT 1`, *course.PublishedCurriculumVersionID).Scan(&curriculumWeekID); err != nil {
+		t.Fatalf("read published curriculum week: %v", err)
+	}
+	assignmentClock.now = time.Now().UTC()
+	assignmentOpensAt := cohort.StartsAt.Add(time.Minute).Truncate(time.Microsecond)
+	createdAssignment := harness.requestJSON(
+		t, instructorClient, http.MethodPost,
+		"/v1/academy/courses/"+string(course.ID)+"/weeks/"+curriculumWeekID+"/assignments",
+		map[string]any{
+			"position": 1, "title": "Ship a secure service",
+			"instructions": "Submit a repository and deployment evidence.",
+			"opensAt":      assignmentOpensAt, "dueAt": assignmentOpensAt.Add(24 * time.Hour),
+			"maximumScore": 100, "passingScore": 70, "repositoryRequired": true,
+			"filesAllowed": true, "maximumFiles": 2,
+		}, instructorLogin.CSRFToken,
+	)
+	createdAssignment.assertStatus(t, http.StatusCreated)
+	assignmentID := responseNestedString(t, createdAssignment.body, "data", "id")
 	scheduledSession, _, err := academy.NewPostgreSQLClassSessionStore(pool).FindClassSession(ctx, academy.ClassSessionID(classSessionID))
 	if err != nil {
 		t.Fatalf("read HTTP-created class session: %v", err)
@@ -369,6 +400,7 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	)
 	me := harness.request(t, client, http.MethodGet, "/v1/auth/me", nil, "")
 	me.assertStatus(t, http.StatusOK)
+	learnerUserID := responseNestedString(t, me.body, "data", "user", "id")
 	progress := harness.request(
 		t, client, http.MethodGet,
 		"/v1/academy/applications/progress?courseId="+string(course.ID), nil,
@@ -445,6 +477,44 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	roster.assertStatus(t, http.StatusOK)
 	if !bytes.Contains(roster.body, []byte(`"firstName":"Ada"`)) || !bytes.Contains(roster.body, []byte(attendanceID)) {
 		t.Fatalf("instructor attendance roster = %s", roster.body)
+	}
+
+	assignmentClock.now = assignmentOpensAt.Add(time.Minute)
+	assignmentList := harness.request(t, client, http.MethodGet, "/v1/academy/courses/"+string(course.ID)+"/assignments", nil, "")
+	assignmentList.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(assignmentList.body, []byte(`"title":"Ship a secure service"`)) {
+		t.Fatalf("learner assignment list = %s", assignmentList.body)
+	}
+	submittedAssignment := harness.requestJSON(
+		t, client, http.MethodPost, "/v1/academy/assignments/"+assignmentID+"/submissions",
+		map[string]any{
+			"repositoryUrl": "https://github.com/example/e2e-assignment", "comment": "Ready for review.",
+			"files": []map[string]any{{
+				"objectKey": "assignments/" + learnerUserID + "/evidence.pdf", "filename": "evidence.pdf",
+				"contentType": "application/pdf", "sizeBytes": 4096, "sha256": strings.Repeat("c", 64),
+			}},
+		}, login.CSRFToken,
+	)
+	submittedAssignment.assertStatus(t, http.StatusCreated)
+	if bytes.Contains(submittedAssignment.body, []byte(`"objectKey"`)) {
+		t.Fatalf("assignment response leaked backing object key: %s", submittedAssignment.body)
+	}
+	assignmentSubmissionID := responseNestedString(t, submittedAssignment.body, "data", "id")
+	assignmentRevisionID := responseNestedString(t, submittedAssignment.body, "data", "currentRevisionId")
+	assignmentClock.now = assignmentClock.now.Add(time.Minute)
+	gradedAssignment := harness.requestJSON(
+		t, instructorClient, http.MethodPost, "/v1/academy/assignment-submissions/"+assignmentSubmissionID+"/grades",
+		map[string]any{"expectedRevisionId": assignmentRevisionID, "score": 85, "feedback": "Secure deployment evidence accepted."},
+		instructorLogin.CSRFToken,
+	)
+	gradedAssignment.assertStatus(t, http.StatusCreated)
+	if !bytes.Contains(gradedAssignment.body, []byte(`"outcome":"passed"`)) || !bytes.Contains(gradedAssignment.body, []byte(`"score":85`)) {
+		t.Fatalf("graded assignment response = %s", gradedAssignment.body)
+	}
+	myAssignment := harness.request(t, client, http.MethodGet, "/v1/academy/assignments/"+assignmentID+"/submissions/me", nil, "")
+	myAssignment.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(myAssignment.body, []byte(`"status":"passed"`)) || bytes.Contains(myAssignment.body, []byte(`"objectKey"`)) {
+		t.Fatalf("learner graded assignment response = %s", myAssignment.body)
 	}
 
 	replayedWebhook := performEnrollmentE2EWebhook(
@@ -525,6 +595,7 @@ func seedEnrollmentE2EIdentity(
 		{ID: enrollmentE2EManagePermission, Key: academy.PermissionCurriculumManage, Name: "Manage curriculum", Description: "Creates assigned course curriculum.", CreatedAt: base, UpdatedAt: base},
 		{ID: enrollmentE2EReviewPermission, Key: academy.PermissionCurriculumReview, Name: "Review curriculum", Description: "Reviews submitted curriculum.", CreatedAt: base, UpdatedAt: base},
 		{ID: enrollmentE2ESessionPermission, Key: academy.PermissionSessionManage, Name: "Manage class sessions", Description: "Manages assigned course class sessions.", CreatedAt: base, UpdatedAt: base},
+		{ID: enrollmentE2EAssignmentPermission, Key: academy.PermissionAssignmentManage, Name: "Manage assignments", Description: "Manages assigned course assignments and grading.", CreatedAt: base, UpdatedAt: base},
 	}
 	for _, permission := range permissions {
 		if _, err := repository.CreatePermission(ctx, permission); err != nil {
@@ -554,6 +625,12 @@ func seedEnrollmentE2EIdentity(
 		GrantedAt: grantAt,
 	}); err != nil {
 		t.Fatalf("grant instructor class-session permission: %v", err)
+	}
+	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
+		RoleID: enrollmentE2EInstructorRole, PermissionID: enrollmentE2EAssignmentPermission,
+		GrantedAt: grantAt,
+	}); err != nil {
+		t.Fatalf("grant instructor assignment permission: %v", err)
 	}
 	for _, assignment := range []identity.RoleAssignment{
 		{ID: enrollmentE2EAdminAssignment, UserID: enrollmentE2EAdminUserID, RoleID: enrollmentE2EAdminRole, GrantedAt: grantAt},

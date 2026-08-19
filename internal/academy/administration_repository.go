@@ -1598,27 +1598,33 @@ type administrationEvent struct {
 }
 
 type administrationEventPayload struct {
-	Operation                 string                        `json:"operation"`
-	ActorID                   UserID                        `json:"actorId"`
-	CohortID                  *CohortID                     `json:"cohortId,omitempty"`
-	CourseID                  *CourseID                     `json:"courseId,omitempty"`
-	AssignmentID              *CourseInstructorAssignmentID `json:"assignmentId,omitempty"`
-	PreviousAssignmentID      *CourseInstructorAssignmentID `json:"previousAssignmentId,omitempty"`
-	InstructorUserID          *UserID                       `json:"instructorUserId,omitempty"`
-	CurriculumVersionID       *CurriculumVersionID          `json:"curriculumVersionId,omitempty"`
-	SourceCurriculumVersionID *CurriculumVersionID          `json:"sourceCurriculumVersionId,omitempty"`
-	CurriculumReviewID        *CurriculumReviewID           `json:"curriculumReviewId,omitempty"`
-	Status                    string                        `json:"status,omitempty"`
-	Role                      string                        `json:"role,omitempty"`
-	Decision                  string                        `json:"decision,omitempty"`
-	WeekCount                 int                           `json:"weekCount,omitempty"`
-	MaterialCount             int                           `json:"materialCount,omitempty"`
-	ClassSessionID            *ClassSessionID               `json:"classSessionId,omitempty"`
-	CurriculumWeekID          *CurriculumWeekID             `json:"curriculumWeekId,omitempty"`
-	SessionRecordingID        *SessionRecordingID           `json:"sessionRecordingId,omitempty"`
-	AttendanceRecordID        *AttendanceRecordID           `json:"attendanceRecordId,omitempty"`
-	EnrollmentID              *EnrollmentID                 `json:"enrollmentId,omitempty"`
-	UserID                    *UserID                       `json:"userId,omitempty"`
+	Operation                 string                          `json:"operation"`
+	ActorID                   UserID                          `json:"actorId"`
+	CohortID                  *CohortID                       `json:"cohortId,omitempty"`
+	CourseID                  *CourseID                       `json:"courseId,omitempty"`
+	AssignmentID              *CourseInstructorAssignmentID   `json:"assignmentId,omitempty"`
+	PreviousAssignmentID      *CourseInstructorAssignmentID   `json:"previousAssignmentId,omitempty"`
+	InstructorUserID          *UserID                         `json:"instructorUserId,omitempty"`
+	CurriculumVersionID       *CurriculumVersionID            `json:"curriculumVersionId,omitempty"`
+	SourceCurriculumVersionID *CurriculumVersionID            `json:"sourceCurriculumVersionId,omitempty"`
+	CurriculumReviewID        *CurriculumReviewID             `json:"curriculumReviewId,omitempty"`
+	Status                    string                          `json:"status,omitempty"`
+	Role                      string                          `json:"role,omitempty"`
+	Decision                  string                          `json:"decision,omitempty"`
+	WeekCount                 int                             `json:"weekCount,omitempty"`
+	MaterialCount             int                             `json:"materialCount,omitempty"`
+	ClassSessionID            *ClassSessionID                 `json:"classSessionId,omitempty"`
+	CurriculumWeekID          *CurriculumWeekID               `json:"curriculumWeekId,omitempty"`
+	SessionRecordingID        *SessionRecordingID             `json:"sessionRecordingId,omitempty"`
+	AttendanceRecordID        *AttendanceRecordID             `json:"attendanceRecordId,omitempty"`
+	EnrollmentID              *EnrollmentID                   `json:"enrollmentId,omitempty"`
+	UserID                    *UserID                         `json:"userId,omitempty"`
+	AcademyAssignmentID       *AssignmentID                   `json:"academyAssignmentId,omitempty"`
+	AssignmentSubmissionID    *AssignmentSubmissionID         `json:"assignmentSubmissionId,omitempty"`
+	AssignmentRevisionID      *AssignmentSubmissionRevisionID `json:"assignmentRevisionId,omitempty"`
+	AssignmentGradeID         *AssignmentGradeID              `json:"assignmentGradeId,omitempty"`
+	RevisionNumber            int                             `json:"revisionNumber,omitempty"`
+	Score                     *int                            `json:"score,omitempty"`
 }
 
 func enqueueAcademyAdministrationEvent(

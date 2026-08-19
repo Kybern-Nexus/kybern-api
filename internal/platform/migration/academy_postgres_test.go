@@ -39,6 +39,11 @@ const (
 var academyTables = []string{
 	"application_profiles",
 	"applications",
+	"assignment_grades",
+	"assignment_submission_files",
+	"assignment_submission_revisions",
+	"assignment_submissions",
+	"assignments",
 	"attendance_records",
 	"class_session_recordings",
 	"class_session_reschedules",

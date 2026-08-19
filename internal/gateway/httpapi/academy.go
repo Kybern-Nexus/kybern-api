@@ -70,6 +70,16 @@ type AttendanceUseCases interface {
 	ListSession(context.Context, academy.UserID, academy.ClassSessionID, int, int) (academy.AttendancePage, error)
 }
 
+type AssignmentUseCases interface {
+	Create(context.Context, academy.CreateAssignmentInput) (academy.AssignmentResult, error)
+	Update(context.Context, academy.UpdateAssignmentInput) (academy.AssignmentResult, error)
+	List(context.Context, academy.UserID, academy.CourseID, int, int) (academy.AssignmentPage, bool, error)
+	Submit(context.Context, academy.SubmitAssignmentInput) (academy.AssignmentSubmissionResult, error)
+	MySubmission(context.Context, academy.UserID, academy.AssignmentID) (academy.AssignmentSubmissionResult, error)
+	ListSubmissions(context.Context, academy.UserID, academy.AssignmentID, int, int) (academy.AssignmentSubmissionPage, error)
+	Grade(context.Context, academy.GradeAssignmentInput) (academy.AssignmentSubmissionResult, academy.AssignmentGrade, error)
+}
+
 type EnrollmentCheckoutUseCases interface {
 	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
 }
@@ -96,10 +106,19 @@ type AcademyAPI struct {
 	curriculum    CurriculumContentUseCases
 	classSessions ClassSessionUseCases
 	attendance    AttendanceUseCases
+	assignments   AssignmentUseCases
 	policy        *BrowserPolicy
 	access        ApplicantAccessUseCases
 	delivery      ApplicantAccessDelivery
 	clock         func() time.Time
+}
+
+func (api *AcademyAPI) ConfigureAssignments(assignments AssignmentUseCases) error {
+	if api == nil || assignments == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.assignments = assignments
+	return nil
 }
 
 func (api *AcademyAPI) ConfigureAttendance(attendance AttendanceUseCases) error {
@@ -172,6 +191,15 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "GET /v1/academy/sessions/{sessionID}/attendance", http.HandlerFunc(api.listSessionAttendance), false)
 		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/attendance/me", http.HandlerFunc(api.getAttendanceHistory), false)
 	}
+	if api.assignments != nil {
+		api.curriculumRoute(mux, "POST /v1/academy/courses/{courseID}/weeks/{weekID}/assignments", http.HandlerFunc(api.createAssignment), true)
+		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/assignments", http.HandlerFunc(api.listAssignments), false)
+		api.curriculumRoute(mux, "PUT /v1/academy/assignments/{assignmentID}", http.HandlerFunc(api.updateAssignment), true)
+		api.curriculumRoute(mux, "POST /v1/academy/assignments/{assignmentID}/submissions", http.HandlerFunc(api.submitAssignment), true)
+		api.curriculumRoute(mux, "GET /v1/academy/assignments/{assignmentID}/submissions/me", http.HandlerFunc(api.getMyAssignmentSubmission), false)
+		api.curriculumRoute(mux, "GET /v1/academy/assignments/{assignmentID}/submissions", http.HandlerFunc(api.listAssignmentSubmissions), false)
+		api.curriculumRoute(mux, "POST /v1/academy/assignment-submissions/{submissionID}/grades", http.HandlerFunc(api.gradeAssignmentSubmission), true)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -220,6 +248,14 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/join", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/attendance", methodNotAllowed(http.MethodGet))
 		mux.HandleFunc("/v1/academy/courses/{courseID}/attendance/me", methodNotAllowed(http.MethodGet))
+	}
+	if api.assignments != nil {
+		mux.HandleFunc("/v1/academy/courses/{courseID}/weeks/{weekID}/assignments", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/courses/{courseID}/assignments", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/assignments/{assignmentID}", methodNotAllowed(http.MethodPut))
+		mux.HandleFunc("/v1/academy/assignments/{assignmentID}/submissions", methodNotAllowed(http.MethodGet, http.MethodPost))
+		mux.HandleFunc("/v1/academy/assignments/{assignmentID}/submissions/me", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/assignment-submissions/{submissionID}/grades", methodNotAllowed(http.MethodPost))
 	}
 	return nil
 }
@@ -1025,6 +1061,202 @@ func (api *AcademyAPI) initializeCheckout(w http.ResponseWriter, r *http.Request
 	WriteSuccess(w, http.StatusOK, map[string]any{"paymentId": result.Payment.ID, "transactionId": result.Transaction.ID, "amountMinor": result.Transaction.Amount.MinorUnits, "currency": result.Transaction.Amount.Currency, "authorizationUrl": result.Checkout.AuthorizationURL, "provider": result.Checkout.Provider})
 }
 
+type AssignmentDraftRequest struct {
+	Position           int       `json:"position"`
+	Title              string    `json:"title"`
+	Instructions       string    `json:"instructions"`
+	OpensAt            time.Time `json:"opensAt"`
+	DueAt              time.Time `json:"dueAt"`
+	MaximumScore       int       `json:"maximumScore"`
+	PassingScore       int       `json:"passingScore"`
+	RepositoryRequired bool      `json:"repositoryRequired"`
+	FilesAllowed       bool      `json:"filesAllowed"`
+	MaximumFiles       int       `json:"maximumFiles"`
+}
+
+func (request AssignmentDraftRequest) domain() academy.AssignmentDraft {
+	return academy.AssignmentDraft{
+		Position: request.Position, Title: request.Title, Instructions: request.Instructions,
+		OpensAt: request.OpensAt, DueAt: request.DueAt, MaximumScore: request.MaximumScore,
+		PassingScore: request.PassingScore, RepositoryRequired: request.RepositoryRequired,
+		FilesAllowed: request.FilesAllowed, MaximumFiles: request.MaximumFiles,
+	}
+}
+
+func (api *AcademyAPI) createAssignment(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request AssignmentDraftRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.assignments.Create(r.Context(), academy.CreateAssignmentInput{
+		ActorID: actor, CourseID: academy.CourseID(r.PathValue("courseID")),
+		CurriculumWeekID: academy.CurriculumWeekID(r.PathValue("weekID")), Draft: request.domain(),
+	})
+	if err != nil {
+		api.writeError(w, r, "create_assignment", err)
+		return
+	}
+	api.logMutation(r, "create_assignment", actor, "assignment_id", result.Assignment.ID)
+	WriteSuccess(w, http.StatusCreated, assignmentDefinitionResponse(result.Assignment, result.Status, result.CanManage))
+}
+
+type updateAssignmentRequest struct {
+	ExpectedUpdatedAt time.Time `json:"expectedUpdatedAt"`
+	AssignmentDraftRequest
+}
+
+func (api *AcademyAPI) updateAssignment(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request updateAssignmentRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.assignments.Update(r.Context(), academy.UpdateAssignmentInput{
+		ActorID: actor, AssignmentID: academy.AssignmentID(r.PathValue("assignmentID")),
+		ExpectedUpdatedAt: request.ExpectedUpdatedAt, Draft: request.domain(),
+	})
+	if err != nil {
+		api.writeError(w, r, "update_assignment", err)
+		return
+	}
+	api.logMutation(r, "update_assignment", actor, "assignment_id", result.Assignment.ID)
+	WriteSuccess(w, http.StatusOK, assignmentDefinitionResponse(result.Assignment, result.Status, result.CanManage))
+}
+
+func (api *AcademyAPI) listAssignments(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, canManage, err := api.assignments.List(r.Context(), actor, academy.CourseID(r.PathValue("courseID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_assignments", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, assignment := range page.Items {
+		items = append(items, assignmentDefinitionResponse(assignment, assignment.Status(api.clock().UTC()), canManage))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
+type assignmentFileRequest struct {
+	ObjectKey   string `json:"objectKey"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"contentType"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	SHA256      string `json:"sha256"`
+}
+
+type submitAssignmentRequest struct {
+	RepositoryURL string                  `json:"repositoryUrl"`
+	Comment       string                  `json:"comment"`
+	Files         []assignmentFileRequest `json:"files"`
+}
+
+func (api *AcademyAPI) submitAssignment(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request submitAssignmentRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	files := make([]academy.AssignmentFileDraft, 0, len(request.Files))
+	for _, file := range request.Files {
+		files = append(files, academy.AssignmentFileDraft{ObjectKey: file.ObjectKey, Filename: file.Filename, ContentType: file.ContentType, SizeBytes: file.SizeBytes, SHA256: file.SHA256})
+	}
+	result, err := api.assignments.Submit(r.Context(), academy.SubmitAssignmentInput{ActorID: actor, AssignmentID: academy.AssignmentID(r.PathValue("assignmentID")), RepositoryURL: request.RepositoryURL, Comment: request.Comment, Files: files})
+	if err != nil {
+		api.writeError(w, r, "submit_assignment", err)
+		return
+	}
+	api.logMutation(r, "submit_assignment", actor, "assignment_submission_id", result.Submission.ID)
+	status := http.StatusOK
+	if result.Created {
+		status = http.StatusCreated
+	}
+	WriteSuccess(w, status, assignmentSubmissionResponse(result.Submission, false))
+}
+
+func (api *AcademyAPI) getMyAssignmentSubmission(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.assignments.MySubmission(r.Context(), actor, academy.AssignmentID(r.PathValue("assignmentID")))
+	if err != nil {
+		api.writeError(w, r, "get_my_assignment_submission", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, assignmentSubmissionResponse(result.Submission, false))
+}
+
+func (api *AcademyAPI) listAssignmentSubmissions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, err := api.assignments.ListSubmissions(r.Context(), actor, academy.AssignmentID(r.PathValue("assignmentID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_assignment_submissions", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, entry := range page.Items {
+		value := assignmentSubmissionResponse(entry.Submission, true)
+		value["learner"] = map[string]any{"firstName": entry.FirstName, "lastName": entry.LastName}
+		items = append(items, value)
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
+type gradeAssignmentRequest struct {
+	ExpectedRevisionID     string  `json:"expectedRevisionId"`
+	ExpectedCurrentGradeID *string `json:"expectedCurrentGradeId"`
+	Score                  int     `json:"score"`
+	Feedback               string  `json:"feedback"`
+}
+
+func (api *AcademyAPI) gradeAssignmentSubmission(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request gradeAssignmentRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	var expected *academy.AssignmentGradeID
+	if request.ExpectedCurrentGradeID != nil {
+		value := academy.AssignmentGradeID(*request.ExpectedCurrentGradeID)
+		expected = &value
+	}
+	result, grade, err := api.assignments.Grade(r.Context(), academy.GradeAssignmentInput{ActorID: actor, SubmissionID: academy.AssignmentSubmissionID(r.PathValue("submissionID")), ExpectedRevisionID: academy.AssignmentSubmissionRevisionID(request.ExpectedRevisionID), ExpectedCurrentGradeID: expected, Score: request.Score, Feedback: request.Feedback})
+	if err != nil {
+		api.writeError(w, r, "grade_assignment_submission", err)
+		return
+	}
+	api.logMutation(r, "grade_assignment_submission", actor, "assignment_grade_id", grade.ID)
+	WriteSuccess(w, http.StatusCreated, map[string]any{"submission": assignmentSubmissionResponse(result.Submission, true), "grade": assignmentGradeResponse(grade)})
+}
+
 func principalUser(w http.ResponseWriter, r *http.Request) (academy.UserID, bool) {
 	principal, ok := gatewayauth.PrincipalFromContext(r.Context())
 	if !ok {
@@ -1072,11 +1304,11 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound):
+	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})
@@ -1183,6 +1415,63 @@ func attendanceSessionResponse(value academy.ClassSession, status academy.ClassS
 		"curriculumWeekId":    value.CurriculumWeekID,
 		"title":               value.Title, "startsAt": value.StartsAt, "endsAt": value.EndsAt,
 		"status": status,
+	}
+}
+
+func assignmentDefinitionResponse(value academy.Assignment, status academy.AssignmentStatus, canManage bool) map[string]any {
+	result := map[string]any{
+		"id": value.ID, "courseId": value.CourseID,
+		"curriculumVersionId": value.CurriculumVersionID, "curriculumWeekId": value.CurriculumWeekID,
+		"position": value.Position, "title": value.Title, "instructions": value.Instructions,
+		"opensAt": value.OpensAt, "dueAt": value.DueAt, "maximumScore": value.MaximumScore,
+		"passingScore": value.PassingScore, "repositoryRequired": value.RepositoryRequired,
+		"filesAllowed": value.FilesAllowed, "maximumFiles": value.MaximumFiles,
+		"status": status, "canManage": canManage, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt,
+	}
+	return result
+}
+
+func assignmentSubmissionResponse(value academy.AssignmentSubmission, manager bool) map[string]any {
+	revisions := make([]any, 0, len(value.Revisions))
+	for _, revision := range value.Revisions {
+		files := make([]any, 0, len(revision.Files))
+		for _, file := range revision.Files {
+			// ObjectKey deliberately stays server-side. OPS-006 will exchange it for
+			// an ownership-checked short-lived download URL.
+			files = append(files, map[string]any{
+				"id": file.ID, "position": file.Position, "filename": file.Filename,
+				"contentType": file.ContentType, "sizeBytes": file.SizeBytes,
+				"sha256": file.SHA256, "createdAt": file.CreatedAt,
+			})
+		}
+		revisions = append(revisions, map[string]any{
+			"id": revision.ID, "revisionNumber": revision.RevisionNumber,
+			"repositoryUrl": revision.RepositoryURL, "comment": revision.Comment,
+			"submittedAt": revision.SubmittedAt, "files": files,
+		})
+	}
+	grades := make([]any, 0, len(value.Grades))
+	for _, grade := range value.Grades {
+		grades = append(grades, assignmentGradeResponse(grade))
+	}
+	result := map[string]any{
+		"id": value.ID, "assignmentId": value.AssignmentID, "status": value.Status,
+		"currentRevisionId": value.CurrentRevisionID, "currentGradeId": value.CurrentGradeID,
+		"revisionCount": value.RevisionCount, "submittedAt": value.SubmittedAt,
+		"updatedAt": value.UpdatedAt, "revisions": revisions, "grades": grades,
+	}
+	if manager {
+		result["enrollmentId"] = value.EnrollmentID
+		result["userId"] = value.UserID
+	}
+	return result
+}
+
+func assignmentGradeResponse(value academy.AssignmentGrade) map[string]any {
+	return map[string]any{
+		"id": value.ID, "revisionId": value.RevisionID, "graderUserId": value.GraderUserID,
+		"score": value.Score, "outcome": value.Outcome, "feedback": value.Feedback,
+		"supersedesGradeId": value.SupersedesGradeID, "gradedAt": value.GradedAt,
 	}
 }
 func reviewResponse(value academy.CurriculumReview) map[string]any {

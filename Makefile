@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-migrations test-outbox test-worker test-redis test-integration test-identity-e2e test-enrollment-e2e test-academy-admin test-academy-workflows test-academy-sessions test-academy-attendance vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
+.PHONY: build test test-race test-migrations test-outbox test-worker test-redis test-integration test-identity-e2e test-enrollment-e2e test-academy-admin test-academy-workflows test-academy-sessions test-academy-attendance test-academy-assignments vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
 
 MIGRATION_TEST_DATABASE_URL ?= postgres://kybern:kybern_local@localhost:5435/kybern_v2?sslmode=disable
 OUTBOX_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
@@ -49,6 +49,9 @@ test-academy-sessions:
 
 test-academy-attendance:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestAcademyAttendanceAgainstPostgreSQL$$' -v ./internal/testsupport/integration
+
+test-academy-assignments:
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestAcademyAssignmentsAgainstPostgreSQL$$' -v ./internal/testsupport/integration
 
 vet:
 	go vet ./...
