@@ -112,6 +112,22 @@ func validateLabWinnerID(value LabWinnerID) error {
 	return validateUUID("lab_winner_id", string(value))
 }
 
+func validateDiscussionThreadID(value DiscussionThreadID) error {
+	return validateUUID("discussion_thread_id", string(value))
+}
+
+func validateDiscussionThreadRevisionID(value DiscussionThreadRevisionID) error {
+	return validateUUID("discussion_thread_revision_id", string(value))
+}
+
+func validateDiscussionReplyID(value DiscussionReplyID) error {
+	return validateUUID("discussion_reply_id", string(value))
+}
+
+func validateDiscussionReplyRevisionID(value DiscussionReplyRevisionID) error {
+	return validateUUID("discussion_reply_revision_id", string(value))
+}
+
 func validateApplicationID(value ApplicationID) error {
 	return validateUUID("application_id", string(value))
 }

@@ -183,8 +183,8 @@ Goal: migrate all implemented Academy V1 behaviour in cohesive increments.
 | ACY-002 | Class sessions, recordings, and rescheduling | DONE |
 | ACY-003 | Attendance | DONE |
 | ACY-004 | Assignments, files, grading, scores, and feedback | DONE |
-| ACY-005 | Break-It Labs, submissions, review, and winners | IN PROGRESS |
-| ACY-006 | Discussion threads, replies, reactions, mentions, and media | TODO |
+| ACY-005 | Break-It Labs, submissions, review, and winners | DONE |
+| ACY-006 | Discussion threads, replies, reactions, mentions, and media | IN PROGRESS |
 | ACY-007 | Notifications and preferences | TODO |
 | ACY-008 | Installments, payment locks, and manual payments | TODO |
 | ACY-009 | Disciplinary workflows | TODO |
@@ -294,6 +294,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 4 — Academy Feature Parity**
 
-Current task: **ACY-005 — Break-It Labs, submissions, review, and winners**
+Current task: **ACY-006 — Discussion threads, replies, reactions, mentions, and media**
 
-Next queued task: **ACY-006 — Discussion threads, replies, reactions, mentions, and media**
+Next queued task: **ACY-007 — Notifications and preferences**

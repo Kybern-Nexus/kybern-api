@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 19})
+	}), migration.State{Version: 20})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -79,32 +79,14 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAttendance(t, ctx, database, true)
 	assertAcademyAssignments(t, ctx, database, true)
 	assertAcademyLabs(t, ctx, database, true)
+	assertAcademyDiscussions(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 19})
+	}), migration.State{Version: 20})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     1,
-	}), migration.State{Version: 18})
-	assertAcademyApplicationUniqueness(t, ctx, database, true)
-	assertAcademySelfServiceEnrollment(t, ctx, database, true)
-	assertBillingStorage(t, ctx, database)
-	assertPaystackInitializationStorage(t, ctx, database, true)
-	assertPaystackWebhookStorage(t, ctx, database, true)
-	assertIdentityStudentRole(t, ctx, database, true)
-	assertAcademyCourseTuition(t, ctx, database, true)
-	assertIdentityApplicantSessions(t, ctx, database, true)
-	assertIdentityPasswordSetup(t, ctx, database, true)
-	assertAcademyCurriculumContent(t, ctx, database, true)
-	assertAcademyClassSessions(t, ctx, database, true)
-	assertAcademyAttendance(t, ctx, database, true)
-	assertAcademyAssignments(t, ctx, database, true)
-	assertAcademyLabs(t, ctx, database, false)
-
-	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp,
 		Steps:     1,
 	}), migration.State{Version: 19})
 	assertAcademyApplicationUniqueness(t, ctx, database, true)
@@ -121,10 +103,31 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAttendance(t, ctx, database, true)
 	assertAcademyAssignments(t, ctx, database, true)
 	assertAcademyLabs(t, ctx, database, true)
+	assertAcademyDiscussions(t, ctx, database, false)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 20})
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
+	assertAcademySelfServiceEnrollment(t, ctx, database, true)
+	assertBillingStorage(t, ctx, database)
+	assertPaystackInitializationStorage(t, ctx, database, true)
+	assertPaystackWebhookStorage(t, ctx, database, true)
+	assertIdentityStudentRole(t, ctx, database, true)
+	assertAcademyCourseTuition(t, ctx, database, true)
+	assertIdentityApplicantSessions(t, ctx, database, true)
+	assertIdentityPasswordSetup(t, ctx, database, true)
+	assertAcademyCurriculumContent(t, ctx, database, true)
+	assertAcademyClassSessions(t, ctx, database, true)
+	assertAcademyAttendance(t, ctx, database, true)
+	assertAcademyAssignments(t, ctx, database, true)
+	assertAcademyLabs(t, ctx, database, true)
+	assertAcademyDiscussions(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     15,
+		Steps:     16,
 	}), migration.State{Version: 4})
 	assertAcademyRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
@@ -138,11 +141,12 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAttendance(t, ctx, database, false)
 	assertAcademyAssignments(t, ctx, database, false)
 	assertAcademyLabs(t, ctx, database, false)
+	assertAcademyDiscussions(t, ctx, database, false)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-		Steps:     15,
-	}), migration.State{Version: 19})
+		Steps:     16,
+	}), migration.State{Version: 20})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -163,16 +167,17 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAttendance(t, ctx, database, true)
 	assertAcademyAssignments(t, ctx, database, true)
 	assertAcademyLabs(t, ctx, database, true)
+	assertAcademyDiscussions(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     19,
+		Steps:     20,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 19})
+	}), migration.State{Version: 20})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -193,6 +198,36 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAttendance(t, ctx, database, true)
 	assertAcademyAssignments(t, ctx, database, true)
 	assertAcademyLabs(t, ctx, database, true)
+	assertAcademyDiscussions(t, ctx, database, true)
+}
+
+func assertAcademyDiscussions(t *testing.T, ctx context.Context, database *pgx.Conn, want bool) {
+	t.Helper()
+	var threads, threadRevisions, replies, replyRevisions, media, mentions, reactions, endorsements bool
+	var revisionFunction, artifactFunction, reactionFunction, immutableFunction bool
+	if err := database.QueryRow(ctx, `
+		SELECT
+		    to_regclass('academy.discussion_threads') IS NOT NULL,
+		    to_regclass('academy.discussion_thread_revisions') IS NOT NULL,
+		    to_regclass('academy.discussion_replies') IS NOT NULL,
+		    to_regclass('academy.discussion_reply_revisions') IS NOT NULL,
+		    to_regclass('academy.discussion_media') IS NOT NULL,
+		    to_regclass('academy.discussion_mentions') IS NOT NULL,
+		    to_regclass('academy.discussion_reactions') IS NOT NULL,
+		    to_regclass('academy.discussion_reply_endorsements') IS NOT NULL,
+		    to_regprocedure('academy.enforce_discussion_current_revision()') IS NOT NULL,
+		    to_regprocedure('academy.enforce_discussion_artifact_scope()') IS NOT NULL,
+		    to_regprocedure('academy.enforce_discussion_reaction()') IS NOT NULL,
+		    to_regprocedure('academy.prevent_discussion_history_mutation()') IS NOT NULL`,
+	).Scan(&threads, &threadRevisions, &replies, &replyRevisions, &media, &mentions, &reactions, &endorsements, &revisionFunction, &artifactFunction, &reactionFunction, &immutableFunction); err != nil {
+		t.Fatalf("query Academy discussion storage: %v", err)
+	}
+	values := []bool{threads, threadRevisions, replies, replyRevisions, media, mentions, reactions, endorsements, revisionFunction, artifactFunction, reactionFunction, immutableFunction}
+	for index, value := range values {
+		if value != want {
+			t.Fatalf("Academy discussion storage item %d exists = %t, want %t", index, value, want)
+		}
+	}
 }
 
 func assertAcademyLabs(t *testing.T, ctx context.Context, database *pgx.Conn, want bool) {

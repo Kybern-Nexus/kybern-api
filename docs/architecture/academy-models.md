@@ -476,3 +476,35 @@ Database triggers independently enforce exact-course enrollment, the open
 submission window, append-only history, review/current-revision consistency,
 and winner eligibility. All mutations publish identifier-only outbox events in
 the same PostgreSQL transaction.
+
+## Discussion boundary
+
+ACY-006 makes discussions exact-course resources rather than the global V1
+thread pool. Active learners may create, reply, edit their own current content,
+and react. Completed learners retain read access but cannot add new content.
+Administrators may moderate any course; instructors require
+`academy.discussion.moderate` plus an active assignment for that exact course,
+and the assignment is checked again inside every write transaction.
+
+Threads use the closed `learning`, `question`, and `debugging` categories.
+Thread and reply edits append immutable revisions and require the caller's
+expected `updated_at`, preventing silent lost writes. Resolution is terminal
+for new replies. Removal is a soft moderation state with a bounded reason;
+revisions, mentions, media metadata, reactions, endorsements, and events are
+never destructively deleted. Instructor endorsements are single immutable
+awards rather than V1's mutable boolean.
+
+Mentions are explicit Identity user IDs, not reparsed display text, and the
+database requires each target to be an active/completed learner or assigned
+instructor in the exact course. Reactions are a closed set and use idempotent
+PUT/DELETE semantics backed by one durable row per actor/entity/type. Media is
+bounded, checksum-addressed metadata with an author-prefixed opaque object key.
+The key is accepted only at the write boundary and is excluded from HTTP
+responses, logs, and events; actual uploads and signed reads remain OPS-006.
+
+All discussion mutations and identifier-only outbox events commit atomically.
+ACY-007 may consume those IDs for notification preferences and delivery, but
+discussion persistence does not send notifications or place transient state in
+Redis. PostgreSQL remains authoritative for access, concurrency, history, and
+moderation; Redis may later support caching without becoming a correctness
+dependency.

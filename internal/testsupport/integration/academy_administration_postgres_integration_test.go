@@ -31,6 +31,7 @@ const (
 	academySessionPermissionID         identity.PermissionID     = "3b100000-0000-4000-8000-00000000000b"
 	academyAssignmentPermissionID      identity.PermissionID     = "3b200000-0000-4000-8000-00000000000b"
 	academyLabPermissionID             identity.PermissionID     = "3b300000-0000-4000-8000-00000000000b"
+	academyDiscussionPermissionID      identity.PermissionID     = "3b400000-0000-4000-8000-00000000000b"
 	academyAdminRoleAssignmentID       identity.RoleAssignmentID = "3c000000-0000-4000-8000-00000000000c"
 	academyLeadRoleAssignmentID        identity.RoleAssignmentID = "3d000000-0000-4000-8000-00000000000d"
 	academyReplacementRoleAssignmentID identity.RoleAssignmentID = "3e000000-0000-4000-8000-00000000000e"
@@ -191,6 +192,7 @@ func setupAcademyAdministrationIdentity(
 		{ID: academySessionPermissionID, Key: academy.PermissionSessionManage, Name: "Manage class sessions", Description: "Manages class sessions for an assigned Academy course.", CreatedAt: base, UpdatedAt: base},
 		{ID: academyAssignmentPermissionID, Key: academy.PermissionAssignmentManage, Name: "Manage assignments", Description: "Manages assignments and grading for an assigned Academy course.", CreatedAt: base, UpdatedAt: base},
 		{ID: academyLabPermissionID, Key: academy.PermissionLabManage, Name: "Manage Break-It Labs", Description: "Manages labs and reviews for an assigned Academy course.", CreatedAt: base, UpdatedAt: base},
+		{ID: academyDiscussionPermissionID, Key: academy.PermissionDiscussionModerate, Name: "Moderate discussions", Description: "Moderates discussions for an assigned Academy course.", CreatedAt: base, UpdatedAt: base},
 	}
 	for _, permission := range permissions {
 		if _, err := repository.CreatePermission(ctx, permission); err != nil {
@@ -231,6 +233,12 @@ func setupAcademyAdministrationIdentity(
 		GrantedAt: grantAt,
 	}); err != nil {
 		t.Fatalf("grant instructor lab permission: %v", err)
+	}
+	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
+		RoleID: academyInstructorRoleID, PermissionID: academyDiscussionPermissionID,
+		GrantedAt: grantAt,
+	}); err != nil {
+		t.Fatalf("grant instructor discussion permission: %v", err)
 	}
 	assignments := []identity.RoleAssignment{
 		{ID: academyAdminRoleAssignmentID, UserID: academyAdminUserID, RoleID: academyAdminRoleID, GrantedAt: base.Add(time.Second)},
