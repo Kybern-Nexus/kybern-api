@@ -75,8 +75,11 @@ publish `identity.password.changed.v1`.
 | `academy.enrollment.activated.v1` | Enrollment became usable |
 | `academy.enrollment.suspended.v1` | Academy access was suspended |
 | `academy.enrollment.status_changed.v1` | An authorized administrator suspended, reactivated, completed, or cancelled an enrollment |
-| `academy.assignment.submitted.v1` | An assignment was submitted |
-| `academy.assignment.graded.v1` | A submission received a grade |
+| `academy.assignment.created.v1` | A course assignment definition was created |
+| `academy.assignment.updated.v1` | An unopened assignment definition changed before submissions existed |
+| `academy.assignment.submitted.v1` | A learner created the first immutable submission revision |
+| `academy.assignment.resubmitted.v1` | A learner appended a revision to failed or pending work |
+| `academy.assignment.graded.v1` | An immutable grade or explicit grade correction became current |
 | `academy.lab.submitted.v1` | A Break-It Lab solution was submitted |
 | `academy.session.scheduled.v1` | A class session was scheduled |
 | `academy.session.rescheduled.v1` | A class session time changed |
@@ -102,6 +105,12 @@ Attendance payloads contain only attendance-record, enrollment, course,
 session, learner-user, and actor identifiers plus the bounded `recorded` state.
 Repeat joins update the latest join timestamp without producing duplicate
 events. Meeting URLs and Academy-owned learner names are excluded.
+
+Assignment payloads contain only assignment, course, curriculum version/week,
+submission, revision, grade, actor identifiers, bounded revision/score values,
+and the derived pass/fail state. Repository URLs, file object keys, filenames,
+comments, learner profile names, and free-form grading feedback never enter the
+outbox. Definition, revision, or grade state and its event commit atomically.
 
 Self-service enrollment payloads contain only stable application, reservation,
 enrollment, cohort, course, user, and Billing event IDs plus bounded status and

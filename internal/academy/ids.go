@@ -11,6 +11,11 @@ type ClassSessionID string
 type ClassSessionRescheduleID string
 type SessionRecordingID string
 type AttendanceRecordID string
+type AssignmentID string
+type AssignmentSubmissionID string
+type AssignmentSubmissionRevisionID string
+type AssignmentSubmissionFileID string
+type AssignmentGradeID string
 type ApplicationID string
 type ApplicationProfileID string
 type SeatReservationID string
@@ -60,6 +65,26 @@ func validateSessionRecordingID(value SessionRecordingID) error {
 
 func validateAttendanceRecordID(value AttendanceRecordID) error {
 	return validateUUID("attendance_record_id", string(value))
+}
+
+func validateAssignmentID(value AssignmentID) error {
+	return validateUUID("assignment_id", string(value))
+}
+
+func validateAssignmentSubmissionID(value AssignmentSubmissionID) error {
+	return validateUUID("assignment_submission_id", string(value))
+}
+
+func validateAssignmentSubmissionRevisionID(value AssignmentSubmissionRevisionID) error {
+	return validateUUID("assignment_submission_revision_id", string(value))
+}
+
+func validateAssignmentSubmissionFileID(value AssignmentSubmissionFileID) error {
+	return validateUUID("assignment_submission_file_id", string(value))
+}
+
+func validateAssignmentGradeID(value AssignmentGradeID) error {
+	return validateUUID("assignment_grade_id", string(value))
 }
 
 func validateApplicationID(value ApplicationID) error {

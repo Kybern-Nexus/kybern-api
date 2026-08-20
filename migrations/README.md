@@ -193,6 +193,18 @@ Rolling it back
 removes attendance storage and its enforcement functions, then removes only the
 composite enrollment key introduced for exact ownership.
 
+Migration `000018` adds assignment definitions tied to the exact published
+course, curriculum version, and week; one logical submission per assignment
+and enrollment; immutable submission revisions and ordered file metadata; and
+immutable grade revisions. Deferred triggers enforce active enrollment,
+assignment windows, repository/file policy, and current-revision/current-grade
+consistency. Scores determine pass/fail at the database boundary, resubmission
+cannot replace passed work, assignment definitions cannot change after opening
+or submission, and all history deletion is blocked. File object keys are
+learner-prefixed opaque metadata; actual media transfer and signed access remain
+the Platform media adapter's responsibility. Rolling the migration back removes
+only assignment storage and its enforcement functions.
+
 ## PostgreSQL validation
 
 Run `make test-migrations` while the repository's Compose PostgreSQL service is
