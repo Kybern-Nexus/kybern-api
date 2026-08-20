@@ -63,6 +63,14 @@ Rules:
   immutable reschedule history, ordered recordings, and cancellation state.
 - `000017_academy_attendance` adds exact-session/enrollment attendance evidence,
   immutable first joins, bounded repeat joins, and join-window enforcement.
+- `000018_academy_assignments` adds exact-course coursework, immutable learner
+  revisions, bounded file metadata, and immutable grading history.
+- `000019_academy_break_it_labs` adds published challenge windows, immutable
+  submissions and reviews, and accepted-submission winner selection.
+- `000020_academy_discussions` adds exact-course threads, replies, revisions,
+  mentions, reactions, media metadata, and endorsements.
+- `000021_academy_notifications` adds a durable, preference-aware in-app inbox
+  projected idempotently from Academy outbox events.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -225,6 +233,14 @@ learners remain read-only through the application boundary; administrators and
 actively assigned instructors moderate through separate permission checks.
 Rolling it back removes only discussion storage, triggers, and functions while
 preserving courses, enrollments, Identity data, and all earlier Academy state.
+
+Migration `000021` stores only closed notification kinds and typed subject
+identifiers; clients derive presentation and navigation without trusting
+database-authored text or URLs. PostgreSQL is authoritative for history,
+one-way read state, versioned channel preferences, replay idempotency, and
+expiry. In-app categories default on and future email intent defaults off.
+Rolling it back removes only notification rows, preferences, indexes, triggers,
+and enforcement functions.
 
 ## PostgreSQL validation
 

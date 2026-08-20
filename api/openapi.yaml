@@ -33,6 +33,8 @@ tags:
     description: Course-scoped assignment definitions, immutable submissions, grading, and feedback.
   - name: Academy Discussions
     description: Exact-course threads, replies, reactions, mentions, media metadata, and moderation.
+  - name: Academy Notifications
+    description: Durable, preference-aware in-app activity for authenticated Academy users.
   - name: Applications
     description: Authenticated, resumable application and seat-reservation workflows.
   - name: Billing Checkout
@@ -2033,6 +2035,92 @@ paths:
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/notifications:
+    get:
+      tags: [Academy Notifications]
+      operationId: listAcademyNotifications
+      summary: List the caller's unexpired notification history
+      description: Returns closed kinds and typed identifiers; clients own presentation text and navigation.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: unreadOnly, in: query, required: false, schema: { type: boolean, default: false } }
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200": { description: Notification history ordered newest first., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/notifications/unread-count:
+    get:
+      tags: [Academy Notifications]
+      operationId: getAcademyNotificationUnreadCount
+      summary: Count the caller's unexpired unread notifications
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Current unread count., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationUnreadCountSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/notifications/{notificationID}/read:
+    parameters:
+      - { name: notificationID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - $ref: "#/components/parameters/CSRFToken"
+    put:
+      tags: [Academy Notifications]
+      operationId: markAcademyNotificationRead
+      summary: Idempotently mark one caller-owned notification read
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: The caller-owned notification is read., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/notifications/read-all:
+    parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+    put:
+      tags: [Academy Notifications]
+      operationId: markAllAcademyNotificationsRead
+      summary: Idempotently mark all caller-owned unexpired notifications read
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Number of notifications changed., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationReadAllSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/notification-preferences:
+    get:
+      tags: [Academy Notifications]
+      operationId: getAcademyNotificationPreferences
+      summary: Get the caller's versioned channel preferences
+      description: An absent row returns version zero with in-app categories enabled and future email channels disabled.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Current preferences., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationPreferencesSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    put:
+      tags: [Academy Notifications]
+      operationId: replaceAcademyNotificationPreferences
+      summary: Replace all Academy notification preferences using optimistic concurrency
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReplaceNotificationPreferencesRequest" } } } }
+      responses:
+        "200": { description: Preferences were replaced and the version advanced., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationPreferencesSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
 components:
   securitySchemes:
     sessionCookie:
@@ -3297,6 +3385,91 @@ components:
       additionalProperties: false
       required: [data]
       properties: { data: { $ref: "#/components/schemas/DiscussionEndorsement" } }
+    NotificationSubject:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: { type: string, enum: [enrollment, course, curriculum_version, session, assignment, assignment_submission, lab, lab_submission, discussion_thread] }
+        id: { $ref: "#/components/schemas/UUID" }
+    AcademyNotification:
+      type: object
+      additionalProperties: false
+      required: [id, sourceEventId, actorUserId, category, kind, courseId, subject, createdAt, readAt, expiresAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        sourceEventId: { $ref: "#/components/schemas/UUID" }
+        actorUserId: { type: [string, "null"], format: uuid }
+        category: { type: string, enum: [course_updates, coursework, discussions] }
+        kind: { type: string, enum: [enrollment_activated, instructor_assigned, curriculum_reviewed, session_scheduled, session_rescheduled, session_cancelled, recording_published, assignment_created, assignment_graded, lab_published, lab_reviewed, lab_winner, discussion_reply, discussion_mention, discussion_reaction, discussion_endorsement] }
+        courseId: { type: [string, "null"], format: uuid }
+        subject: { $ref: "#/components/schemas/NotificationSubject" }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, "null"], format: date-time }
+        expiresAt: { type: string, format: date-time }
+    NotificationChannelPreference:
+      type: object
+      additionalProperties: false
+      required: [inApp, email]
+      properties:
+        inApp: { type: boolean }
+        email: { type: boolean, description: Stored intent for a future provider adapter; ACY-007 does not deliver email. }
+    NotificationPreferences:
+      type: object
+      additionalProperties: false
+      required: [courseUpdates, coursework, discussions, version, updatedAt]
+      properties:
+        courseUpdates: { $ref: "#/components/schemas/NotificationChannelPreference" }
+        coursework: { $ref: "#/components/schemas/NotificationChannelPreference" }
+        discussions: { $ref: "#/components/schemas/NotificationChannelPreference" }
+        version: { type: integer, minimum: 0 }
+        updatedAt: { type: string, format: date-time }
+    ReplaceNotificationPreferencesRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, courseUpdates, coursework, discussions]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        courseUpdates: { $ref: "#/components/schemas/NotificationChannelPreference" }
+        coursework: { $ref: "#/components/schemas/NotificationChannelPreference" }
+        discussions: { $ref: "#/components/schemas/NotificationChannelPreference" }
+    NotificationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/AcademyNotification" } }
+    NotificationListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AcademyNotification" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    NotificationUnreadCountSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [count]
+          properties: { count: { type: integer, minimum: 0 } }
+    NotificationReadAllSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [changedCount]
+          properties: { changedCount: { type: integer, minimum: 0 } }
+    NotificationPreferencesSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/NotificationPreferences" } }
     CohortSuccess:
       type: object
       additionalProperties: false

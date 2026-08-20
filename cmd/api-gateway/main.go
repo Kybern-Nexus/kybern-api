@@ -258,6 +258,15 @@ func main() {
 		logger.Error("Academy discussion HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyNotifications, err := academy.NewPostgreSQLNotificationService(db)
+	if err != nil {
+		logger.Error("Academy notification startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureNotifications(academyNotifications); err != nil {
+		logger.Error("Academy notification HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	applicantAccess, err := identity.NewPostgreSQLApplicantAccessService(db, recovery)
 	if err != nil {
 		logger.Error("Applicant access startup failed", "error", err)

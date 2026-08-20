@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
@@ -19,8 +20,15 @@ func TestWorkerHandlersAgainstPostgreSQL(t *testing.T) {
 	if err := registerHandlers(registry, pool, nil); err != nil {
 		t.Fatalf("registerHandlers() error = %v", err)
 	}
-	if registry.Len() != 1 {
-		t.Fatalf("registered handlers = %d, want 1", registry.Len())
+	wantWithoutSender := []string{billing.PaymentReceivedEventType}
+	for _, eventType := range academy.NotificationEventTypes {
+		if eventType != academy.AcademyEnrollmentActivatedEventType {
+			wantWithoutSender = append(wantWithoutSender, eventType)
+		}
+	}
+	slices.Sort(wantWithoutSender)
+	if !slices.Equal(registry.EventTypes(), wantWithoutSender) {
+		t.Fatalf("registered handlers = %v, want %v", registry.EventTypes(), wantWithoutSender)
 	}
 	if _, ok := registry.Handler(billing.PaymentReceivedEventType); !ok {
 		t.Fatalf("handler %q is not registered", billing.PaymentReceivedEventType)
@@ -30,8 +38,10 @@ func TestWorkerHandlersAgainstPostgreSQL(t *testing.T) {
 	if err := registerHandlers(registry, pool, workerNotificationSender{}); err != nil {
 		t.Fatalf("registerHandlers() with sender error = %v", err)
 	}
-	if registry.Len() != 2 {
-		t.Fatalf("registered handlers with sender = %d, want 2", registry.Len())
+	wantWithSender := append([]string{academy.AcademyEnrollmentActivatedEventType}, wantWithoutSender...)
+	slices.Sort(wantWithSender)
+	if !slices.Equal(registry.EventTypes(), wantWithSender) {
+		t.Fatalf("registered handlers with sender = %v, want %v", registry.EventTypes(), wantWithSender)
 	}
 	if _, ok := registry.Handler(academy.AcademyEnrollmentActivatedEventType); !ok {
 		t.Fatalf("handler %q is not registered", academy.AcademyEnrollmentActivatedEventType)
