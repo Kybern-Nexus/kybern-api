@@ -853,6 +853,238 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/labs:
+    get:
+      tags: [Academy Break-It Labs]
+      operationId: listPublicBreakItLabs
+      summary: List closed Break-It Labs available for the public showcase
+      description: Active labs and learner submissions are never returned by this public route.
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: Closed labs ordered by closing time.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PublicLabListSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/labs/{labID}:
+    parameters: [{ $ref: "#/components/parameters/LabID" }]
+    get:
+      tags: [Academy Break-It Labs]
+      operationId: getPublicBreakItLab
+      summary: Read a closed lab with only its selected winner solutions
+      responses:
+        "200":
+          description: The closed challenge, official solution, and explicitly selected winners.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PublicLabDetailSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    put:
+      tags: [Academy Break-It Labs]
+      operationId: updateBreakItLab
+      summary: Update a draft lab using optimistic concurrency
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UpdateLabRequest" } } }
+      responses:
+        "200":
+          description: The draft definition was updated.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/courses/{courseID}/labs:
+    parameters: [{ $ref: "#/components/parameters/CourseID" }]
+    get:
+      tags: [Academy Break-It Labs]
+      operationId: listCourseBreakItLabs
+      summary: List exact-course labs for a learner or authorized course manager
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: Managers see drafts; learners see published labs. Official solutions remain hidden from learners until close.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabListSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    post:
+      tags: [Academy Break-It Labs]
+      operationId: createBreakItLab
+      summary: Create a draft lab for the exact published course
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LabDraftRequest" } } }
+      responses:
+        "201":
+          description: The draft and identifier-only event were committed atomically.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/labs/{labID}/publish:
+    parameters:
+      - $ref: "#/components/parameters/LabID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Break-It Labs]
+      operationId: publishBreakItLab
+      summary: Publish and freeze a draft lab
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The published lab now derives scheduled, open, or closed state from its window.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/labs/{labID}/archive:
+    parameters:
+      - $ref: "#/components/parameters/LabID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Break-It Labs]
+      operationId: archiveBreakItLab
+      summary: Archive a closed lab without deleting its history or public showcase
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The closed lab was archived and all submissions, reviews, winners, and events were retained.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/labs/{labID}/submissions:
+    parameters: [{ $ref: "#/components/parameters/LabID" }]
+    get:
+      tags: [Academy Break-It Labs]
+      operationId: listBreakItLabSubmissions
+      summary: List private learner work for an authorized exact-course manager
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: Current submissions with learner names and immutable revision/review history.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabSubmissionListSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    post:
+      tags: [Academy Break-It Labs]
+      operationId: submitBreakItLabFix
+      summary: Submit or resubmit a fix as the active exact-course learner
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SubmitLabRequest" } } }
+      responses:
+        "200":
+          description: A new immutable revision was appended.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabSubmissionSuccess" } } }
+        "201":
+          description: The logical submission and its first revision were created.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabSubmissionSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/labs/{labID}/submissions/me:
+    parameters: [{ $ref: "#/components/parameters/LabID" }]
+    get:
+      tags: [Academy Break-It Labs]
+      operationId: getMyBreakItLabSubmission
+      summary: Read the learner's exact-enrollment lab submission history
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: The learner's immutable submission and review history., content: { application/json: { schema: { $ref: "#/components/schemas/LabSubmissionSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/lab-submissions/{submissionID}/reviews:
+    parameters:
+      - $ref: "#/components/parameters/LabSubmissionID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Break-It Labs]
+      operationId: reviewBreakItLabSubmission
+      summary: Append an immutable review of the current revision
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ReviewLabRequest" } } }
+      responses:
+        "201": { description: The review became current using expected-ID concurrency., content: { application/json: { schema: { $ref: "#/components/schemas/LabReviewSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/lab-submissions/{submissionID}/winner:
+    parameters:
+      - $ref: "#/components/parameters/LabSubmissionID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Break-It Labs]
+      operationId: selectBreakItLabWinner
+      summary: Select accepted current work as an immutable post-close winner
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SelectLabWinnerRequest" } } }
+      responses:
+        "201": { description: The winner award and event were committed atomically., content: { application/json: { schema: { $ref: "#/components/schemas/LabWinnerSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/sessions/{sessionID}/cancel:
     parameters:
       - $ref: "#/components/parameters/ClassSessionID"
@@ -1672,6 +1904,16 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    LabID:
+      name: labID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    LabSubmissionID:
+      name: submissionID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ApplicationID:
       name: applicationID
       in: path
@@ -2214,6 +2456,133 @@ components:
               properties:
                 firstName: { type: string, minLength: 1, maxLength: 120 }
                 lastName: { type: string, minLength: 1, maxLength: 120 }
+    BreakItLab:
+      type: object
+      additionalProperties: false
+      required: [id, courseId, title, scenario, brokenArtifact, opensAt, closesAt, status, phase, createdByUserId, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        scenario: { type: string, minLength: 1, maxLength: 30000 }
+        brokenArtifact: { type: string, minLength: 1, maxLength: 100000 }
+        officialSolution: { type: string, minLength: 1, maxLength: 100000, description: Returned only to managers or after the lab closes. }
+        opensAt: { type: string, format: date-time }
+        closesAt: { type: string, format: date-time }
+        status: { type: string, enum: [draft, published, archived] }
+        phase: { type: string, enum: [draft, scheduled, open, closed, archived] }
+        createdByUserId: { $ref: "#/components/schemas/UUID" }
+        publishedAt: { type: [string, "null"], format: date-time }
+        archivedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PublicBreakItLab:
+      type: object
+      additionalProperties: false
+      required: [id, courseId, title, phase, opensAt, closesAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        phase: { type: string, enum: [closed, archived] }
+        opensAt: { type: string, format: date-time }
+        closesAt: { type: string, format: date-time }
+    LabSubmissionRevision:
+      type: object
+      additionalProperties: false
+      required: [id, revisionNumber, proposedFix, submittedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        revisionNumber: { type: integer, minimum: 1, maximum: 20 }
+        proposedFix: { type: string, minLength: 1, maxLength: 100000 }
+        submittedAt: { type: string, format: date-time }
+    LabSubmissionReview:
+      type: object
+      additionalProperties: false
+      required: [id, revisionId, decision, feedback, reviewedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        revisionId: { $ref: "#/components/schemas/UUID" }
+        reviewerUserId: { $ref: "#/components/schemas/UUID" }
+        decision: { type: string, enum: [changes_requested, accepted] }
+        feedback: { type: string, minLength: 1, maxLength: 4000 }
+        supersedesReviewId: { type: [string, "null"], format: uuid }
+        reviewedAt: { type: string, format: date-time }
+    LabWinner:
+      type: object
+      additionalProperties: false
+      required: [id, labId, submissionId, reviewId, selectedByUserId, citation, selectedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        labId: { $ref: "#/components/schemas/UUID" }
+        submissionId: { $ref: "#/components/schemas/UUID" }
+        reviewId: { $ref: "#/components/schemas/UUID" }
+        selectedByUserId: { $ref: "#/components/schemas/UUID" }
+        citation: { type: string, minLength: 1, maxLength: 500 }
+        selectedAt: { type: string, format: date-time }
+    LabSubmission:
+      type: object
+      additionalProperties: false
+      required: [id, labId, status, currentRevisionId, revisionCount, submittedAt, updatedAt, revisions, reviews]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        labId: { $ref: "#/components/schemas/UUID" }
+        enrollmentId: { $ref: "#/components/schemas/UUID" }
+        userId: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [pending, changes_requested, accepted] }
+        currentRevisionId: { $ref: "#/components/schemas/UUID" }
+        currentReviewId: { type: [string, "null"], format: uuid }
+        revisionCount: { type: integer, minimum: 1, maximum: 20 }
+        submittedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        revisions: { type: array, minItems: 1, maxItems: 20, items: { $ref: "#/components/schemas/LabSubmissionRevision" } }
+        reviews: { type: array, items: { $ref: "#/components/schemas/LabSubmissionReview" } }
+        winner: { $ref: "#/components/schemas/LabWinner" }
+    LabSubmissionRosterEntry:
+      allOf:
+        - $ref: "#/components/schemas/LabSubmission"
+        - type: object
+          required: [enrollmentId, userId, student]
+          properties:
+            student:
+              type: object
+              additionalProperties: false
+              required: [firstName, lastName]
+              properties:
+                firstName: { type: string, minLength: 1, maxLength: 120 }
+                lastName: { type: string, minLength: 1, maxLength: 120 }
+    PublicLabWinner:
+      type: object
+      additionalProperties: false
+      required: [id, submissionId, student, proposedFix, citation, selectedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        submissionId: { $ref: "#/components/schemas/UUID" }
+        student:
+          type: object
+          additionalProperties: false
+          required: [firstName, lastName]
+          properties:
+            firstName: { type: string, minLength: 1, maxLength: 120 }
+            lastName: { type: string, minLength: 1, maxLength: 120 }
+        proposedFix: { type: string, minLength: 1, maxLength: 100000 }
+        citation: { type: string, minLength: 1, maxLength: 500 }
+        selectedAt: { type: string, format: date-time }
+    PublicLabDetail:
+      type: object
+      additionalProperties: false
+      required: [id, courseId, title, phase, opensAt, closesAt, scenario, brokenArtifact, officialSolution, winners]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        phase: { type: string, enum: [closed, archived] }
+        opensAt: { type: string, format: date-time }
+        closesAt: { type: string, format: date-time }
+        scenario: { type: string, minLength: 1, maxLength: 30000 }
+        brokenArtifact: { type: string, minLength: 1, maxLength: 100000 }
+        officialSolution: { type: string, minLength: 1, maxLength: 100000 }
+        winners: { type: array, items: { $ref: "#/components/schemas/PublicLabWinner" } }
     Application:
       type: object
       additionalProperties: false
@@ -2435,6 +2804,50 @@ components:
           description: Required for a correction and must equal the current grade; omit for the first grade.
         score: { type: integer, minimum: 0, maximum: 1000 }
         feedback: { type: string, minLength: 1, maxLength: 4000 }
+    LabDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [title, scenario, brokenArtifact, officialSolution, opensAt, closesAt]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        scenario: { type: string, minLength: 1, maxLength: 30000 }
+        brokenArtifact: { type: string, minLength: 1, maxLength: 100000 }
+        officialSolution: { type: string, minLength: 1, maxLength: 100000, writeOnly: true }
+        opensAt: { type: string, format: date-time }
+        closesAt: { type: string, format: date-time }
+    UpdateLabRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, title, scenario, brokenArtifact, officialSolution, opensAt, closesAt]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        scenario: { type: string, minLength: 1, maxLength: 30000 }
+        brokenArtifact: { type: string, minLength: 1, maxLength: 100000 }
+        officialSolution: { type: string, minLength: 1, maxLength: 100000, writeOnly: true }
+        opensAt: { type: string, format: date-time }
+        closesAt: { type: string, format: date-time }
+    SubmitLabRequest:
+      type: object
+      additionalProperties: false
+      required: [proposedFix]
+      properties:
+        proposedFix: { type: string, minLength: 1, maxLength: 100000 }
+    ReviewLabRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedRevisionId, decision, feedback]
+      properties:
+        expectedRevisionId: { $ref: "#/components/schemas/UUID" }
+        expectedCurrentReviewId: { type: string, format: uuid, description: Required only when correcting the current review. }
+        decision: { type: string, enum: [changes_requested, accepted] }
+        feedback: { type: string, minLength: 1, maxLength: 4000 }
+    SelectLabWinnerRequest:
+      type: object
+      additionalProperties: false
+      required: [citation]
+      properties:
+        citation: { type: string, minLength: 1, maxLength: 500 }
     ReviewCurriculumRequest:
       type: object
       additionalProperties: false
@@ -2570,6 +2983,66 @@ components:
           properties:
             submission: { $ref: "#/components/schemas/AssignmentSubmission" }
             grade: { $ref: "#/components/schemas/AssignmentGrade" }
+    LabSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/BreakItLab" } }
+    LabListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/BreakItLab" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    PublicLabListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/PublicBreakItLab" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    PublicLabDetailSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/PublicLabDetail" } }
+    LabSubmissionSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/LabSubmission" } }
+    LabSubmissionListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/LabSubmissionRosterEntry" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    LabReviewSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [submission, review]
+          properties:
+            submission: { $ref: "#/components/schemas/LabSubmission" }
+            review: { $ref: "#/components/schemas/LabSubmissionReview" }
+    LabWinnerSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [submission, winner]
+          properties:
+            submission: { $ref: "#/components/schemas/LabSubmission" }
+            winner: { $ref: "#/components/schemas/LabWinner" }
     ApplicationSuccess:
       type: object
       additionalProperties: false

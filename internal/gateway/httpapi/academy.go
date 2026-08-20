@@ -80,6 +80,21 @@ type AssignmentUseCases interface {
 	Grade(context.Context, academy.GradeAssignmentInput) (academy.AssignmentSubmissionResult, academy.AssignmentGrade, error)
 }
 
+type LabUseCases interface {
+	Create(context.Context, academy.CreateLabInput) (academy.LabResult, error)
+	Update(context.Context, academy.UpdateLabInput) (academy.LabResult, error)
+	Publish(context.Context, academy.UserID, academy.BreakItLabID) (academy.LabResult, error)
+	Archive(context.Context, academy.UserID, academy.BreakItLabID) (academy.LabResult, error)
+	List(context.Context, academy.UserID, academy.CourseID, int, int) (academy.LabPage, bool, error)
+	ListPublic(context.Context, int, int) (academy.LabPage, error)
+	PublicDetail(context.Context, academy.BreakItLabID) (academy.PublicLabDetail, error)
+	Submit(context.Context, academy.SubmitLabInput) (academy.LabSubmissionResult, error)
+	MySubmission(context.Context, academy.UserID, academy.BreakItLabID) (academy.LabSubmissionResult, error)
+	ListSubmissions(context.Context, academy.UserID, academy.BreakItLabID, int, int) (academy.LabSubmissionPage, error)
+	Review(context.Context, academy.ReviewLabInput) (academy.LabSubmissionResult, academy.LabSubmissionReview, error)
+	SelectWinner(context.Context, academy.SelectLabWinnerInput) (academy.LabSubmissionResult, academy.LabWinner, error)
+}
+
 type EnrollmentCheckoutUseCases interface {
 	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
 }
@@ -107,6 +122,7 @@ type AcademyAPI struct {
 	classSessions ClassSessionUseCases
 	attendance    AttendanceUseCases
 	assignments   AssignmentUseCases
+	labs          LabUseCases
 	policy        *BrowserPolicy
 	access        ApplicantAccessUseCases
 	delivery      ApplicantAccessDelivery
@@ -118,6 +134,14 @@ func (api *AcademyAPI) ConfigureAssignments(assignments AssignmentUseCases) erro
 		return ErrInvalidAcademyAPI
 	}
 	api.assignments = assignments
+	return nil
+}
+
+func (api *AcademyAPI) ConfigureLabs(labs LabUseCases) error {
+	if api == nil || labs == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.labs = labs
 	return nil
 }
 
@@ -200,6 +224,20 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "GET /v1/academy/assignments/{assignmentID}/submissions", http.HandlerFunc(api.listAssignmentSubmissions), false)
 		api.curriculumRoute(mux, "POST /v1/academy/assignment-submissions/{submissionID}/grades", http.HandlerFunc(api.gradeAssignmentSubmission), true)
 	}
+	if api.labs != nil {
+		api.route(mux, "GET /v1/academy/labs", http.MethodGet, http.HandlerFunc(api.listPublicLabs), false)
+		api.route(mux, "GET /v1/academy/labs/{labID}", http.MethodGet, http.HandlerFunc(api.getPublicLab), false)
+		api.curriculumRoute(mux, "POST /v1/academy/courses/{courseID}/labs", http.HandlerFunc(api.createLab), true)
+		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/labs", http.HandlerFunc(api.listLabs), false)
+		api.curriculumRoute(mux, "PUT /v1/academy/labs/{labID}", http.HandlerFunc(api.updateLab), true)
+		api.curriculumRoute(mux, "POST /v1/academy/labs/{labID}/publish", http.HandlerFunc(api.publishLab), true)
+		api.curriculumRoute(mux, "POST /v1/academy/labs/{labID}/archive", http.HandlerFunc(api.archiveLab), true)
+		api.curriculumRoute(mux, "POST /v1/academy/labs/{labID}/submissions", http.HandlerFunc(api.submitLab), true)
+		api.curriculumRoute(mux, "GET /v1/academy/labs/{labID}/submissions/me", http.HandlerFunc(api.getMyLabSubmission), false)
+		api.curriculumRoute(mux, "GET /v1/academy/labs/{labID}/submissions", http.HandlerFunc(api.listLabSubmissions), false)
+		api.curriculumRoute(mux, "POST /v1/academy/lab-submissions/{submissionID}/reviews", http.HandlerFunc(api.reviewLabSubmission), true)
+		api.curriculumRoute(mux, "POST /v1/academy/lab-submissions/{submissionID}/winner", http.HandlerFunc(api.selectLabWinner), true)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -256,6 +294,17 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		mux.HandleFunc("/v1/academy/assignments/{assignmentID}/submissions", methodNotAllowed(http.MethodGet, http.MethodPost))
 		mux.HandleFunc("/v1/academy/assignments/{assignmentID}/submissions/me", methodNotAllowed(http.MethodGet))
 		mux.HandleFunc("/v1/academy/assignment-submissions/{submissionID}/grades", methodNotAllowed(http.MethodPost))
+	}
+	if api.labs != nil {
+		mux.HandleFunc("/v1/academy/labs", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/labs/{labID}", methodNotAllowed(http.MethodGet, http.MethodPut))
+		mux.HandleFunc("/v1/academy/courses/{courseID}/labs", methodNotAllowed(http.MethodGet, http.MethodPost))
+		mux.HandleFunc("/v1/academy/labs/{labID}/publish", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/labs/{labID}/archive", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/labs/{labID}/submissions", methodNotAllowed(http.MethodGet, http.MethodPost))
+		mux.HandleFunc("/v1/academy/labs/{labID}/submissions/me", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/lab-submissions/{submissionID}/reviews", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/lab-submissions/{submissionID}/winner", methodNotAllowed(http.MethodPost))
 	}
 	return nil
 }
@@ -1257,6 +1306,257 @@ func (api *AcademyAPI) gradeAssignmentSubmission(w http.ResponseWriter, r *http.
 	WriteSuccess(w, http.StatusCreated, map[string]any{"submission": assignmentSubmissionResponse(result.Submission, true), "grade": assignmentGradeResponse(grade)})
 }
 
+type labDefinitionRequest struct {
+	Title            string    `json:"title"`
+	Scenario         string    `json:"scenario"`
+	BrokenArtifact   string    `json:"brokenArtifact"`
+	OfficialSolution string    `json:"officialSolution"`
+	OpensAt          time.Time `json:"opensAt"`
+	ClosesAt         time.Time `json:"closesAt"`
+}
+
+func (request labDefinitionRequest) draft() academy.BreakItLabDraft {
+	return academy.BreakItLabDraft{Title: request.Title, Scenario: request.Scenario, BrokenArtifact: request.BrokenArtifact, OfficialSolution: request.OfficialSolution, OpensAt: request.OpensAt, ClosesAt: request.ClosesAt}
+}
+
+func (api *AcademyAPI) createLab(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request labDefinitionRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.labs.Create(r.Context(), academy.CreateLabInput{ActorID: actor, CourseID: academy.CourseID(r.PathValue("courseID")), Draft: request.draft()})
+	if err != nil {
+		api.writeError(w, r, "create_lab", err)
+		return
+	}
+	api.logMutation(r, "create_lab", actor, "lab_id", result.Lab.ID)
+	WriteSuccess(w, http.StatusCreated, labResponse(result.Lab, result.Phase, true))
+}
+
+type updateLabRequest struct {
+	labDefinitionRequest
+	ExpectedUpdatedAt time.Time `json:"expectedUpdatedAt"`
+}
+
+func (api *AcademyAPI) updateLab(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request updateLabRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.labs.Update(r.Context(), academy.UpdateLabInput{ActorID: actor, LabID: academy.BreakItLabID(r.PathValue("labID")), ExpectedUpdatedAt: request.ExpectedUpdatedAt, Draft: request.labDefinitionRequest.draft()})
+	if err != nil {
+		api.writeError(w, r, "update_lab", err)
+		return
+	}
+	api.logMutation(r, "update_lab", actor, "lab_id", result.Lab.ID)
+	WriteSuccess(w, http.StatusOK, labResponse(result.Lab, result.Phase, true))
+}
+
+func (api *AcademyAPI) publishLab(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.labs.Publish(r.Context(), actor, academy.BreakItLabID(r.PathValue("labID")))
+	if err != nil {
+		api.writeError(w, r, "publish_lab", err)
+		return
+	}
+	api.logMutation(r, "publish_lab", actor, "lab_id", result.Lab.ID)
+	WriteSuccess(w, http.StatusOK, labResponse(result.Lab, result.Phase, true))
+}
+
+func (api *AcademyAPI) archiveLab(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.labs.Archive(r.Context(), actor, academy.BreakItLabID(r.PathValue("labID")))
+	if err != nil {
+		api.writeError(w, r, "archive_lab", err)
+		return
+	}
+	api.logMutation(r, "archive_lab", actor, "lab_id", result.Lab.ID)
+	WriteSuccess(w, http.StatusOK, labResponse(result.Lab, result.Phase, true))
+}
+
+func (api *AcademyAPI) listLabs(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, manager, err := api.labs.List(r.Context(), actor, academy.CourseID(r.PathValue("courseID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_labs", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	now := api.clock().UTC()
+	for _, lab := range page.Items {
+		phase := lab.Phase(now)
+		items = append(items, labResponse(lab, phase, manager || phase == academy.BreakItLabPhaseClosed || phase == academy.BreakItLabPhaseArchived))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
+func (api *AcademyAPI) listPublicLabs(w http.ResponseWriter, r *http.Request) {
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, err := api.labs.ListPublic(r.Context(), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_public_labs", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, lab := range page.Items {
+		items = append(items, publicLabResponse(lab, publicLabPhase(lab), false))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
+func (api *AcademyAPI) getPublicLab(w http.ResponseWriter, r *http.Request) {
+	detail, err := api.labs.PublicDetail(r.Context(), academy.BreakItLabID(r.PathValue("labID")))
+	if err != nil {
+		api.writeError(w, r, "get_public_lab", err)
+		return
+	}
+	value := publicLabResponse(detail.Lab, publicLabPhase(detail.Lab), true)
+	winners := make([]any, 0, len(detail.Winners))
+	for _, entry := range detail.Winners {
+		winners = append(winners, map[string]any{"id": entry.Winner.ID, "submissionId": entry.Winner.SubmissionID, "student": map[string]any{"firstName": entry.FirstName, "lastName": entry.LastName}, "proposedFix": entry.ProposedFix, "citation": entry.Winner.Citation, "selectedAt": entry.Winner.SelectedAt})
+	}
+	value["winners"] = winners
+	WriteSuccess(w, http.StatusOK, value)
+}
+
+type submitLabRequest struct {
+	ProposedFix string `json:"proposedFix"`
+}
+
+func (api *AcademyAPI) submitLab(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request submitLabRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.labs.Submit(r.Context(), academy.SubmitLabInput{ActorID: actor, LabID: academy.BreakItLabID(r.PathValue("labID")), ProposedFix: request.ProposedFix})
+	if err != nil {
+		api.writeError(w, r, "submit_lab", err)
+		return
+	}
+	api.logMutation(r, "submit_lab", actor, "lab_submission_id", result.Submission.ID)
+	status := http.StatusOK
+	if result.Created {
+		status = http.StatusCreated
+	}
+	WriteSuccess(w, status, labSubmissionResponse(result.Submission, false))
+}
+
+func (api *AcademyAPI) getMyLabSubmission(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.labs.MySubmission(r.Context(), actor, academy.BreakItLabID(r.PathValue("labID")))
+	if err != nil {
+		api.writeError(w, r, "get_my_lab_submission", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, labSubmissionResponse(result.Submission, false))
+}
+
+func (api *AcademyAPI) listLabSubmissions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	page, err := api.labs.ListSubmissions(r.Context(), actor, academy.BreakItLabID(r.PathValue("labID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_lab_submissions", err)
+		return
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, entry := range page.Items {
+		value := labSubmissionResponse(entry.Submission, true)
+		value["student"] = map[string]any{"firstName": entry.FirstName, "lastName": entry.LastName}
+		items = append(items, value)
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
+type reviewLabRequest struct {
+	ExpectedRevisionID      string                    `json:"expectedRevisionId"`
+	ExpectedCurrentReviewID *string                   `json:"expectedCurrentReviewId"`
+	Decision                academy.LabReviewDecision `json:"decision"`
+	Feedback                string                    `json:"feedback"`
+}
+
+func (api *AcademyAPI) reviewLabSubmission(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request reviewLabRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	var expected *academy.LabSubmissionReviewID
+	if request.ExpectedCurrentReviewID != nil {
+		value := academy.LabSubmissionReviewID(*request.ExpectedCurrentReviewID)
+		expected = &value
+	}
+	result, review, err := api.labs.Review(r.Context(), academy.ReviewLabInput{ActorID: actor, SubmissionID: academy.LabSubmissionID(r.PathValue("submissionID")), ExpectedRevisionID: academy.LabSubmissionRevisionID(request.ExpectedRevisionID), ExpectedCurrentReviewID: expected, Decision: request.Decision, Feedback: request.Feedback})
+	if err != nil {
+		api.writeError(w, r, "review_lab_submission", err)
+		return
+	}
+	api.logMutation(r, "review_lab_submission", actor, "lab_review_id", review.ID)
+	WriteSuccess(w, http.StatusCreated, map[string]any{"submission": labSubmissionResponse(result.Submission, true), "review": labReviewResponse(review, true)})
+}
+
+type selectLabWinnerRequest struct {
+	Citation string `json:"citation"`
+}
+
+func (api *AcademyAPI) selectLabWinner(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request selectLabWinnerRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, winner, err := api.labs.SelectWinner(r.Context(), academy.SelectLabWinnerInput{ActorID: actor, SubmissionID: academy.LabSubmissionID(r.PathValue("submissionID")), Citation: request.Citation})
+	if err != nil {
+		api.writeError(w, r, "select_lab_winner", err)
+		return
+	}
+	api.logMutation(r, "select_lab_winner", actor, "lab_winner_id", winner.ID)
+	WriteSuccess(w, http.StatusCreated, map[string]any{"submission": labSubmissionResponse(result.Submission, true), "winner": labWinnerResponse(winner)})
+}
+
 func principalUser(w http.ResponseWriter, r *http.Request) (academy.UserID, bool) {
 	principal, ok := gatewayauth.PrincipalFromContext(r.Context())
 	if !ok {
@@ -1304,11 +1604,11 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound):
+	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})
@@ -1473,6 +1773,63 @@ func assignmentGradeResponse(value academy.AssignmentGrade) map[string]any {
 		"score": value.Score, "outcome": value.Outcome, "feedback": value.Feedback,
 		"supersedesGradeId": value.SupersedesGradeID, "gradedAt": value.GradedAt,
 	}
+}
+
+func labResponse(value academy.BreakItLab, phase academy.BreakItLabPhase, includeSolution bool) map[string]any {
+	result := map[string]any{"id": value.ID, "courseId": value.CourseID, "title": value.Title, "scenario": value.Scenario, "brokenArtifact": value.BrokenArtifact, "opensAt": value.OpensAt, "closesAt": value.ClosesAt, "status": value.Status, "phase": phase, "createdByUserId": value.CreatedByUserID, "publishedAt": value.PublishedAt, "archivedAt": value.ArchivedAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+	if includeSolution {
+		result["officialSolution"] = value.OfficialSolution
+	}
+	return result
+}
+
+func publicLabResponse(value academy.BreakItLab, phase academy.BreakItLabPhase, detail bool) map[string]any {
+	result := map[string]any{"id": value.ID, "courseId": value.CourseID, "title": value.Title, "phase": phase, "opensAt": value.OpensAt, "closesAt": value.ClosesAt}
+	if detail {
+		result["scenario"] = value.Scenario
+		result["brokenArtifact"] = value.BrokenArtifact
+		result["officialSolution"] = value.OfficialSolution
+	}
+	return result
+}
+
+func publicLabPhase(value academy.BreakItLab) academy.BreakItLabPhase {
+	if value.Status == academy.BreakItLabStatusArchived {
+		return academy.BreakItLabPhaseArchived
+	}
+	return academy.BreakItLabPhaseClosed
+}
+
+func labSubmissionResponse(value academy.LabSubmission, manager bool) map[string]any {
+	revisions := make([]any, 0, len(value.Revisions))
+	for _, revision := range value.Revisions {
+		revisions = append(revisions, map[string]any{"id": revision.ID, "revisionNumber": revision.RevisionNumber, "proposedFix": revision.ProposedFix, "submittedAt": revision.SubmittedAt})
+	}
+	reviews := make([]any, 0, len(value.Reviews))
+	for _, review := range value.Reviews {
+		reviews = append(reviews, labReviewResponse(review, manager))
+	}
+	result := map[string]any{"id": value.ID, "labId": value.LabID, "status": value.Status, "currentRevisionId": value.CurrentRevisionID, "currentReviewId": value.CurrentReviewID, "revisionCount": value.RevisionCount, "submittedAt": value.SubmittedAt, "updatedAt": value.UpdatedAt, "revisions": revisions, "reviews": reviews}
+	if manager {
+		result["enrollmentId"] = value.EnrollmentID
+		result["userId"] = value.UserID
+	}
+	if value.Winner != nil {
+		result["winner"] = labWinnerResponse(*value.Winner)
+	}
+	return result
+}
+
+func labReviewResponse(value academy.LabSubmissionReview, manager bool) map[string]any {
+	result := map[string]any{"id": value.ID, "revisionId": value.RevisionID, "decision": value.Decision, "feedback": value.Feedback, "supersedesReviewId": value.SupersedesReviewID, "reviewedAt": value.ReviewedAt}
+	if manager {
+		result["reviewerUserId"] = value.ReviewerUserID
+	}
+	return result
+}
+
+func labWinnerResponse(value academy.LabWinner) map[string]any {
+	return map[string]any{"id": value.ID, "labId": value.LabID, "submissionId": value.SubmissionID, "reviewId": value.ReviewID, "selectedByUserId": value.SelectedByUserID, "citation": value.Citation, "selectedAt": value.SelectedAt}
 }
 func reviewResponse(value academy.CurriculumReview) map[string]any {
 	return map[string]any{"id": value.ID, "curriculumVersionId": value.CurriculumVersionID, "decision": value.Decision, "reviewerUserId": value.ReviewerUserID, "feedback": value.Feedback, "decidedAt": value.DecidedAt}
