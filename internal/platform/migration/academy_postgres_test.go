@@ -45,6 +45,7 @@ var academyTables = []string{
 	"assignment_submissions",
 	"assignments",
 	"attendance_records",
+	"break_it_labs",
 	"class_session_recordings",
 	"class_session_reschedules",
 	"class_sessions",
@@ -56,6 +57,10 @@ var academyTables = []string{
 	"curriculum_versions",
 	"curriculum_weeks",
 	"enrollments",
+	"lab_submission_reviews",
+	"lab_submission_revisions",
+	"lab_submissions",
+	"lab_winners",
 	"seat_reservations",
 }
 

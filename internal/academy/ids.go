@@ -16,6 +16,11 @@ type AssignmentSubmissionID string
 type AssignmentSubmissionRevisionID string
 type AssignmentSubmissionFileID string
 type AssignmentGradeID string
+type BreakItLabID string
+type LabSubmissionID string
+type LabSubmissionRevisionID string
+type LabSubmissionReviewID string
+type LabWinnerID string
 type ApplicationID string
 type ApplicationProfileID string
 type SeatReservationID string
@@ -85,6 +90,26 @@ func validateAssignmentSubmissionFileID(value AssignmentSubmissionFileID) error 
 
 func validateAssignmentGradeID(value AssignmentGradeID) error {
 	return validateUUID("assignment_grade_id", string(value))
+}
+
+func validateBreakItLabID(value BreakItLabID) error {
+	return validateUUID("lab_id", string(value))
+}
+
+func validateLabSubmissionID(value LabSubmissionID) error {
+	return validateUUID("lab_submission_id", string(value))
+}
+
+func validateLabSubmissionRevisionID(value LabSubmissionRevisionID) error {
+	return validateUUID("lab_submission_revision_id", string(value))
+}
+
+func validateLabSubmissionReviewID(value LabSubmissionReviewID) error {
+	return validateUUID("lab_submission_review_id", string(value))
+}
+
+func validateLabWinnerID(value LabWinnerID) error {
+	return validateUUID("lab_winner_id", string(value))
 }
 
 func validateApplicationID(value ApplicationID) error {

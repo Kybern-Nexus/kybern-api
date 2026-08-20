@@ -18,7 +18,7 @@ code is written.
 | Assignments and grading | Academy | Preserve files, comments, score, status, and feedback |
 | Class sessions | Academy | Preserve meeting, recording, lifecycle, and cohort ownership |
 | Attendance | Academy | Preserve session/student uniqueness |
-| Break-It Labs | Academy | Preserve public state, scenario, submissions, and winners |
+| Break-It Labs | Academy | Preserve course-scoped challenge state and a closed public winner showcase; replace public active solutions, mutable submissions, and winner toggles with immutable revisions, reviews, and awards (ACY-005) |
 | Discussion threads and replies | Academy | Preserve authorship, media, reactions, and endorsements |
 | Notifications | Academy/Platform | Preserve unread state; delivery history requires separate review |
 | Student billing | Billing | Transform balances and installment rules |

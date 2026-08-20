@@ -445,3 +445,34 @@ and supersede the current grade, while expected revision and grade identifiers
 reject stale instructors. Feedback is required and bounded. PostgreSQL commits
 definitions, submissions, revisions, grades, and privacy-safe identifier-only
 outbox events atomically.
+
+## Break-It Lab boundary
+
+ACY-005 makes every Break-It Lab an exact-course resource. Course
+administrators may manage any lab; instructors require `academy.lab.manage`
+plus an active assignment for that exact course, checked again inside each
+write transaction. Drafts carry a bounded UTC open/close window inside the
+cohort and may use optimistic updates. Publication freezes the challenge
+scenario, broken artifact, official solution, and window. Runtime phase is
+derived as draft, scheduled, open, closed, or archived instead of relying on a
+polling worker to keep stored state current.
+
+Only active exact-course learners can submit while a published lab is open.
+One logical submission belongs to the lab/enrollment pair, while each attempt
+appends an immutable proposed-fix revision. A manager review is also an
+immutable record targeting the current revision; expected revision and current
+review identifiers reject stale decisions. Changes-requested work may be
+resubmitted before close, but accepted work is terminal. Discussion comments,
+replies, reactions, mentions, and media remain ACY-006 rather than being stored
+inside the lab aggregate.
+
+Winner selection is an immutable award, not V1's mutable boolean. It is allowed
+only after close and only for the submission's accepted current revision.
+Multiple submissions may win, but the same submission cannot receive a second
+award. Anonymous showcase reads return only closed labs, their official
+solution, and explicitly selected winner fixes and names. Active challenges,
+non-winning work, review feedback, and learner identifiers stay private.
+Database triggers independently enforce exact-course enrollment, the open
+submission window, append-only history, review/current-revision consistency,
+and winner eligibility. All mutations publish identifier-only outbox events in
+the same PostgreSQL transaction.

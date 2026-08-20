@@ -80,7 +80,14 @@ publish `identity.password.changed.v1`.
 | `academy.assignment.submitted.v1` | A learner created the first immutable submission revision |
 | `academy.assignment.resubmitted.v1` | A learner appended a revision to failed or pending work |
 | `academy.assignment.graded.v1` | An immutable grade or explicit grade correction became current |
-| `academy.lab.submitted.v1` | A Break-It Lab solution was submitted |
+| `academy.lab.created.v1` | An authorized course manager created a draft Break-It Lab |
+| `academy.lab.updated.v1` | An authorized course manager changed a draft lab definition |
+| `academy.lab.published.v1` | A draft lab was published and frozen |
+| `academy.lab.archived.v1` | A closed lab was archived without deleting history |
+| `academy.lab.submitted.v1` | A learner created the first immutable lab submission revision |
+| `academy.lab.resubmitted.v1` | A learner appended a new immutable lab submission revision |
+| `academy.lab.reviewed.v1` | A manager appended an immutable decision on the current revision |
+| `academy.lab.winner_selected.v1` | Accepted current work received an immutable post-close winner award |
 | `academy.session.scheduled.v1` | A class session was scheduled |
 | `academy.session.rescheduled.v1` | A class session time changed |
 | `academy.session.cancelled.v1` | A class session was cancelled without deleting its history |
@@ -111,6 +118,13 @@ submission, revision, grade, actor identifiers, bounded revision/score values,
 and the derived pass/fail state. Repository URLs, file object keys, filenames,
 comments, learner profile names, and free-form grading feedback never enter the
 outbox. Definition, revision, or grade state and its event commit atomically.
+
+Break-It Lab payloads contain only lab, course, submission, revision, review,
+winner, and actor identifiers plus bounded operation and phase values. Challenge
+scenarios, broken artifacts, official solutions, proposed fixes, review
+feedback, winner citations, and learner profile names never enter the outbox.
+Definition changes, publication, revision appends, reviews, and winner awards
+commit atomically with their event.
 
 Self-service enrollment payloads contain only stable application, reservation,
 enrollment, cohort, course, user, and Billing event IDs plus bounded status and

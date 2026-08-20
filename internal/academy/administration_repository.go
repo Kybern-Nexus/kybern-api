@@ -1625,6 +1625,11 @@ type administrationEventPayload struct {
 	AssignmentGradeID         *AssignmentGradeID              `json:"assignmentGradeId,omitempty"`
 	RevisionNumber            int                             `json:"revisionNumber,omitempty"`
 	Score                     *int                            `json:"score,omitempty"`
+	BreakItLabID              *BreakItLabID                   `json:"labId,omitempty"`
+	LabSubmissionID           *LabSubmissionID                `json:"labSubmissionId,omitempty"`
+	LabRevisionID             *LabSubmissionRevisionID        `json:"labRevisionId,omitempty"`
+	LabReviewID               *LabSubmissionReviewID          `json:"labReviewId,omitempty"`
+	LabWinnerID               *LabWinnerID                    `json:"labWinnerId,omitempty"`
 }
 
 func enqueueAcademyAdministrationEvent(

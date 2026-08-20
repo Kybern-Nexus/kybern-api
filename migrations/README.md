@@ -205,6 +205,16 @@ learner-prefixed opaque metadata; actual media transfer and signed access remain
 the Platform media adapter's responsibility. Rolling the migration back removes
 only assignment storage and its enforcement functions.
 
+Migration `000019` adds course-scoped Break-It Labs with draft publication,
+bounded challenge windows, one logical learner submission with immutable
+revisions, immutable review decisions, and post-close winner awards. Deferred
+constraints revalidate exact-course active enrollment, the open submission
+window, current revision/review state, and accepted-work winner eligibility.
+Published challenge content and all submission, review, and winner history are
+protected from destructive mutation. Public projections can therefore expose
+only closed labs and explicitly selected winner solutions without leaking
+active or non-winning work.
+
 ## PostgreSQL validation
 
 Run `make test-migrations` while the repository's Compose PostgreSQL service is
