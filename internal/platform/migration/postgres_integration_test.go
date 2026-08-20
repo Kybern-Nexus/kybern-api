@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 20})
+	}), migration.State{Version: 21})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -80,33 +80,14 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAssignments(t, ctx, database, true)
 	assertAcademyLabs(t, ctx, database, true)
 	assertAcademyDiscussions(t, ctx, database, true)
+	assertAcademyNotifications(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 20})
+	}), migration.State{Version: 21})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     1,
-	}), migration.State{Version: 19})
-	assertAcademyApplicationUniqueness(t, ctx, database, true)
-	assertAcademySelfServiceEnrollment(t, ctx, database, true)
-	assertBillingStorage(t, ctx, database)
-	assertPaystackInitializationStorage(t, ctx, database, true)
-	assertPaystackWebhookStorage(t, ctx, database, true)
-	assertIdentityStudentRole(t, ctx, database, true)
-	assertAcademyCourseTuition(t, ctx, database, true)
-	assertIdentityApplicantSessions(t, ctx, database, true)
-	assertIdentityPasswordSetup(t, ctx, database, true)
-	assertAcademyCurriculumContent(t, ctx, database, true)
-	assertAcademyClassSessions(t, ctx, database, true)
-	assertAcademyAttendance(t, ctx, database, true)
-	assertAcademyAssignments(t, ctx, database, true)
-	assertAcademyLabs(t, ctx, database, true)
-	assertAcademyDiscussions(t, ctx, database, false)
-
-	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp,
 		Steps:     1,
 	}), migration.State{Version: 20})
 	assertAcademyApplicationUniqueness(t, ctx, database, true)
@@ -124,10 +105,32 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAssignments(t, ctx, database, true)
 	assertAcademyLabs(t, ctx, database, true)
 	assertAcademyDiscussions(t, ctx, database, true)
+	assertAcademyNotifications(t, ctx, database, false)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 21})
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
+	assertAcademySelfServiceEnrollment(t, ctx, database, true)
+	assertBillingStorage(t, ctx, database)
+	assertPaystackInitializationStorage(t, ctx, database, true)
+	assertPaystackWebhookStorage(t, ctx, database, true)
+	assertIdentityStudentRole(t, ctx, database, true)
+	assertAcademyCourseTuition(t, ctx, database, true)
+	assertIdentityApplicantSessions(t, ctx, database, true)
+	assertIdentityPasswordSetup(t, ctx, database, true)
+	assertAcademyCurriculumContent(t, ctx, database, true)
+	assertAcademyClassSessions(t, ctx, database, true)
+	assertAcademyAttendance(t, ctx, database, true)
+	assertAcademyAssignments(t, ctx, database, true)
+	assertAcademyLabs(t, ctx, database, true)
+	assertAcademyDiscussions(t, ctx, database, true)
+	assertAcademyNotifications(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     16,
+		Steps:     17,
 	}), migration.State{Version: 4})
 	assertAcademyRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
@@ -142,11 +145,12 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAssignments(t, ctx, database, false)
 	assertAcademyLabs(t, ctx, database, false)
 	assertAcademyDiscussions(t, ctx, database, false)
+	assertAcademyNotifications(t, ctx, database, false)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-		Steps:     16,
-	}), migration.State{Version: 20})
+		Steps:     17,
+	}), migration.State{Version: 21})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -168,16 +172,17 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAssignments(t, ctx, database, true)
 	assertAcademyLabs(t, ctx, database, true)
 	assertAcademyDiscussions(t, ctx, database, true)
+	assertAcademyNotifications(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     20,
+		Steps:     21,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 20})
+	}), migration.State{Version: 21})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -199,6 +204,18 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyAssignments(t, ctx, database, true)
 	assertAcademyLabs(t, ctx, database, true)
 	assertAcademyDiscussions(t, ctx, database, true)
+	assertAcademyNotifications(t, ctx, database, true)
+}
+
+func assertAcademyNotifications(t *testing.T, ctx context.Context, database *pgx.Conn, want bool) {
+	t.Helper()
+	var notifications, preferences, readFunction, preferenceFunction bool
+	if err := database.QueryRow(ctx, `SELECT to_regclass('academy.notifications') IS NOT NULL,to_regclass('academy.notification_preferences') IS NOT NULL,to_regprocedure('academy.enforce_notification_read_state()') IS NOT NULL,to_regprocedure('academy.enforce_notification_preference_update()') IS NOT NULL`).Scan(&notifications, &preferences, &readFunction, &preferenceFunction); err != nil {
+		t.Fatalf("query Academy notification storage: %v", err)
+	}
+	if notifications != want || preferences != want || readFunction != want || preferenceFunction != want {
+		t.Fatalf("Academy notifications exist = notifications:%t preferences:%t read:%t preference:%t, want %t", notifications, preferences, readFunction, preferenceFunction, want)
+	}
 }
 
 func assertAcademyDiscussions(t *testing.T, ctx context.Context, database *pgx.Conn, want bool) {

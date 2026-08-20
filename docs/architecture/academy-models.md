@@ -508,3 +508,27 @@ discussion persistence does not send notifications or place transient state in
 Redis. PostgreSQL remains authoritative for access, concurrency, history, and
 moderation; Redis may later support caching without becoming a correctness
 dependency.
+
+## Notification boundary
+
+ACY-007 projects committed Academy outbox events into a durable per-user inbox.
+The worker selects recipients from exact-course state and inserts one row per
+event, recipient, closed notification kind, and typed subject. Replays use the
+database uniqueness key, self-actions are suppressed, and an explicit mention
+replaces the generic reply notification for the same recipient. Projection is
+preference-aware, but an absent preference row safely means all three in-app
+categories are enabled.
+
+Notification rows contain no authored message or action URL. The frontend maps
+the closed kind and subject identifiers to localized presentation and approved
+routes. PostgreSQL owns history, unread state, preferences, replay safety, and
+180-day expiry; Redis is not part of correctness. Preference replacement uses
+an expected version and advances the stored version atomically. Academy stores
+future email-channel intent but does not call a provider: provider adapters and
+delivery policy remain OPS-007.
+
+The authenticated API lists paged history, filters unread rows, returns an
+unread count, idempotently marks one or all rows read, and reads or replaces the
+caller's complete preference document. Recipient ownership is part of every
+query, so a valid notification UUID cannot be used to read or mutate another
+user's inbox.

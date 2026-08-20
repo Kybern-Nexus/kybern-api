@@ -110,6 +110,15 @@ type DiscussionUseCases interface {
 	EndorseReply(context.Context, academy.EndorseDiscussionReplyInput) (academy.DiscussionEndorsement, error)
 }
 
+type NotificationUseCases interface {
+	List(context.Context, academy.UserID, bool, int, int, time.Time) (academy.NotificationPage, error)
+	UnreadCount(context.Context, academy.UserID, time.Time) (int, error)
+	MarkRead(context.Context, academy.UserID, academy.NotificationID, time.Time) (academy.Notification, error)
+	MarkAllRead(context.Context, academy.UserID, time.Time) (int64, error)
+	Preferences(context.Context, academy.UserID, time.Time) (academy.NotificationPreferences, error)
+	ReplacePreferences(context.Context, academy.ReplaceNotificationPreferencesInput, time.Time) (academy.NotificationPreferences, error)
+}
+
 type EnrollmentCheckoutUseCases interface {
 	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
 }
@@ -139,10 +148,19 @@ type AcademyAPI struct {
 	assignments   AssignmentUseCases
 	labs          LabUseCases
 	discussions   DiscussionUseCases
+	notifications NotificationUseCases
 	policy        *BrowserPolicy
 	access        ApplicantAccessUseCases
 	delivery      ApplicantAccessDelivery
 	clock         func() time.Time
+}
+
+func (api *AcademyAPI) ConfigureNotifications(notifications NotificationUseCases) error {
+	if api == nil || notifications == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.notifications = notifications
+	return nil
 }
 
 func (api *AcademyAPI) ConfigureAssignments(assignments AssignmentUseCases) error {
@@ -276,6 +294,14 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "DELETE /v1/academy/discussion-entities/{entityType}/{entityID}/reactions/{reactionType}", http.HandlerFunc(api.removeDiscussionReaction), true)
 		api.curriculumRoute(mux, "POST /v1/academy/discussion-replies/{replyID}/endorsements", http.HandlerFunc(api.endorseDiscussionReply), true)
 	}
+	if api.notifications != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/notifications", http.HandlerFunc(api.listNotifications), false)
+		api.curriculumRoute(mux, "GET /v1/academy/notifications/unread-count", http.HandlerFunc(api.unreadNotificationCount), false)
+		api.curriculumRoute(mux, "PUT /v1/academy/notifications/{notificationID}/read", http.HandlerFunc(api.markNotificationRead), true)
+		api.curriculumRoute(mux, "PUT /v1/academy/notifications/read-all", http.HandlerFunc(api.markAllNotificationsRead), true)
+		api.curriculumRoute(mux, "GET /v1/academy/notification-preferences", http.HandlerFunc(api.getNotificationPreferences), false)
+		api.curriculumRoute(mux, "PUT /v1/academy/notification-preferences", http.HandlerFunc(api.replaceNotificationPreferences), true)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -343,6 +369,13 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		mux.HandleFunc("/v1/academy/labs/{labID}/submissions/me", methodNotAllowed(http.MethodGet))
 		mux.HandleFunc("/v1/academy/lab-submissions/{submissionID}/reviews", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/academy/lab-submissions/{submissionID}/winner", methodNotAllowed(http.MethodPost))
+	}
+	if api.notifications != nil {
+		mux.HandleFunc("/v1/academy/notifications", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/notifications/unread-count", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/notifications/{notificationID}/read", methodNotAllowed(http.MethodPut))
+		mux.HandleFunc("/v1/academy/notifications/read-all", methodNotAllowed(http.MethodPut))
+		mux.HandleFunc("/v1/academy/notification-preferences", methodNotAllowed(http.MethodGet, http.MethodPut))
 	}
 	return nil
 }
@@ -1642,11 +1675,11 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound):
+	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
 	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrDiscussionConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrDiscussionConflict), errors.Is(err, academy.ErrNotificationConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})

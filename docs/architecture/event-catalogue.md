@@ -150,6 +150,23 @@ event ID as correlation and a token-specific idempotency key. A failed or
 ambiguous handoff revokes that token before the outbox attempt is retried, so a
 later attempt can send a fresh usable link without persisting raw secrets.
 
+ACY-007 also consumes the supported Academy activity families into the in-app
+inbox. Projection reads only committed events, resolves exact-course recipients
+from Academy-owned tables, honors versioned category preferences, suppresses
+self-notifications, and inserts with a replay-safe uniqueness key. Discussion
+mentions are resolved from the immutable revision created at the event time;
+an explicitly mentioned thread author does not also receive a generic reply
+notification. Stored notifications retain only closed kinds and typed subject
+IDs, never free-form messages or URLs. External email/provider delivery is not
+performed by this projection.
+
+The current outbox owns one completion state per event. Therefore a worker
+without an external sender does not claim `academy.enrollment.activated.v1`:
+the event remains durable until one sequential handler can project the inbox
+row and complete ENR-006 setup delivery before acknowledging it. This avoids
+trading away a learner's account-setup link merely to produce an in-app row.
+All other supported Academy inbox events are registered independently.
+
 ## Billing Events
 
 | Event | Purpose |
@@ -208,6 +225,9 @@ successfully recorded webhook replay returns without publishing another event.
   event indefinitely.
 - Redis may wake workers but is not required for event discovery.
 - Handlers must tolerate duplicate delivery.
+- Academy inbox projection is idempotent per event, recipient, kind, and
+  subject. PostgreSQL remains authoritative; Redis is not required to produce,
+  list, or mark notifications.
 - Enrollment-notification retries are safely at least once. Every failed or
   ambiguous handoff revokes its setup token; a later attempt sends a new token
   with a different provider idempotency key while retaining the activation

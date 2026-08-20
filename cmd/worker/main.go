@@ -161,21 +161,39 @@ func registerHandlers(
 	if err := registry.Register(billing.PaymentReceivedEventType, handler); err != nil {
 		return fmt.Errorf("register paid enrollment handler: %w", err)
 	}
-	if sender == nil {
-		// Do not claim activation events until a real provider adapter is ready.
-		// The durable outbox retains them for later delivery instead of falsely
-		// acknowledging a notification that was never sent.
-		return nil
-	}
-	notificationHandler, err := enrollmentnotification.NewPostgreSQLHandler(db, sender)
+	projection, err := academy.NewNotificationProjectionHandler(db)
 	if err != nil {
-		return fmt.Errorf("create enrollment notification handler: %w", err)
+		return fmt.Errorf("create Academy notification projection handler: %w", err)
 	}
-	if err := registry.Register(
-		academy.AcademyEnrollmentActivatedEventType,
-		notificationHandler,
-	); err != nil {
-		return fmt.Errorf("register enrollment notification handler: %w", err)
+	for _, eventType := range academy.NotificationEventTypes {
+		if eventType == academy.AcademyEnrollmentActivatedEventType && sender == nil {
+			// One outbox row currently has one completion state. Keep activation
+			// events unclaimed until both the durable inbox projection and the
+			// ENR-006 setup delivery can complete before acknowledgement.
+			continue
+		}
+		var eventHandler platformworker.Handler = projection
+		if eventType == academy.AcademyEnrollmentActivatedEventType && sender != nil {
+			deliveryHandler, deliveryErr := enrollmentnotification.NewPostgreSQLHandler(db, sender)
+			if deliveryErr != nil {
+				return fmt.Errorf("create enrollment notification handler: %w", deliveryErr)
+			}
+			eventHandler = sequentialHandlers{projection, deliveryHandler}
+		}
+		if err := registry.Register(eventType, eventHandler); err != nil {
+			return fmt.Errorf("register Academy notification handler for %s: %w", eventType, err)
+		}
+	}
+	return nil
+}
+
+type sequentialHandlers []platformworker.Handler
+
+func (handlers sequentialHandlers) Handle(ctx context.Context, event outbox.StoredEvent) error {
+	for _, handler := range handlers {
+		if err := handler.Handle(ctx, event); err != nil {
+			return err
+		}
 	}
 	return nil
 }

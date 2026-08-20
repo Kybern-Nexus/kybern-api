@@ -69,6 +69,8 @@ var academyTables = []string{
 	"lab_submission_revisions",
 	"lab_submissions",
 	"lab_winners",
+	"notification_preferences",
+	"notifications",
 	"seat_reservations",
 }
 
