@@ -31,6 +31,8 @@ tags:
     description: Exact-enrollment join evidence and authorized attendance history.
   - name: Academy Assignments
     description: Course-scoped assignment definitions, immutable submissions, grading, and feedback.
+  - name: Academy Discussions
+    description: Exact-course threads, replies, reactions, mentions, media metadata, and moderation.
   - name: Applications
     description: Authenticated, resumable application and seat-reservation workflows.
   - name: Billing Checkout
@@ -1813,6 +1815,224 @@ paths:
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
           $ref: "#/components/responses/IdentityUnavailable"
+  /v1/academy/courses/{courseID}/discussions:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+    get:
+      tags: [Academy Discussions]
+      operationId: listDiscussionThreads
+      summary: List visible threads for an exact-course participant
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: category, in: query, required: false, schema: { type: string, enum: [learning, question, debugging] } }
+        - { name: search, in: query, required: false, schema: { type: string, maxLength: 200 } }
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200": { description: "Current, non-removed threads.", content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionThreadListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    post:
+      tags: [Academy Discussions]
+      operationId: createDiscussionThread
+      summary: Create a thread as an active learner or exact-course manager
+      description: Media object keys are accepted for storage binding but never returned. Mentions use explicit user IDs and are validated against exact-course participation.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionThreadRequest" } } } }
+      responses:
+        "201": { description: "Thread, immutable first revision, artifacts, and identifier-only event committed atomically.", content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionThreadSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/discussions/{threadID}:
+    parameters:
+      - { name: threadID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Academy Discussions]
+      operationId: getDiscussionThread
+      summary: Read a thread and its paginated replies
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200": { description: "Thread detail with current revisions, reactions, and endorsements.", content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionDetailSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    put:
+      tags: [Academy Discussions]
+      operationId: updateDiscussionThread
+      summary: Append a new thread revision using optimistic concurrency
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateDiscussionThreadRequest" } } } }
+      responses:
+        "200": { description: A new immutable revision became current., content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionThreadSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    delete:
+      tags: [Academy Discussions]
+      operationId: removeDiscussionThread
+      summary: Soft-remove a thread while preserving revisions and artifacts
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionMutationRequest" } } } }
+      responses:
+        "200": { description: The retained moderation record is removed from normal lists., content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionThreadSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/discussions/{threadID}/resolve:
+    parameters:
+      - { name: threadID, in: path, required: true, schema: { type: string, format: uuid } }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Discussions]
+      operationId: resolveDiscussionThread
+      summary: Resolve an open thread using optimistic concurrency
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ResolveDiscussionRequest" } } } }
+      responses:
+        "200": { description: The thread is resolved and rejects new replies., content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionThreadSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/discussions/{threadID}/replies:
+    parameters:
+      - { name: threadID, in: path, required: true, schema: { type: string, format: uuid } }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Discussions]
+      operationId: createDiscussionReply
+      summary: Reply to an open thread as an active exact-course participant
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionReplyRequest" } } } }
+      responses:
+        "201": { description: "Reply, immutable first revision, artifacts, and event committed atomically.", content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionReplySuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/discussion-replies/{replyID}:
+    parameters:
+      - { name: replyID, in: path, required: true, schema: { type: string, format: uuid } }
+      - $ref: "#/components/parameters/CSRFToken"
+    put:
+      tags: [Academy Discussions]
+      operationId: updateDiscussionReply
+      summary: Append a new reply revision using optimistic concurrency
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateDiscussionReplyRequest" } } } }
+      responses:
+        "200": { description: A new immutable reply revision became current., content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionReplySuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    delete:
+      tags: [Academy Discussions]
+      operationId: removeDiscussionReply
+      summary: Soft-remove a reply while retaining its immutable history
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionMutationRequest" } } } }
+      responses:
+        "200": { description: The reply is retained as a removed moderation record., content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionReplySuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/discussion-entities/{entityType}/{entityID}/reactions/{reactionType}:
+    parameters:
+      - { name: entityType, in: path, required: true, schema: { type: string, enum: [thread, reply] } }
+      - { name: entityID, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: reactionType, in: path, required: true, schema: { type: string, enum: [like, helpful, insightful, celebrate] } }
+      - $ref: "#/components/parameters/CSRFToken"
+    put:
+      tags: [Academy Discussions]
+      operationId: setDiscussionReaction
+      summary: Idempotently set the caller's reaction
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Current reaction state and whether storage changed., content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionReactionMutationSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    delete:
+      tags: [Academy Discussions]
+      operationId: removeDiscussionReaction
+      summary: Idempotently remove the caller's reaction
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Inactive reaction state and whether storage changed., content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionReactionRemovalSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/discussion-replies/{replyID}/endorsements:
+    parameters:
+      - { name: replyID, in: path, required: true, schema: { type: string, format: uuid } }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Discussions]
+      operationId: endorseDiscussionReply
+      summary: Add the single immutable manager endorsement to a reply
+      security: [{ sessionCookie: [] }]
+      responses:
+        "201": { description: The endorsement and identifier-only event were committed atomically., content: { application/json: { schema: { $ref: "#/components/schemas/DiscussionEndorsementSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
 components:
   securitySchemes:
     sessionCookie:
@@ -2880,6 +3100,203 @@ components:
         learningGoal: { type: string, maxLength: 2000 }
         experienceLevel: { type: string, maxLength: 64 }
         hasLaptop: { type: [boolean, "null"] }
+    DiscussionMediaInput:
+      type: object
+      additionalProperties: false
+      required: [objectKey, filename, contentType, sizeBytes, sha256]
+      properties:
+        objectKey: { type: string, minLength: 1, maxLength: 1024, description: Opaque caller-owned storage key; write-only and never returned. }
+        filename: { type: string, minLength: 1, maxLength: 255, pattern: "^[^/\\\\]+$" }
+        contentType: { type: string, minLength: 3, maxLength: 127, pattern: "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$" }
+        sizeBytes: { type: integer, format: int64, minimum: 1, maximum: 26214400 }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+    DiscussionMedia:
+      type: object
+      additionalProperties: false
+      required: [id, position, filename, contentType, sizeBytes, sha256, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        position: { type: integer, minimum: 1, maximum: 5 }
+        filename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        createdAt: { type: string, format: date-time }
+    DiscussionThreadRequest:
+      type: object
+      additionalProperties: false
+      required: [title, content, category]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        content: { type: string, minLength: 1, maxLength: 30000 }
+        category: { type: string, enum: [learning, question, debugging] }
+        media: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/DiscussionMediaInput" } }
+        mentionedUserIds: { type: array, maxItems: 20, uniqueItems: true, items: { $ref: "#/components/schemas/UUID" } }
+    UpdateDiscussionThreadRequest:
+      type: object
+      additionalProperties: false
+      required: [title, content, category, expectedUpdatedAt]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        content: { type: string, minLength: 1, maxLength: 30000 }
+        category: { type: string, enum: [learning, question, debugging] }
+        media: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/DiscussionMediaInput" } }
+        mentionedUserIds: { type: array, maxItems: 20, uniqueItems: true, items: { $ref: "#/components/schemas/UUID" } }
+        expectedUpdatedAt: { type: string, format: date-time }
+    DiscussionReplyRequest:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 30000 }
+        media: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/DiscussionMediaInput" } }
+        mentionedUserIds: { type: array, maxItems: 20, uniqueItems: true, items: { $ref: "#/components/schemas/UUID" } }
+    UpdateDiscussionReplyRequest:
+      type: object
+      additionalProperties: false
+      required: [content, expectedUpdatedAt]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 30000 }
+        media: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/DiscussionMediaInput" } }
+        mentionedUserIds: { type: array, maxItems: 20, uniqueItems: true, items: { $ref: "#/components/schemas/UUID" } }
+        expectedUpdatedAt: { type: string, format: date-time }
+    ResolveDiscussionRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt]
+      properties: { expectedUpdatedAt: { type: string, format: date-time } }
+    DiscussionMutationRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, reason]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    DiscussionEndorsement:
+      type: object
+      additionalProperties: false
+      required: [id, replyId, endorsedByUserId, endorsedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        replyId: { $ref: "#/components/schemas/UUID" }
+        endorsedByUserId: { $ref: "#/components/schemas/UUID" }
+        endorsedAt: { type: string, format: date-time }
+    DiscussionReaction:
+      type: object
+      additionalProperties: false
+      required: [id, entityType, entityId, reactionType, active, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        entityType: { type: string, enum: [thread, reply] }
+        entityId: { $ref: "#/components/schemas/UUID" }
+        reactionType: { type: string, enum: [like, helpful, insightful, celebrate] }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DiscussionThread:
+      type: object
+      additionalProperties: false
+      required: [id, courseId, authorUserId, category, status, currentRevisionId, revisionCount, replyCount, reactionCounts, viewerReactions, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        authorUserId: { $ref: "#/components/schemas/UUID" }
+        category: { type: string, enum: [learning, question, debugging] }
+        status: { type: string, enum: [open, resolved, removed] }
+        currentRevisionId: { $ref: "#/components/schemas/UUID" }
+        revisionCount: { type: integer, minimum: 1, maximum: 20 }
+        replyCount: { type: integer, minimum: 0 }
+        title: { type: string, maxLength: 200, description: Omitted for removed records. }
+        content: { type: string, maxLength: 30000, description: Omitted for removed records. }
+        media: { type: array, items: { $ref: "#/components/schemas/DiscussionMedia" } }
+        mentionedUserIds: { type: array, items: { $ref: "#/components/schemas/UUID" } }
+        reactionCounts: { type: object, additionalProperties: { type: integer, minimum: 1 } }
+        viewerReactions: { type: array, uniqueItems: true, items: { type: string, enum: [like, helpful, insightful, celebrate] } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, "null"], format: date-time }
+        removedAt: { type: [string, "null"], format: date-time }
+    DiscussionReply:
+      type: object
+      additionalProperties: false
+      required: [id, threadId, courseId, authorUserId, status, currentRevisionId, revisionCount, reactionCounts, viewerReactions, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        threadId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        authorUserId: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [open, removed] }
+        currentRevisionId: { $ref: "#/components/schemas/UUID" }
+        revisionCount: { type: integer, minimum: 1, maximum: 20 }
+        content: { type: string, maxLength: 30000, description: Omitted for removed records. }
+        media: { type: array, items: { $ref: "#/components/schemas/DiscussionMedia" } }
+        mentionedUserIds: { type: array, items: { $ref: "#/components/schemas/UUID" } }
+        endorsement: { $ref: "#/components/schemas/DiscussionEndorsement" }
+        reactionCounts: { type: object, additionalProperties: { type: integer, minimum: 1 } }
+        viewerReactions: { type: array, uniqueItems: true, items: { type: string, enum: [like, helpful, insightful, celebrate] } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        removedAt: { type: [string, "null"], format: date-time }
+    DiscussionThreadSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/DiscussionThread" } }
+    DiscussionReplySuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/DiscussionReply" } }
+    DiscussionThreadListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/DiscussionThread" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    DiscussionDetailSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [thread, replies, repliesMeta]
+          properties:
+            thread: { $ref: "#/components/schemas/DiscussionThread" }
+            replies: { type: array, items: { $ref: "#/components/schemas/DiscussionReply" } }
+            repliesMeta: { $ref: "#/components/schemas/PageMeta" }
+    DiscussionReactionMutationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [active, changed, reaction]
+          properties:
+            active: { type: boolean, const: true }
+            changed: { type: boolean }
+            reaction: { $ref: "#/components/schemas/DiscussionReaction" }
+    DiscussionReactionRemovalSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [active, changed]
+          properties:
+            active: { type: boolean, const: false }
+            changed: { type: boolean }
+    DiscussionEndorsementSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/DiscussionEndorsement" } }
     CohortSuccess:
       type: object
       additionalProperties: false

@@ -19,7 +19,7 @@ code is written.
 | Class sessions | Academy | Preserve meeting, recording, lifecycle, and cohort ownership |
 | Attendance | Academy | Preserve session/student uniqueness |
 | Break-It Labs | Academy | Preserve course-scoped challenge state and a closed public winner showcase; replace public active solutions, mutable submissions, and winner toggles with immutable revisions, reviews, and awards (ACY-005) |
-| Discussion threads and replies | Academy | Preserve authorship, media, reactions, and endorsements |
+| Discussion threads and replies | Academy | Re-scope global V1 threads to an explicit course; preserve authorship and safe media metadata, migrate reactions to idempotent closed-set rows, translate text mentions to validated Identity IDs where unambiguous, and convert mutable endorsements/deletes to immutable awards and soft moderation (ACY-006) |
 | Notifications | Academy/Platform | Preserve unread state; delivery history requires separate review |
 | Student billing | Billing | Transform balances and installment rules |
 | Payment history | Billing | Reconcile by gateway reference, amount, currency, and status |

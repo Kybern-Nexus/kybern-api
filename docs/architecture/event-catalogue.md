@@ -88,6 +88,16 @@ publish `identity.password.changed.v1`.
 | `academy.lab.resubmitted.v1` | A learner appended a new immutable lab submission revision |
 | `academy.lab.reviewed.v1` | A manager appended an immutable decision on the current revision |
 | `academy.lab.winner_selected.v1` | Accepted current work received an immutable post-close winner award |
+| `academy.discussion.thread_created.v1` | An exact-course participant created a thread and its first immutable revision |
+| `academy.discussion.thread_updated.v1` | The author appended a new immutable thread revision |
+| `academy.discussion.thread_resolved.v1` | The author or an authorized manager resolved a thread |
+| `academy.discussion.thread_removed.v1` | The author or an authorized manager soft-removed a thread |
+| `academy.discussion.reply_created.v1` | An exact-course participant appended a reply |
+| `academy.discussion.reply_updated.v1` | The reply author appended a new immutable revision |
+| `academy.discussion.reply_removed.v1` | The author or an authorized manager soft-removed a reply |
+| `academy.discussion.reaction_set.v1` | A participant idempotently activated a closed-set reaction |
+| `academy.discussion.reaction_removed.v1` | A participant idempotently deactivated a reaction |
+| `academy.discussion.reply_endorsed.v1` | An authorized exact-course manager added the reply's immutable endorsement |
 | `academy.session.scheduled.v1` | A class session was scheduled |
 | `academy.session.rescheduled.v1` | A class session time changed |
 | `academy.session.cancelled.v1` | A class session was cancelled without deleting its history |

@@ -50,6 +50,7 @@ const (
 	enrollmentE2ESessionPermission    identity.PermissionID     = "95000000-0000-4000-8000-000000000035"
 	enrollmentE2EAssignmentPermission identity.PermissionID     = "95000000-0000-4000-8000-000000000036"
 	enrollmentE2ELabPermission        identity.PermissionID     = "95000000-0000-4000-8000-000000000037"
+	enrollmentE2EDiscussionPermission identity.PermissionID     = "95000000-0000-4000-8000-000000000038"
 	enrollmentE2EAdminAssignment      identity.RoleAssignmentID = "95000000-0000-4000-8000-000000000041"
 	enrollmentE2EInstructorAssignment identity.RoleAssignmentID = "95000000-0000-4000-8000-000000000042"
 )
@@ -169,6 +170,17 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	}
 	if err := academyAPI.ConfigureLabs(labs); err != nil {
 		t.Fatalf("configure labs: %v", err)
+	}
+	discussionClock := &enrollmentE2EAcademyClock{now: time.Now().UTC()}
+	discussions, err := academy.NewDiscussionService(
+		academy.NewPostgreSQLDiscussionStore(pool), identityPort,
+		enrollmentE2EAcademyIDs{}, discussionClock,
+	)
+	if err != nil {
+		t.Fatalf("construct discussion service: %v", err)
+	}
+	if err := academyAPI.ConfigureDiscussions(discussions); err != nil {
+		t.Fatalf("configure discussions: %v", err)
 	}
 	if err := academyAPI.ConfigureApplicantAccess(policy, applicantAccess, delivery); err != nil {
 		t.Fatalf("configure applicant access: %v", err)
@@ -438,6 +450,49 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	if !bytes.Contains(progress.body, []byte(`"nextAction":"enrolled"`)) {
 		t.Fatalf("paid learner cannot access enrolled course progress: %s", progress.body)
 	}
+	discussionClock.now = time.Now().UTC().Add(time.Minute)
+	createdThread := harness.requestJSON(
+		t, client, http.MethodPost, "/v1/academy/courses/"+string(course.ID)+"/discussions",
+		map[string]any{
+			"title": "Why is the readiness probe failing?", "content": "The deployment is running but never becomes ready.", "category": "debugging",
+			"media": []map[string]any{{
+				"objectKey": "discussions/" + learnerUserID + "/e2e-readiness-log", "filename": "readiness.log",
+				"contentType": "text/plain", "sizeBytes": 512, "sha256": strings.Repeat("d", 64),
+			}},
+		}, login.CSRFToken,
+	)
+	createdThread.assertStatus(t, http.StatusCreated)
+	if bytes.Contains(createdThread.body, []byte(`"objectKey"`)) || !bytes.Contains(createdThread.body, []byte(`"revisionCount":1`)) {
+		t.Fatalf("discussion thread response visibility = %s", createdThread.body)
+	}
+	discussionThreadID := responseNestedString(t, createdThread.body, "data", "id")
+	discussionClock.now = discussionClock.now.Add(time.Minute)
+	createdReply := harness.requestJSON(
+		t, instructorClient, http.MethodPost, "/v1/academy/discussions/"+discussionThreadID+"/replies",
+		map[string]any{"content": "Check that the probe path and container port match."}, instructorLogin.CSRFToken,
+	)
+	createdReply.assertStatus(t, http.StatusCreated)
+	discussionReplyID := responseNestedString(t, createdReply.body, "data", "id")
+	discussionClock.now = discussionClock.now.Add(time.Minute)
+	endorsedReply := harness.request(
+		t, instructorClient, http.MethodPost,
+		"/v1/academy/discussion-replies/"+discussionReplyID+"/endorsements", nil, instructorLogin.CSRFToken,
+	)
+	endorsedReply.assertStatus(t, http.StatusCreated)
+	discussionClock.now = discussionClock.now.Add(time.Minute)
+	reacted := harness.request(
+		t, client, http.MethodPut,
+		"/v1/academy/discussion-entities/thread/"+discussionThreadID+"/reactions/helpful", nil, login.CSRFToken,
+	)
+	reacted.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(reacted.body, []byte(`"active":true`)) || !bytes.Contains(reacted.body, []byte(`"changed":true`)) {
+		t.Fatalf("discussion reaction response = %s", reacted.body)
+	}
+	discussionDetail := harness.request(t, client, http.MethodGet, "/v1/academy/discussions/"+discussionThreadID, nil, "")
+	discussionDetail.assertStatus(t, http.StatusOK)
+	if !bytes.Contains(discussionDetail.body, []byte(`"helpful":1`)) || !bytes.Contains(discussionDetail.body, []byte(`"endorsement"`)) || bytes.Contains(discussionDetail.body, []byte(`"objectKey"`)) {
+		t.Fatalf("discussion detail = %s", discussionDetail.body)
+	}
 	publishedCurriculum := harness.request(
 		t, client, http.MethodGet,
 		"/v1/academy/courses/"+string(course.ID)+"/curriculum", nil, "",
@@ -669,6 +724,7 @@ func seedEnrollmentE2EIdentity(
 		{ID: enrollmentE2ESessionPermission, Key: academy.PermissionSessionManage, Name: "Manage class sessions", Description: "Manages assigned course class sessions.", CreatedAt: base, UpdatedAt: base},
 		{ID: enrollmentE2EAssignmentPermission, Key: academy.PermissionAssignmentManage, Name: "Manage assignments", Description: "Manages assigned course assignments and grading.", CreatedAt: base, UpdatedAt: base},
 		{ID: enrollmentE2ELabPermission, Key: academy.PermissionLabManage, Name: "Manage Break-It Labs", Description: "Manages assigned course labs and reviews.", CreatedAt: base, UpdatedAt: base},
+		{ID: enrollmentE2EDiscussionPermission, Key: academy.PermissionDiscussionModerate, Name: "Moderate discussions", Description: "Moderates assigned course discussions.", CreatedAt: base, UpdatedAt: base},
 	}
 	for _, permission := range permissions {
 		if _, err := repository.CreatePermission(ctx, permission); err != nil {
@@ -710,6 +766,12 @@ func seedEnrollmentE2EIdentity(
 		GrantedAt: grantAt,
 	}); err != nil {
 		t.Fatalf("grant instructor lab permission: %v", err)
+	}
+	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
+		RoleID: enrollmentE2EInstructorRole, PermissionID: enrollmentE2EDiscussionPermission,
+		GrantedAt: grantAt,
+	}); err != nil {
+		t.Fatalf("grant instructor discussion permission: %v", err)
 	}
 	for _, assignment := range []identity.RoleAssignment{
 		{ID: enrollmentE2EAdminAssignment, UserID: enrollmentE2EAdminUserID, RoleID: enrollmentE2EAdminRole, GrantedAt: grantAt},

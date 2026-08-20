@@ -215,6 +215,17 @@ protected from destructive mutation. Public projections can therefore expose
 only closed labs and explicitly selected winner solutions without leaking
 active or non-winning work.
 
+Migration `000020` adds exact-course discussion threads and replies with
+append-only revisions, bounded media metadata, validated explicit mentions,
+idempotent closed-set reactions, and one immutable reply endorsement. Database
+triggers enforce current-revision pointers, exact-course participant mentions,
+author-owned opaque media keys, legal state transitions, reaction/entity
+scope, and non-destructive history. Active learners can write while completed
+learners remain read-only through the application boundary; administrators and
+actively assigned instructors moderate through separate permission checks.
+Rolling it back removes only discussion storage, triggers, and functions while
+preserving courses, enrollments, Identity data, and all earlier Academy state.
+
 ## PostgreSQL validation
 
 Run `make test-migrations` while the repository's Compose PostgreSQL service is

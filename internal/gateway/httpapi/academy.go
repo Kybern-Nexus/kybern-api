@@ -95,6 +95,21 @@ type LabUseCases interface {
 	SelectWinner(context.Context, academy.SelectLabWinnerInput) (academy.LabSubmissionResult, academy.LabWinner, error)
 }
 
+type DiscussionUseCases interface {
+	CreateThread(context.Context, academy.CreateDiscussionThreadInput) (academy.DiscussionThread, error)
+	UpdateThread(context.Context, academy.UpdateDiscussionThreadInput) (academy.DiscussionThread, error)
+	ResolveThread(context.Context, academy.DiscussionThreadMutationInput) (academy.DiscussionThread, error)
+	RemoveThread(context.Context, academy.DiscussionThreadMutationInput) (academy.DiscussionThread, error)
+	ListThreads(context.Context, academy.UserID, academy.CourseID, academy.DiscussionCategory, string, int, int) (academy.DiscussionPage, error)
+	GetThread(context.Context, academy.UserID, academy.DiscussionThreadID, int, int) (academy.DiscussionDetail, int, error)
+	CreateReply(context.Context, academy.CreateDiscussionReplyInput) (academy.DiscussionReply, error)
+	UpdateReply(context.Context, academy.UpdateDiscussionReplyInput) (academy.DiscussionReply, error)
+	RemoveReply(context.Context, academy.RemoveDiscussionReplyInput) (academy.DiscussionReply, error)
+	SetReaction(context.Context, academy.DiscussionReactionInput) (academy.DiscussionReaction, bool, error)
+	RemoveReaction(context.Context, academy.DiscussionReactionInput) (academy.DiscussionReaction, bool, error)
+	EndorseReply(context.Context, academy.EndorseDiscussionReplyInput) (academy.DiscussionEndorsement, error)
+}
+
 type EnrollmentCheckoutUseCases interface {
 	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
 }
@@ -123,6 +138,7 @@ type AcademyAPI struct {
 	attendance    AttendanceUseCases
 	assignments   AssignmentUseCases
 	labs          LabUseCases
+	discussions   DiscussionUseCases
 	policy        *BrowserPolicy
 	access        ApplicantAccessUseCases
 	delivery      ApplicantAccessDelivery
@@ -142,6 +158,14 @@ func (api *AcademyAPI) ConfigureLabs(labs LabUseCases) error {
 		return ErrInvalidAcademyAPI
 	}
 	api.labs = labs
+	return nil
+}
+
+func (api *AcademyAPI) ConfigureDiscussions(discussions DiscussionUseCases) error {
+	if api == nil || discussions == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.discussions = discussions
 	return nil
 }
 
@@ -237,6 +261,20 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "GET /v1/academy/labs/{labID}/submissions", http.HandlerFunc(api.listLabSubmissions), false)
 		api.curriculumRoute(mux, "POST /v1/academy/lab-submissions/{submissionID}/reviews", http.HandlerFunc(api.reviewLabSubmission), true)
 		api.curriculumRoute(mux, "POST /v1/academy/lab-submissions/{submissionID}/winner", http.HandlerFunc(api.selectLabWinner), true)
+	}
+	if api.discussions != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/discussions", http.HandlerFunc(api.listDiscussionThreads), false)
+		api.curriculumRoute(mux, "POST /v1/academy/courses/{courseID}/discussions", http.HandlerFunc(api.createDiscussionThread), true)
+		api.curriculumRoute(mux, "GET /v1/academy/discussions/{threadID}", http.HandlerFunc(api.getDiscussionThread), false)
+		api.curriculumRoute(mux, "PUT /v1/academy/discussions/{threadID}", http.HandlerFunc(api.updateDiscussionThread), true)
+		api.curriculumRoute(mux, "DELETE /v1/academy/discussions/{threadID}", http.HandlerFunc(api.removeDiscussionThread), true)
+		api.curriculumRoute(mux, "POST /v1/academy/discussions/{threadID}/resolve", http.HandlerFunc(api.resolveDiscussionThread), true)
+		api.curriculumRoute(mux, "POST /v1/academy/discussions/{threadID}/replies", http.HandlerFunc(api.createDiscussionReply), true)
+		api.curriculumRoute(mux, "PUT /v1/academy/discussion-replies/{replyID}", http.HandlerFunc(api.updateDiscussionReply), true)
+		api.curriculumRoute(mux, "DELETE /v1/academy/discussion-replies/{replyID}", http.HandlerFunc(api.removeDiscussionReply), true)
+		api.curriculumRoute(mux, "PUT /v1/academy/discussion-entities/{entityType}/{entityID}/reactions/{reactionType}", http.HandlerFunc(api.setDiscussionReaction), true)
+		api.curriculumRoute(mux, "DELETE /v1/academy/discussion-entities/{entityType}/{entityID}/reactions/{reactionType}", http.HandlerFunc(api.removeDiscussionReaction), true)
+		api.curriculumRoute(mux, "POST /v1/academy/discussion-replies/{replyID}/endorsements", http.HandlerFunc(api.endorseDiscussionReply), true)
 	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
@@ -1604,11 +1642,11 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound):
+	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrDiscussionConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})
