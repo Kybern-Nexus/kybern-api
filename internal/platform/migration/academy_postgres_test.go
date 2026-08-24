@@ -37,6 +37,7 @@ const (
 )
 
 var academyTables = []string{
+	"alumni_profiles",
 	"application_profiles",
 	"applications",
 	"assignment_grades",
@@ -46,6 +47,9 @@ var academyTables = []string{
 	"assignments",
 	"attendance_records",
 	"break_it_labs",
+	"capstone_reviews",
+	"capstone_revisions",
+	"capstones",
 	"class_session_recordings",
 	"class_session_reschedules",
 	"class_sessions",
@@ -67,6 +71,7 @@ var academyTables = []string{
 	"discussion_threads",
 	"enrollment_payment_locks",
 	"enrollments",
+	"graduations",
 	"lab_submission_reviews",
 	"lab_submission_revisions",
 	"lab_submissions",

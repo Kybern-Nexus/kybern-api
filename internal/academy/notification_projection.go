@@ -34,6 +34,8 @@ var NotificationEventTypes = []string{
 	AcademyDiscussionReplyUpdatedEventType,
 	AcademyDiscussionReactionSetEventType,
 	AcademyDiscussionReplyEndorsedEventType,
+	AcademyCapstoneReviewedEventType,
+	AcademyGraduationApprovedEventType,
 }
 
 type NotificationProjectionHandler struct{ db database.DBTX }
@@ -84,6 +86,11 @@ type notificationEventPayload struct {
 	DiscussionReplyID         *DiscussionReplyID              `json:"discussionReplyId,omitempty"`
 	DiscussionReactionID      *DiscussionReactionID           `json:"discussionReactionId,omitempty"`
 	DiscussionEndorsementID   *DiscussionEndorsementID        `json:"discussionEndorsementId,omitempty"`
+	CapstoneID                *CapstoneID                     `json:"capstoneId,omitempty"`
+	CapstoneRevisionID        *CapstoneRevisionID             `json:"capstoneRevisionId,omitempty"`
+	CapstoneReviewID          *CapstoneReviewID               `json:"capstoneReviewId,omitempty"`
+	GraduationID              *GraduationID                   `json:"graduationId,omitempty"`
+	AlumniProfileID           *AlumniProfileID                `json:"alumniProfileId,omitempty"`
 }
 
 type notificationProjection struct {
@@ -214,6 +221,13 @@ func (handler *NotificationProjectionHandler) projections(ctx context.Context, e
 		projection.category, projection.kind, projection.subjectType, projection.subjectID = NotificationCategoryDiscussions, "discussion_endorsement", "discussion_thread", id(p.DiscussionThreadID)
 		projection.recipientSQL = `SELECT reply.author_user_id FROM academy.discussion_replies reply WHERE reply.id=$10::uuid`
 		projection.recipientArgs = []any{pointer(p.DiscussionReplyID)}
+	case AcademyCapstoneReviewedEventType:
+		projection.category, projection.kind, projection.subjectType, projection.subjectID = NotificationCategoryCoursework, "capstone_reviewed", "capstone", id(p.CapstoneID)
+		projection.recipientSQL = `SELECT user_id FROM academy.capstones WHERE id=$10::uuid`
+		projection.recipientArgs = []any{pointer(p.CapstoneID)}
+	case AcademyGraduationApprovedEventType:
+		projection.category, projection.kind, projection.subjectType, projection.subjectID = NotificationCategoryCoursework, "graduation_approved", "graduation", id(p.GraduationID)
+		projection.recipientSQL, projection.recipientArgs = direct(p.UserID), []any{pointer(p.UserID)}
 	default:
 		return nil, ErrInvalidNotificationEvent
 	}
