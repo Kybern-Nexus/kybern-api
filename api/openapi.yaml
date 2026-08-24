@@ -43,6 +43,8 @@ tags:
     description: Permission-scoped, auditable manual settlement operations.
   - name: Academy Discipline
     description: Enrollment-scoped warnings, probation, access suspension, disqualification, and durable history.
+  - name: Academy Graduation
+    description: Enrollment-scoped capstone revisions, graduation approval, and curated public alumni profiles.
 paths:
   /healthz:
     parameters:
@@ -2301,6 +2303,167 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/capstone:
+    parameters:
+      - { name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+    get:
+      tags: [Academy Graduation]
+      operationId: getMyCapstone
+      summary: Resume the caller's enrollment-scoped capstone and review history
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Current capstone with immutable revisions and reviews., content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+    put:
+      tags: [Academy Graduation]
+      operationId: saveCapstoneDraft
+      summary: Create or update the caller's resumable capstone draft
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaveCapstoneRequest" } } } }
+      responses:
+        "200": { description: Draft was saved without creating a duplicate enrollment record., content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/capstone/submit:
+    parameters:
+      - { name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Graduation]
+      operationId: submitCapstoneRevision
+      summary: Snapshot the draft as an immutable revision for graduation review
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneMutationRequest" } } } }
+      responses:
+        "200": { description: A submitted revision and identifier-only event were committed atomically., content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/capstones:
+    get:
+      tags: [Academy Graduation]
+      operationId: listSubmittedCapstones
+      summary: List submitted capstones that are awaiting a graduation decision
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/PageLimit" }, { $ref: "#/components/parameters/PageOffset" }]
+      responses:
+        "200": { description: Oldest submitted capstones first., content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneListSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/capstones/{capstoneID}:
+    parameters: [{ name: capstoneID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Graduation]
+      operationId: getCapstoneReviewDetail
+      summary: Inspect a capstone's immutable revisions and review history
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Full manager review detail., content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/capstones/{capstoneID}/changes:
+    parameters:
+      - { name: capstoneID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Graduation]
+      operationId: requestCapstoneChanges
+      summary: Request changes to the exact submitted revision with durable feedback
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneReviewRequest" } } } }
+      responses:
+        "200": { description: Review feedback was appended and the draft can be revised., content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/capstones/{capstoneID}/approve:
+    parameters:
+      - { name: capstoneID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Graduation]
+      operationId: approveCapstoneGraduation
+      summary: Atomically approve the revision, complete enrollment, and publish the graduate
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CapstoneReviewRequest" } } } }
+      responses:
+        "200": { description: Graduation and alumni publication committed atomically., content: { application/json: { schema: { $ref: "#/components/schemas/GraduationSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/alumni:
+    get:
+      tags: [Academy Graduation]
+      operationId: listPublicAlumni
+      summary: List curated published alumni profiles
+      parameters: [{ $ref: "#/components/parameters/PageLimit" }, { $ref: "#/components/parameters/PageOffset" }]
+      responses:
+        "200": { description: Published graduate profiles without private identity or application fields., content: { application/json: { schema: { $ref: "#/components/schemas/AlumniListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/alumni/{slug}:
+    parameters: [{ name: slug, in: path, required: true, schema: { type: string, minLength: 10, maxLength: 180, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" } }]
+    get:
+      tags: [Academy Graduation]
+      operationId: getPublicAlumni
+      summary: Get one curated published alumni profile by its stable slug
+      responses:
+        "200": { description: Published alumni profile., content: { application/json: { schema: { $ref: "#/components/schemas/AlumniSuccess" } } } }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/alumni/{profileID}/unpublish:
+    parameters:
+      - { name: profileID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Graduation]
+      operationId: unpublishAlumni
+      summary: Soft-unpublish an alumni profile without deleting graduation history
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UnpublishAlumniRequest" } } } }
+      responses:
+        "200": { description: Profile is no longer public and retains its audit fields., content: { application/json: { schema: { $ref: "#/components/schemas/AlumniSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
 components:
   securitySchemes:
     sessionCookie:
@@ -3155,6 +3318,133 @@ components:
         resolvedAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    SaveCapstoneRequest:
+      type: object
+      additionalProperties: false
+      required: [title, description, architectureDiagramUrl, liveDemoUrl, repositoryUrl, linkedinUrl, githubUrl]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time, description: Required when updating an existing draft. }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, minLength: 1, maxLength: 10000 }
+        architectureDiagramUrl: { type: string, maxLength: 2048 }
+        liveDemoUrl: { type: string, maxLength: 2048 }
+        repositoryUrl: { type: string, format: uri, maxLength: 2048 }
+        linkedinUrl: { type: string, maxLength: 2048 }
+        githubUrl: { type: string, maxLength: 2048 }
+    CapstoneMutationRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        feedback: { type: string, maxLength: 4000 }
+    CapstoneReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, feedback]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        feedback: { type: string, maxLength: 4000, description: Required and non-empty when requesting changes; optional prose on approval. }
+    UnpublishAlumniRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, reason]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    CapstoneRevision:
+      type: object
+      additionalProperties: false
+      required: [id, revisionNumber, title, description, architectureDiagramUrl, liveDemoUrl, repositoryUrl, linkedinUrl, githubUrl, submittedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        revisionNumber: { type: integer, minimum: 1, maximum: 20 }
+        title: { type: string }
+        description: { type: string }
+        architectureDiagramUrl: { type: string }
+        liveDemoUrl: { type: string }
+        repositoryUrl: { type: string, format: uri }
+        linkedinUrl: { type: string }
+        githubUrl: { type: string }
+        submittedAt: { type: string, format: date-time }
+    CapstoneReview:
+      type: object
+      additionalProperties: false
+      required: [id, revisionId, reviewerUserId, decision, feedback, decidedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        revisionId: { $ref: "#/components/schemas/UUID" }
+        reviewerUserId: { $ref: "#/components/schemas/UUID" }
+        decision: { type: string, enum: [changes_requested, approved] }
+        feedback: { type: string, maxLength: 4000 }
+        decidedAt: { type: string, format: date-time }
+    Capstone:
+      type: object
+      additionalProperties: false
+      required: [id, enrollmentId, cohortId, courseId, title, description, architectureDiagramUrl, liveDemoUrl, repositoryUrl, linkedinUrl, githubUrl, status, revisionCount, currentRevisionId, submittedAt, reviewedAt, createdAt, updatedAt, revisions, reviews]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        enrollmentId: { $ref: "#/components/schemas/UUID" }
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        userId: { $ref: "#/components/schemas/UUID" }
+        title: { type: string }
+        description: { type: string }
+        architectureDiagramUrl: { type: string }
+        liveDemoUrl: { type: string }
+        repositoryUrl: { type: string, format: uri }
+        linkedinUrl: { type: string }
+        githubUrl: { type: string }
+        status: { type: string, enum: [draft, submitted, changes_requested, approved] }
+        revisionCount: { type: integer, minimum: 0, maximum: 20 }
+        currentRevisionId: { oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }] }
+        submittedAt: { type: [string, "null"], format: date-time }
+        reviewedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        revisions: { type: array, items: { $ref: "#/components/schemas/CapstoneRevision" } }
+        reviews: { type: array, items: { $ref: "#/components/schemas/CapstoneReview" } }
+    Graduation:
+      type: object
+      additionalProperties: false
+      required: [id, capstoneId, revisionId, enrollmentId, cohortId, courseId, userId, approvedByUserId, approvedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        capstoneId: { $ref: "#/components/schemas/UUID" }
+        revisionId: { $ref: "#/components/schemas/UUID" }
+        enrollmentId: { $ref: "#/components/schemas/UUID" }
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        userId: { $ref: "#/components/schemas/UUID" }
+        approvedByUserId: { $ref: "#/components/schemas/UUID" }
+        approvedAt: { type: string, format: date-time }
+    AlumniProfile:
+      type: object
+      additionalProperties: false
+      required: [id, slug, displayName, cohortName, courseName, capstoneTitle, capstoneDescription, architectureDiagramUrl, liveDemoUrl, repositoryUrl, linkedinUrl, githubUrl, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        graduationId: { $ref: "#/components/schemas/UUID" }
+        enrollmentId: { $ref: "#/components/schemas/UUID" }
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        userId: { $ref: "#/components/schemas/UUID" }
+        slug: { type: string, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+        displayName: { type: string }
+        cohortName: { type: string }
+        courseName: { type: string }
+        capstoneTitle: { type: string }
+        capstoneDescription: { type: string }
+        architectureDiagramUrl: { type: string }
+        liveDemoUrl: { type: string }
+        repositoryUrl: { type: string, format: uri }
+        linkedinUrl: { type: string }
+        githubUrl: { type: string }
+        status: { type: string, enum: [published, unpublished] }
+        unpublishedReason: { type: string }
+        unpublishedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     ApplicationProgress:
       type: object
       additionalProperties: false
@@ -3879,6 +4169,43 @@ components:
       required: [data]
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/DisciplinaryAction" } }
+    CapstoneSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Capstone" } }
+    CapstoneListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Capstone" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    GraduationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [capstone, graduation, alumni]
+          properties:
+            capstone: { $ref: "#/components/schemas/Capstone" }
+            graduation: { $ref: "#/components/schemas/Graduation" }
+            alumni: { $ref: "#/components/schemas/AlumniProfile" }
+    AlumniSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/AlumniProfile" } }
+    AlumniListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AlumniProfile" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
     ApplicationProgressSuccess:
       type: object
       additionalProperties: false

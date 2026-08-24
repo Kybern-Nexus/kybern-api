@@ -588,3 +588,37 @@ event commit in one transaction. Operational logs and outbox payloads contain
 identifiers, type, and state but omit the private reason and resolution text.
 Authorized administrators can read an enrollment's history, while a learner
 can read only the history belonging to their own enrollment.
+
+## Capstone, graduation, and alumni boundary
+
+ACY-010 replaces V1's single global-student capstone and global `graduated`
+status with an exact-enrollment lifecycle. One `Capstone` is resumable for one
+enrollment; each submission snapshots the current draft into an immutable
+`CapstoneRevision`. A required-feedback change request or an approval is an
+immutable `CapstoneReview` bound to that exact revision, so resubmission never
+overwrites prior work or administrator feedback. A completed learner retains
+read access to this history.
+
+There is no separate opaque "eligible student" calculation. An active,
+payment-unlocked enrollment with a submitted current revision is the review
+queue. Suspension, disqualification, cancellation, an active payment lock, a
+stale revision, or a stale optimistic timestamp prevents graduation. Identity
+supplies only the stable actor and learner IDs and evaluates
+`academy.graduation.manage`; Academy remains the owner of all learning state.
+
+Approval is one PostgreSQL transaction: it appends the approval review, marks
+the capstone approved, creates one immutable `Graduation`, completes the exact
+enrollment, creates one published `AlumniProfile`, and appends identifier-only
+capstone, enrollment, and graduation events. A failure in any write rolls back
+the whole decision. The public profile is a curated snapshot of the application
+display name, cohort/course names, approved capstone fields, and explicitly
+provided social links. Its stable slug combines normalized display text with a
+graduation UUID suffix, preventing same-name collisions without exposing a user
+ID.
+
+Alumni removal is a permission-checked soft-unpublish with actor, reason, and
+time. PostgreSQL rejects direct profile deletion; graduation, capstone,
+revision, and review records are never reset. Public list/detail queries return
+only published profiles and omit enrollment, user, application, feedback, and
+administrative audit fields. V1 manual graduation bypasses and destructive
+project/profile rewrites are intentionally not carried forward.

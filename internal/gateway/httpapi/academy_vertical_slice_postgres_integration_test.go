@@ -124,6 +124,13 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	if err := api.ConfigureDiscipline(discipline); err != nil {
 		t.Fatalf("ConfigureDiscipline() error = %v", err)
 	}
+	capstones, err := academy.NewPostgreSQLCapstoneService(db, identityPort)
+	if err != nil {
+		t.Fatalf("capstone service: %v", err)
+	}
+	if err := api.ConfigureCapstones(capstones); err != nil {
+		t.Fatalf("ConfigureCapstones() error = %v", err)
+	}
 	delivery := newIdentityE2EDelivery()
 	if err := api.ConfigureApplicantAccess(policy, access, delivery); err != nil {
 		t.Fatalf("ConfigureApplicantAccess() error = %v", err)
@@ -245,6 +252,9 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	if err := learnerAPI.ConfigureDiscipline(discipline); err != nil {
 		t.Fatal(err)
 	}
+	if err := learnerAPI.ConfigureCapstones(capstones); err != nil {
+		t.Fatal(err)
+	}
 	learnerMux := http.NewServeMux()
 	if err := learnerAPI.Register(learnerMux); err != nil {
 		t.Fatal(err)
@@ -254,6 +264,60 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 		"", adminCookie, "")
 	if history.Code != http.StatusOK || !strings.Contains(history.Body.String(), "Live authenticated warning verification.") || !strings.Contains(history.Body.String(), "Live authenticated resolution verification.") {
 		t.Fatalf("learner discipline history HTTP = %d %s verifier=%+v logs=%s", history.Code, history.Body.String(), learnerVerifier, learnerLogs.String())
+	}
+	capstonePath := "/v1/academy/enrollments/" + string(activeEnrollment.ID) + "/capstone"
+	saved := serveAcademyRequest(t, learnerMux, http.MethodPut, capstonePath, `{"title":"Observable delivery platform","description":"A secure platform with tested recovery controls.","architectureDiagramUrl":"https://assets.example.test/diagram.png","liveDemoUrl":"https://demo.example.test","repositoryUrl":"https://github.com/example/platform","linkedinUrl":"https://linkedin.com/in/ada","githubUrl":"https://github.com/ada"}`, adminCookie, testCSRFSecret)
+	if saved.Code != http.StatusOK || !strings.Contains(saved.Body.String(), `"status":"draft"`) {
+		t.Fatalf("save capstone HTTP = %d %s", saved.Code, saved.Body.String())
+	}
+	capstoneID := responseNestedString(t, saved.Body.Bytes(), "data", "id")
+	capstoneUpdated := responseNestedString(t, saved.Body.Bytes(), "data", "updatedAt")
+	submittedCapstone := serveAcademyRequest(t, learnerMux, http.MethodPost, capstonePath+"/submit", fmt.Sprintf(`{"expectedUpdatedAt":%q}`, capstoneUpdated), adminCookie, testCSRFSecret)
+	if submittedCapstone.Code != http.StatusOK || !strings.Contains(submittedCapstone.Body.String(), `"revisionCount":1`) {
+		t.Fatalf("submit capstone HTTP = %d %s", submittedCapstone.Code, submittedCapstone.Body.String())
+	}
+	capstoneUpdated = responseNestedString(t, submittedCapstone.Body.Bytes(), "data", "updatedAt")
+	queue := serveAcademyRequest(t, mux, http.MethodGet, "/v1/admin/academy/capstones", "", adminCookie, "")
+	if queue.Code != http.StatusOK || !strings.Contains(queue.Body.String(), capstoneID) {
+		t.Fatalf("capstone queue HTTP = %d %s", queue.Code, queue.Body.String())
+	}
+	changes := serveAcademyRequest(t, mux, http.MethodPost, "/v1/admin/academy/capstones/"+capstoneID+"/changes", fmt.Sprintf(`{"expectedUpdatedAt":%q,"feedback":"Add evidence for the recovery exercise."}`, capstoneUpdated), adminCookie, testCSRFSecret)
+	if changes.Code != http.StatusOK || !strings.Contains(changes.Body.String(), `"status":"changes_requested"`) {
+		t.Fatalf("capstone changes HTTP = %d %s", changes.Code, changes.Body.String())
+	}
+	capstoneUpdated = responseNestedString(t, changes.Body.Bytes(), "data", "updatedAt")
+	reviewDetail := serveAcademyRequest(t, mux, http.MethodGet, "/v1/admin/academy/capstones/"+capstoneID, "", adminCookie, "")
+	if reviewDetail.Code != http.StatusOK || !strings.Contains(reviewDetail.Body.String(), "Add evidence for the recovery exercise.") || !strings.Contains(reviewDetail.Body.String(), `"revisionNumber":1`) {
+		t.Fatalf("capstone review detail HTTP = %d %s", reviewDetail.Code, reviewDetail.Body.String())
+	}
+	revised := serveAcademyRequest(t, learnerMux, http.MethodPut, capstonePath, fmt.Sprintf(`{"expectedUpdatedAt":%q,"title":"Observable delivery platform","description":"A secure platform with tested recovery controls and exercise evidence.","architectureDiagramUrl":"https://assets.example.test/diagram.png","liveDemoUrl":"https://demo.example.test","repositoryUrl":"https://github.com/example/platform","linkedinUrl":"https://linkedin.com/in/ada","githubUrl":"https://github.com/ada"}`, capstoneUpdated), adminCookie, testCSRFSecret)
+	if revised.Code != http.StatusOK {
+		t.Fatalf("revise capstone HTTP = %d %s", revised.Code, revised.Body.String())
+	}
+	capstoneUpdated = responseNestedString(t, revised.Body.Bytes(), "data", "updatedAt")
+	resubmitted := serveAcademyRequest(t, learnerMux, http.MethodPost, capstonePath+"/submit", fmt.Sprintf(`{"expectedUpdatedAt":%q}`, capstoneUpdated), adminCookie, testCSRFSecret)
+	if resubmitted.Code != http.StatusOK || !strings.Contains(resubmitted.Body.String(), `"revisionCount":2`) {
+		t.Fatalf("resubmit capstone HTTP = %d %s", resubmitted.Code, resubmitted.Body.String())
+	}
+	capstoneUpdated = responseNestedString(t, resubmitted.Body.Bytes(), "data", "updatedAt")
+	approved := serveAcademyRequest(t, mux, http.MethodPost, "/v1/admin/academy/capstones/"+capstoneID+"/approve", fmt.Sprintf(`{"expectedUpdatedAt":%q,"feedback":"Graduation criteria verified."}`, capstoneUpdated), adminCookie, testCSRFSecret)
+	if approved.Code != http.StatusOK || !strings.Contains(approved.Body.String(), `"status":"published"`) {
+		t.Fatalf("approve capstone HTTP = %d %s", approved.Code, approved.Body.String())
+	}
+	slug := responseNestedString(t, approved.Body.Bytes(), "data", "alumni", "slug")
+	profileID := responseNestedString(t, approved.Body.Bytes(), "data", "alumni", "id")
+	profileUpdated := responseNestedString(t, approved.Body.Bytes(), "data", "alumni", "updatedAt")
+	publicProfile := serveAcademyRequest(t, mux, http.MethodGet, "/v1/academy/alumni/"+slug, "", nil, "")
+	if publicProfile.Code != http.StatusOK || strings.Contains(publicProfile.Body.String(), string(learner.ID)) || strings.Contains(publicProfile.Body.String(), string(activeEnrollment.ID)) {
+		t.Fatalf("public alumni HTTP = %d %s", publicProfile.Code, publicProfile.Body.String())
+	}
+	unpublished := serveAcademyRequest(t, mux, http.MethodPost, "/v1/admin/academy/alumni/"+profileID+"/unpublish", fmt.Sprintf(`{"expectedUpdatedAt":%q,"reason":"Graduate requested directory removal."}`, profileUpdated), adminCookie, testCSRFSecret)
+	if unpublished.Code != http.StatusOK || !strings.Contains(unpublished.Body.String(), `"status":"unpublished"`) {
+		t.Fatalf("unpublish alumni HTTP = %d %s", unpublished.Code, unpublished.Body.String())
+	}
+	missingProfile := serveAcademyRequest(t, mux, http.MethodGet, "/v1/academy/alumni/"+slug, "", nil, "")
+	if missingProfile.Code != http.StatusNotFound {
+		t.Fatalf("unpublished alumni lookup = %d %s", missingProfile.Code, missingProfile.Body.String())
 	}
 }
 

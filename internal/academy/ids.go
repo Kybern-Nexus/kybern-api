@@ -27,6 +27,11 @@ type SeatReservationID string
 type EnrollmentID string
 type EnrollmentPaymentLockID string
 type DisciplinaryActionID string
+type CapstoneID string
+type CapstoneRevisionID string
+type CapstoneReviewID string
+type GraduationID string
+type AlumniProfileID string
 type BillingEventID string
 type UserID string
 
@@ -152,6 +157,20 @@ func validateEnrollmentPaymentLockID(value EnrollmentPaymentLockID) error {
 
 func validateDisciplinaryActionID(value DisciplinaryActionID) error {
 	return validateUUID("disciplinary_action_id", string(value))
+}
+
+func validateCapstoneID(value CapstoneID) error { return validateUUID("capstone_id", string(value)) }
+func validateCapstoneRevisionID(value CapstoneRevisionID) error {
+	return validateUUID("capstone_revision_id", string(value))
+}
+func validateCapstoneReviewID(value CapstoneReviewID) error {
+	return validateUUID("capstone_review_id", string(value))
+}
+func validateGraduationID(value GraduationID) error {
+	return validateUUID("graduation_id", string(value))
+}
+func validateAlumniProfileID(value AlumniProfileID) error {
+	return validateUUID("alumni_profile_id", string(value))
 }
 
 func validateBillingEventID(value BillingEventID) error {

@@ -104,7 +104,9 @@ publish `identity.password.changed.v1`.
 | `academy.session.recording_published.v1` | An ordered recording was appended after the session started |
 | `academy.attendance.recorded.v1` | A learner's first exact-enrollment join was recorded |
 | `academy.capstone.submitted.v1` | A capstone entered review |
+| `academy.capstone.reviewed.v1` | The current submitted capstone revision received an approval or change request |
 | `academy.graduation.approved.v1` | A student graduated |
+| `academy.alumni.unpublished.v1` | An administrator removed a graduate profile from the public directory without deleting history |
 
 Academy administration payloads contain the operation, actor ID, affected
 Academy IDs, resulting status or review decision, and instructor/source IDs when

@@ -25,8 +25,8 @@ code is written.
 | Payment history | Billing | Reconcile by gateway reference, amount, currency, and status; import manual settlements with stable external idempotency references and recorder evidence, never as direct balance updates (ACY-008) |
 | Waitlist transactions | Billing | Attach to Academy waitlist records |
 | Paystack webhook processing | Billing | Add receipt deduplication and idempotent processing |
-| Capstones and graduation | Academy | Preserve review status, feedback, and history |
-| Alumni profiles | Academy | Preserve public slugs and media references |
+| Capstones and graduation | Academy | Re-scope V1's one-capstone-per-global-student record to one capstone per exact enrollment; import every submitted snapshot and status/feedback transition as immutable revisions and reviews, then map approved capstones to immutable enrollment graduations (ACY-010) |
+| Alumni profiles | Academy | Preserve public slugs where collision-free and media references, snapshot only curated display/course/cohort/capstone fields, and translate V1 deletes into audited unpublished state (ACY-010) |
 | Student disciplinary state | Academy | Preserve warnings, locks, status, and reasons |
 | Contacts | Consulting | Convert to leads without losing original message data |
 | Public profile | Content | Preserve structured experience and contact fields |
