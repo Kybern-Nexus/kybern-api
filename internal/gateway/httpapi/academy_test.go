@@ -214,6 +214,10 @@ func (stub *academyAPIStub) Initialize(_ context.Context, actor academy.UserID, 
 	stub.checkoutActor = actor
 	return stub.checkout, stub.err
 }
+func (stub *academyAPIStub) InitializeInstallment(_ context.Context, actor academy.UserID, _ academy.EnrollmentID) (billing.PaymentInitialization, error) {
+	stub.checkoutActor = actor
+	return stub.checkout, stub.err
+}
 
 type applicantAccessStub struct {
 	principal identity.ApplicantSessionPrincipal

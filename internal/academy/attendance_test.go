@@ -75,6 +75,23 @@ func TestAttendanceServiceRejectsInactiveOrOutOfWindowJoin(t *testing.T) {
 	}
 }
 
+func TestAttendanceServiceRejectsPaymentLockedLearner(t *testing.T) {
+	now := testAcademyTime()
+	stub := newAttendanceStoreStub(t, now)
+	lockID := EnrollmentPaymentLockID("46000000-0000-4000-8000-000000000006")
+	stub.enrollment.PaymentLockID = &lockID
+	service, err := NewAttendanceService(stub, &administrationAuthorizerStub{}, &academyIDGeneratorStub{ids: []string{string(testAttendanceRecordID)}}, administrationClockStub{now: stub.session.StartsAt})
+	if err != nil {
+		t.Fatalf("NewAttendanceService() error = %v", err)
+	}
+	if _, err := service.Join(context.Background(), testApplicantID, stub.session.ID); !errors.Is(err, ErrAttendanceForbidden) || stub.joinCalls != 0 {
+		t.Fatalf("locked Join() error=%v calls=%d", err, stub.joinCalls)
+	}
+	if _, err := service.History(context.Background(), testApplicantID, stub.session.CourseID, 20, 0); !errors.Is(err, ErrAttendanceForbidden) {
+		t.Fatalf("locked History() error=%v", err)
+	}
+}
+
 func TestAttendanceHistoryUsesUnrecordedRatherThanAbsent(t *testing.T) {
 	now := testAcademyTime()
 	stub := newAttendanceStoreStub(t, now)

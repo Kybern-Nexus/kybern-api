@@ -108,7 +108,7 @@ func validateAttendanceJoin(session ClassSession, enrollment Enrollment, joinedA
 	if err := enrollment.Validate(); err != nil {
 		return err
 	}
-	if enrollment.Status != EnrollmentStatusActive || enrollment.ActivatedAt == nil || enrollment.CourseID != session.CourseID {
+	if !enrollment.CanAccess() || enrollment.ActivatedAt == nil || enrollment.CourseID != session.CourseID {
 		return ErrAttendanceForbidden
 	}
 	joinedAt = joinedAt.UTC()

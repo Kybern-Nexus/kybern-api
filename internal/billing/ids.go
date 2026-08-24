@@ -4,6 +4,8 @@ type PaymentID string
 type TransactionID string
 type ReceiptID string
 type AllocationID string
+type InstallmentPlanID string
+type InstallmentID string
 type UserID string
 type SubjectID string
 
@@ -21,6 +23,14 @@ func validateReceiptID(value ReceiptID) error {
 
 func validateAllocationID(value AllocationID) error {
 	return validateUUID("allocation_id", string(value))
+}
+
+func validateInstallmentPlanID(value InstallmentPlanID) error {
+	return validateUUID("installment_plan_id", string(value))
+}
+
+func validateInstallmentID(value InstallmentID) error {
+	return validateUUID("installment_id", string(value))
 }
 
 func validateUserID(value UserID) error {

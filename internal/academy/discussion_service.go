@@ -470,10 +470,11 @@ func (service *DiscussionService) authorize(ctx context.Context, actor UserID, c
 	if err != nil {
 		return DiscussionAccess{}, ErrDiscussionForbidden
 	}
-	if enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted {
+	if (enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted) ||
+		(enrollment.Status == EnrollmentStatusActive && !enrollment.CanAccess()) {
 		return DiscussionAccess{}, ErrDiscussionForbidden
 	}
-	access := DiscussionAccess{EnrollmentID: &enrollment.ID, CanWrite: enrollment.Status == EnrollmentStatusActive}
+	access := DiscussionAccess{EnrollmentID: &enrollment.ID, CanWrite: enrollment.CanAccess()}
 	if write && !access.CanWrite {
 		return DiscussionAccess{}, ErrDiscussionForbidden
 	}

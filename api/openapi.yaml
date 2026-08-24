@@ -39,6 +39,8 @@ tags:
     description: Authenticated, resumable application and seat-reservation workflows.
   - name: Billing Checkout
     description: Server-priced Paystack checkout initialization for a held seat.
+  - name: Billing Administration
+    description: Permission-scoped, auditable manual settlement operations.
 paths:
   /healthz:
     parameters:
@@ -1309,6 +1311,15 @@ paths:
       operationId: submitApplicationForPayment
       summary: Validate the complete form and hold a bounded seat
       security: [{ sessionCookie: [] }, { applicantCookie: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                paymentPlan: { type: string, enum: [full, installments], default: full }
       responses:
         "200":
           description: The seat is held and payment is the next action.
@@ -1389,6 +1400,83 @@ paths:
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "502":
           description: Paystack rejected the initialization request.
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/installment-checkout:
+    parameters:
+      - name: enrollmentID
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Billing Checkout]
+      operationId: initializeInstallmentCheckout
+      summary: Initialize or resume the next server-priced installment
+      description: The amount is the uncovered cumulative amount of the next scheduled installment; the client cannot choose it.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: A reusable active checkout for the next required installment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckoutSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "502": { description: Paystack rejected the initialization request. }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/billing:
+    parameters:
+      - name: enrollmentID
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+    get:
+      tags: [Billing Checkout]
+      operationId: getEnrollmentBilling
+      summary: Read the authenticated learner's billing schedule and receipts
+      description: Returns server-owned obligation, installment, receipt, and current payment-lock state without provider secrets.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The learner-owned enrollment billing summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnrollmentBillingSuccess" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/billing/manual-payments:
+    parameters:
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Billing Administration]
+      operationId: recordManualPayment
+      summary: Atomically record a verified off-platform payment
+      description: Requires billing.payment.record. The external reference is the idempotency key and the amount cannot exceed the server-side remainder.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManualPaymentRequest"
+      responses:
+        "200":
+          description: The settlement was recorded or replayed idempotently.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManualPaymentSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/billing/webhooks/paystack:
     post:
@@ -2469,7 +2557,7 @@ components:
     Course:
       type: object
       additionalProperties: false
-      required: [id, cohortId, leadInstructorAssignmentId, code, name, description, tuitionAmountMinor, currency, status, createdAt, updatedAt]
+      required: [id, cohortId, leadInstructorAssignmentId, code, name, description, tuitionAmountMinor, currency, installmentTerms, status, createdAt, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
         cohortId: { $ref: "#/components/schemas/UUID" }
@@ -2479,6 +2567,10 @@ components:
         description: { type: string, maxLength: 4000 }
         tuitionAmountMinor: { type: integer, format: int64, minimum: 0, description: NGN minor units (kobo). Public catalog values are always positive. }
         currency: { type: string, const: NGN }
+        installmentTerms:
+          oneOf:
+            - $ref: "#/components/schemas/InstallmentTerms"
+            - type: "null"
         status: { type: string, enum: [draft, published, archived] }
         publishedCurriculumVersionId: { $ref: "#/components/schemas/UUID" }
         createdAt: { type: string, format: date-time }
@@ -2894,11 +2986,12 @@ components:
     Application:
       type: object
       additionalProperties: false
-      required: [id, cohortId, courseId, status, startedAt, updatedAt]
+      required: [id, cohortId, courseId, paymentPlan, status, startedAt, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
         cohortId: { $ref: "#/components/schemas/UUID" }
         courseId: { $ref: "#/components/schemas/UUID" }
+        paymentPlan: { type: string, enum: [full, installments] }
         status: { type: string, enum: [draft, abandoned, payment_pending, seat_confirmed, expired, withdrawn] }
         startedAt: { type: string, format: date-time }
         submittedAt: { type: string, format: date-time }
@@ -2928,10 +3021,11 @@ components:
     Enrollment:
       type: object
       additionalProperties: false
-      required: [id, status, createdAt, updatedAt]
+      required: [id, status, paymentLocked, createdAt, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
         status: { type: string, enum: [pending, active, suspended, completed, cancelled] }
+        paymentLocked: { type: boolean }
         activatedAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -2972,6 +3066,16 @@ components:
         name: { type: string, minLength: 1, maxLength: 160 }
         description: { type: string, maxLength: 4000 }
         tuitionAmountMinor: { type: integer, format: int64, minimum: 1 }
+        installmentTerms: { $ref: "#/components/schemas/InstallmentTerms" }
+    InstallmentTerms:
+      type: object
+      additionalProperties: false
+      required: [initialAmountMinor, count, intervalDays, graceDays]
+      properties:
+        initialAmountMinor: { type: integer, format: int64, minimum: 1 }
+        count: { type: integer, minimum: 2, maximum: 12 }
+        intervalDays: { type: integer, minimum: 7, maximum: 90 }
+        graceDays: { type: integer, minimum: 0, maximum: 30 }
     CreateCurriculumRequest:
       type: object
       additionalProperties: false
@@ -3710,6 +3814,96 @@ components:
             currency: { type: string, const: NGN }
             authorizationUrl: { type: string, format: uri, pattern: "^https://" }
             provider: { type: string, const: paystack }
+    ManualPaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [applicationId, amountMinor, source, externalReference, receivedAt]
+      properties:
+        applicationId: { $ref: "#/components/schemas/UUID" }
+        amountMinor: { type: integer, format: int64, minimum: 1 }
+        source: { type: string, enum: [bank_transfer, cash, pos, other] }
+        externalReference: { type: string, minLength: 1, maxLength: 128, pattern: "^[!-~]+$" }
+        receivedAt: { type: string, format: date-time }
+    ManualPaymentSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [paymentId, transactionId, receiptId, paymentStatus, allocatedAmountMinor, replayed]
+          properties:
+            paymentId: { $ref: "#/components/schemas/UUID" }
+            transactionId: { $ref: "#/components/schemas/UUID" }
+            receiptId: { $ref: "#/components/schemas/UUID" }
+            paymentStatus: { type: string, enum: [partially_paid, paid] }
+            allocatedAmountMinor: { type: integer, format: int64, minimum: 1 }
+            replayed: { type: boolean }
+    EnrollmentBillingSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/EnrollmentBilling" }
+    EnrollmentBilling:
+      type: object
+      additionalProperties: false
+      required: [paymentId, status, amountDueMinor, allocatedAmountMinor, remainingAmountMinor, currency, paymentLocked, paidAt, receipts]
+      properties:
+        paymentId: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [pending, partially_paid, paid, cancelled] }
+        amountDueMinor: { type: integer, format: int64, minimum: 1 }
+        allocatedAmountMinor: { type: integer, format: int64, minimum: 0 }
+        remainingAmountMinor: { type: integer, format: int64, minimum: 0 }
+        currency: { type: string, const: NGN }
+        paymentLocked: { type: boolean }
+        paidAt: { type: [string, "null"], format: date-time }
+        installmentPlan: { $ref: "#/components/schemas/EnrollmentInstallmentPlan" }
+        receipts:
+          type: array
+          items: { $ref: "#/components/schemas/BillingReceipt" }
+    EnrollmentInstallmentPlan:
+      type: object
+      additionalProperties: false
+      required: [id, status, initialAmountMinor, count, intervalDays, graceDays, activatedAt, completedAt, installments]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [pending, active, paid] }
+        initialAmountMinor: { type: integer, format: int64, minimum: 1 }
+        count: { type: integer, minimum: 2, maximum: 12 }
+        intervalDays: { type: integer, minimum: 7, maximum: 90 }
+        graceDays: { type: integer, minimum: 0, maximum: 30 }
+        activatedAt: { type: [string, "null"], format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
+        installments:
+          type: array
+          minItems: 2
+          maxItems: 12
+          items: { $ref: "#/components/schemas/EnrollmentInstallment" }
+    EnrollmentInstallment:
+      type: object
+      additionalProperties: false
+      required: [id, sequence, amountDueMinor, cumulativeDueMinor, status, dueAt, paidAt, overdueAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        sequence: { type: integer, minimum: 1, maximum: 12 }
+        amountDueMinor: { type: integer, format: int64, minimum: 1 }
+        cumulativeDueMinor: { type: integer, format: int64, minimum: 1 }
+        status: { type: string, enum: [scheduled, due, overdue, paid] }
+        dueAt: { type: [string, "null"], format: date-time }
+        paidAt: { type: [string, "null"], format: date-time }
+        overdueAt: { type: [string, "null"], format: date-time }
+    BillingReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, number, amountMinor, currency, issuedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        number: { type: string, minLength: 8, maxLength: 64 }
+        amountMinor: { type: integer, format: int64, minimum: 1 }
+        currency: { type: string, const: NGN }
+        issuedAt: { type: string, format: date-time }
     ApplicantSessionSuccess:
       type: object
       additionalProperties: false

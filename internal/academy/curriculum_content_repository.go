@@ -207,6 +207,7 @@ func (store *PostgreSQLCurriculumContentStore) HasActiveEnrollment(
 		    WHERE user_id = $1::uuid
 		      AND course_id = $2::uuid
 		      AND status = 'active'
+		      AND payment_lock_id IS NULL
 		)`, userID, courseID).Scan(&exists); err != nil {
 		return false, mapAcademyReadError("check active academy enrollment", err)
 	}

@@ -15,6 +15,17 @@ type Database interface {
 }
 
 func NewPostgreSQLHandler(db Database) (*Handler, error) {
+	return newPostgreSQLHandler(db, nil)
+}
+
+func NewPostgreSQLHandlerWithPolicy(db Database, policy InitialAccessPolicy) (*Handler, error) {
+	if policy == nil {
+		return nil, ErrPaidEnrollmentUnavailable
+	}
+	return newPostgreSQLHandler(db, policy)
+}
+
+func newPostgreSQLHandler(db Database, policy InitialAccessPolicy) (*Handler, error) {
 	if db == nil {
 		return nil, ErrPaidEnrollmentUnavailable
 	}
@@ -34,6 +45,9 @@ func NewPostgreSQLHandler(db Database) (*Handler, error) {
 	identityService, err := identity.NewPostgreSQLStudentProvisioningService(db)
 	if err != nil {
 		return nil, err
+	}
+	if policy != nil {
+		return NewHandlerWithPolicy(academyService, identityService, policy)
 	}
 	return NewHandler(academyService, identityService)
 }

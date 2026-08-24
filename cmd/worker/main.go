@@ -13,6 +13,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentnotification"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/installmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/paidenrollment"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
@@ -94,6 +95,11 @@ func main() {
 		logger.Error("application draft retention configuration failed", "error", err)
 		os.Exit(1)
 	}
+	installmentRuntime, err := installmentbilling.NewRuntime(db, logger)
+	if err != nil {
+		logger.Error("installment overdue runtime configuration failed", "error", err)
+		os.Exit(1)
+	}
 
 	logger.Info(
 		"worker started",
@@ -104,7 +110,7 @@ func main() {
 		"application_draft_purge_after", retentionConfig.PurgeAfter,
 	)
 
-	if err := runRuntimes(ctx, runtime, retentionRuntime); err != nil {
+	if err := runRuntimes(ctx, runtime, retentionRuntime, installmentRuntime); err != nil {
 		logger.Error("worker stopped unexpectedly", "error", err)
 		os.Exit(1)
 	}
@@ -154,11 +160,15 @@ func registerHandlers(
 	if db == nil {
 		return errors.New("worker handler database is required")
 	}
-	handler, err := paidenrollment.NewPostgreSQLHandler(db)
+	installments, err := installmentbilling.NewHandler(db)
+	if err != nil {
+		return fmt.Errorf("create installment reconciliation handler: %w", err)
+	}
+	handler, err := paidenrollment.NewPostgreSQLHandlerWithPolicy(db, installments)
 	if err != nil {
 		return fmt.Errorf("create paid enrollment handler: %w", err)
 	}
-	if err := registry.Register(billing.PaymentReceivedEventType, handler); err != nil {
+	if err := registry.Register(billing.PaymentReceivedEventType, sequentialHandlers{installments, handler}); err != nil {
 		return fmt.Errorf("register paid enrollment handler: %w", err)
 	}
 	projection, err := academy.NewNotificationProjectionHandler(db)

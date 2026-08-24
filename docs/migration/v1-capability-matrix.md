@@ -21,8 +21,8 @@ code is written.
 | Break-It Labs | Academy | Preserve course-scoped challenge state and a closed public winner showcase; replace public active solutions, mutable submissions, and winner toggles with immutable revisions, reviews, and awards (ACY-005) |
 | Discussion threads and replies | Academy | Re-scope global V1 threads to an explicit course; preserve authorship and safe media metadata, migrate reactions to idempotent closed-set rows, translate text mentions to validated Identity IDs where unambiguous, and convert mutable endorsements/deletes to immutable awards and soft moderation (ACY-006) |
 | Notifications | Academy/Platform | Preserve unread state; delivery history requires separate review |
-| Student billing | Billing | Transform balances and installment rules |
-| Payment history | Billing | Reconcile by gateway reference, amount, currency, and status |
+| Student billing | Billing | Replace V1's hard-coded initial amount, 30-day schedule, mutable balance, and single mixed lock/status field with course-configured terms, one immutable obligation, cumulative installments, retained payment-lock history, and an ownership-checked learner projection (ACY-008) |
+| Payment history | Billing | Reconcile by gateway reference, amount, currency, and status; import manual settlements with stable external idempotency references and recorder evidence, never as direct balance updates (ACY-008) |
 | Waitlist transactions | Billing | Attach to Academy waitlist records |
 | Paystack webhook processing | Billing | Add receipt deduplication and idempotent processing |
 | Capstones and graduation | Academy | Preserve review status, feedback, and history |

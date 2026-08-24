@@ -49,6 +49,53 @@ func TestPaymentInitializationCreatesProviderCheckoutAndPersistsIt(t *testing.T)
 	}
 }
 
+func TestInstallmentInitializationChargesOnlyServerDerivedCollectionAmount(t *testing.T) {
+	store := &initializationStoreStub{findPaymentErr: ErrPaymentNotFound, findCheckoutErr: ErrCheckoutNotFound}
+	provider := &providerInitializerStub{}
+	service, err := NewPaymentInitializationService(
+		store,
+		provider,
+		&billingIDGeneratorStub{ids: []string{
+			initializationPaymentID, initializationTransactionID,
+			"45000000-0000-4000-8000-000000000005",
+			"46000000-0000-4000-8000-000000000006",
+			"47000000-0000-4000-8000-000000000007",
+			"48000000-0000-4000-8000-000000000008",
+		}},
+		fixedBillingClock{at: initializationTestTime()},
+	)
+	if err != nil {
+		t.Fatalf("NewPaymentInitializationService() error = %v", err)
+	}
+	initial := mustInitializationMoney(t, 10_000_000)
+	result, err := service.Initialize(context.Background(), InitializePaymentInput{
+		PayerUserID: UserID(initializationPayerID), SubjectID: SubjectID(initializationSubjectID),
+		CustomerEmail: "applicant@example.com", AmountDue: mustInitializationMoney(t, 25_000_000),
+		CollectionAmount: initial,
+		InstallmentTerms: &InstallmentPlanTerms{
+			InitialAmount: initial, Count: 3, IntervalDays: 30, GraceDays: 3,
+			CohortStartsAt: initializationTestTime().Add(24 * time.Hour),
+		},
+	})
+	if err != nil {
+		t.Fatalf("Initialize() error = %v", err)
+	}
+	if provider.request.Amount.MinorUnits != 10_000_000 || result.Transaction.Amount.MinorUnits != 10_000_000 ||
+		result.Payment.AmountDue.MinorUnits != 25_000_000 {
+		t.Fatalf("provider/transaction/obligation amounts = %d/%d/%d", provider.request.Amount.MinorUnits, result.Transaction.Amount.MinorUnits, result.Payment.AmountDue.MinorUnits)
+	}
+	invalid := result
+	invalid.Transaction.Amount.MinorUnits++
+	if err := invalid.Validate(); !errors.Is(err, ErrInvalidModel) {
+		t.Fatalf("mismatched initial transaction error = %v", err)
+	}
+	invalid = result
+	invalid.Installments[1].CumulativeDueMinor++
+	if err := invalid.Validate(); !errors.Is(err, ErrInvalidModel) {
+		t.Fatalf("mismatched schedule cumulative error = %v", err)
+	}
+}
+
 func TestPaymentInitializationReusesActiveCheckoutWithoutCallingProvider(t *testing.T) {
 	existing := newTestPaymentInitialization(t)
 	store := &initializationStoreStub{payment: existing.Payment, checkout: existing}

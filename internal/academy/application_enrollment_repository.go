@@ -40,6 +40,7 @@ const applicationProjection = `
     cohort_id::text,
     course_id::text,
     applicant_user_id::text,
+    payment_plan,
     status,
     started_at,
     submitted_at,
@@ -55,6 +56,7 @@ const qualifiedApplicationProjection = `
     application.cohort_id::text,
     application.course_id::text,
     application.applicant_user_id::text,
+    application.payment_plan,
     application.status,
     application.started_at,
     application.submitted_at,
@@ -100,6 +102,7 @@ const enrollmentProjection = `
     cohort_id::text,
     course_id::text,
     user_id::text,
+    payment_lock_id::text,
     status,
     status_changed_at,
     activated_at,
@@ -238,12 +241,12 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplicationDraft(
 		var insertErr error
 		stored.Application, insertErr = scanApplication(tx.QueryRow(ctx, `
 			INSERT INTO academy.applications (
-			    id, cohort_id, course_id, applicant_user_id, status, started_at,
+			    id, cohort_id, course_id, applicant_user_id, payment_plan, status, started_at,
 			    submitted_at, abandoned_at, payment_confirmed_at, expired_at, withdrawn_at, created_at, updated_at
-			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 			RETURNING `+applicationProjection,
 			draft.Application.ID, draft.Application.CohortID, draft.Application.CourseID,
-			draft.Application.ApplicantUserID, draft.Application.Status, draft.Application.StartedAt,
+			draft.Application.ApplicantUserID, draft.Application.PaymentPlan, draft.Application.Status, draft.Application.StartedAt,
 			draft.Application.SubmittedAt, draft.Application.AbandonedAt, draft.Application.PaymentConfirmedAt, draft.Application.ExpiredAt,
 			draft.Application.WithdrawnAt, draft.Application.CreatedAt, draft.Application.UpdatedAt,
 		))
@@ -1160,17 +1163,17 @@ func updateApplicationRow(
 ) (Application, error) {
 	stored, err := scanApplication(tx.QueryRow(ctx, `
 		UPDATE academy.applications
-		SET status = $2, submitted_at = $3, abandoned_at = $4, payment_confirmed_at = $5, expired_at = $6,
-		    withdrawn_at = $7, updated_at = $8
+		SET payment_plan = $2, status = $3, submitted_at = $4, abandoned_at = $5, payment_confirmed_at = $6, expired_at = $7,
+		    withdrawn_at = $8, updated_at = $9
 		WHERE id = $1::uuid
-		  AND cohort_id = $9::uuid
-		  AND course_id = $10::uuid
-		  AND applicant_user_id = $11::uuid
-		  AND started_at = $12
-		  AND created_at = $13
-		  AND updated_at = $14
+		  AND cohort_id = $10::uuid
+		  AND course_id = $11::uuid
+		  AND applicant_user_id = $12::uuid
+		  AND started_at = $13
+		  AND created_at = $14
+		  AND updated_at = $15
 		RETURNING `+applicationProjection,
-		application.ID, application.Status, application.SubmittedAt, application.AbandonedAt, application.PaymentConfirmedAt,
+		application.ID, application.PaymentPlan, application.Status, application.SubmittedAt, application.AbandonedAt, application.PaymentConfirmedAt,
 		application.ExpiredAt, application.WithdrawnAt, application.UpdatedAt, application.CohortID,
 		application.CourseID, application.ApplicantUserID,
 		application.StartedAt, application.CreatedAt, expectedUpdatedAt,
@@ -1256,17 +1259,17 @@ func insertEnrollmentRow(
 ) (Enrollment, error) {
 	return scanEnrollment(tx.QueryRow(ctx, `
 		INSERT INTO academy.enrollments (
-		    id, application_id, cohort_id, course_id, user_id, status,
+		    id, application_id, cohort_id, course_id, user_id, payment_lock_id, status,
 		    status_changed_at, activated_at, suspended_at,
 		    suspension_reason, completed_at, cancelled_at,
 		    cancellation_reason, created_at, updated_at
 		) VALUES (
-		    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6,
-		    $7, $8, $9, $10, $11, $12, $13, $14, $15
+		    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7,
+		    $8, $9, $10, $11, $12, $13, $14, $15, $16
 		)
 		RETURNING `+enrollmentProjection,
 		enrollment.ID, enrollment.ApplicationID, enrollment.CohortID,
-		enrollment.CourseID, enrollment.UserID, enrollment.Status,
+		enrollment.CourseID, enrollment.UserID, enrollment.PaymentLockID, enrollment.Status,
 		enrollment.StatusChangedAt, enrollment.ActivatedAt,
 		enrollment.SuspendedAt, enrollment.SuspensionReason,
 		enrollment.CompletedAt, enrollment.CancelledAt,
@@ -1276,10 +1279,10 @@ func insertEnrollmentRow(
 }
 
 func scanApplication(row pgx.Row) (Application, error) {
-	var id, cohortID, courseID, applicantID, status string
+	var id, cohortID, courseID, applicantID, paymentPlan, status string
 	var application Application
 	if err := row.Scan(
-		&id, &cohortID, &courseID, &applicantID, &status,
+		&id, &cohortID, &courseID, &applicantID, &paymentPlan, &status,
 		&application.StartedAt, &application.SubmittedAt, &application.AbandonedAt, &application.PaymentConfirmedAt,
 		&application.ExpiredAt, &application.WithdrawnAt,
 		&application.CreatedAt, &application.UpdatedAt,
@@ -1290,6 +1293,7 @@ func scanApplication(row pgx.Row) (Application, error) {
 	application.CohortID = CohortID(cohortID)
 	application.CourseID = CourseID(courseID)
 	application.ApplicantUserID = UserID(applicantID)
+	application.PaymentPlan = PaymentPlan(paymentPlan)
 	application.Status = ApplicationStatus(status)
 	if err := application.Validate(); err != nil {
 		return Application{}, fmt.Errorf("decode academy application: %w", err)
@@ -1345,9 +1349,10 @@ func scanSeatReservation(row pgx.Row) (SeatReservation, error) {
 
 func scanEnrollment(row pgx.Row) (Enrollment, error) {
 	var id, applicationID, cohortID, courseID, userID, status string
+	var paymentLockID *string
 	var enrollment Enrollment
 	if err := row.Scan(
-		&id, &applicationID, &cohortID, &courseID, &userID, &status,
+		&id, &applicationID, &cohortID, &courseID, &userID, &paymentLockID, &status,
 		&enrollment.StatusChangedAt, &enrollment.ActivatedAt,
 		&enrollment.SuspendedAt, &enrollment.SuspensionReason,
 		&enrollment.CompletedAt, &enrollment.CancelledAt,
@@ -1361,6 +1366,10 @@ func scanEnrollment(row pgx.Row) (Enrollment, error) {
 	enrollment.CohortID = CohortID(cohortID)
 	enrollment.CourseID = CourseID(courseID)
 	enrollment.UserID = UserID(userID)
+	if paymentLockID != nil {
+		value := EnrollmentPaymentLockID(*paymentLockID)
+		enrollment.PaymentLockID = &value
+	}
 	enrollment.Status = EnrollmentStatus(status)
 	if err := enrollment.Validate(); err != nil {
 		return Enrollment{}, fmt.Errorf("decode academy enrollment: %w", err)

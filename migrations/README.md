@@ -71,6 +71,9 @@ Rules:
   mentions, reactions, media metadata, and endorsements.
 - `000021_academy_notifications` adds a durable, preference-aware in-app inbox
   projected idempotently from Academy outbox events.
+- `000022_academy_installment_billing` adds course installment terms,
+  immutable application plan selection, Billing installment schedules and
+  manual-payment audit records, and retained Academy payment-lock history.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -241,6 +244,20 @@ one-way read state, versioned channel preferences, replay idempotency, and
 expiry. In-app categories default on and future email intent defaults off.
 Rolling it back removes only notification rows, preferences, indexes, triggers,
 and enforcement functions.
+
+Migration `000022` keeps the full financial obligation in Billing and adds a
+bounded installment schedule whose minor-unit amounts sum exactly to tuition.
+Course terms and the applicant's pre-submission selection remain in Academy.
+Manual-payment records are immutable and identify the recorder, source,
+external idempotency reference, effective receipt time, and system record time.
+The migration installs the `billing.payment.record` permission catalogue entry
+without granting it to a role, preserving least-privilege deployment bootstrap.
+The enrollment stores only a deferrable pointer to its one current payment lock;
+released lock rows remain historical. Deferred triggers require that pointer to
+match an unreleased lock, while a partial unique index prevents concurrent
+active locks. Rolling the migration back removes these records, triggers, and
+columns and restores the earlier application/course representation without
+touching the core Billing ledger or unrelated Academy data.
 
 ## PostgreSQL validation
 

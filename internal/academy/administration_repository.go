@@ -74,6 +74,11 @@ const courseProjection = `
     name,
     description,
     tuition_amount_minor,
+    installment_enabled,
+    installment_initial_amount_minor,
+    installment_count,
+    installment_interval_days,
+    installment_grace_days,
     status,
     status_changed_at,
     published_curriculum_version_id::text,
@@ -1151,19 +1156,54 @@ func insertCourse(
 	return scanCourse(tx.QueryRow(ctx, `
 		INSERT INTO academy.courses (
 		    id, cohort_id, lead_instructor_assignment_id,
-		    code, name, description, tuition_amount_minor, status, status_changed_at,
+		    code, name, description, tuition_amount_minor,
+		    installment_enabled, installment_initial_amount_minor, installment_count,
+		    installment_interval_days, installment_grace_days,
+		    status, status_changed_at,
 		    published_curriculum_version_id, published_at, archived_at,
 		    created_at, updated_at
 		) VALUES (
-		    $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9,
-		    $10::uuid, $11, $12, $13, $14
+		    $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7,
+		    $8, $9, $10, $11, $12,
+		    $13, $14, $15::uuid, $16, $17, $18, $19
 		)
 		RETURNING `+courseProjection,
 		course.ID, course.CohortID, course.LeadInstructorAssignmentID,
-		course.Code, course.Name, course.Description, course.TuitionAmountMinor, course.Status,
+		course.Code, course.Name, course.Description, course.TuitionAmountMinor,
+		course.InstallmentTerms.Enabled, nullableInstallmentAmount(course.InstallmentTerms),
+		nullableInstallmentCount(course.InstallmentTerms), nullableInstallmentInterval(course.InstallmentTerms),
+		nullableInstallmentGrace(course.InstallmentTerms), course.Status,
 		course.StatusChangedAt, course.PublishedCurriculumVersionID,
 		course.PublishedAt, course.ArchivedAt, course.CreatedAt, course.UpdatedAt,
 	))
+}
+
+func nullableInstallmentAmount(terms CourseInstallmentTerms) any {
+	if !terms.Enabled {
+		return nil
+	}
+	return terms.InitialAmountMinor
+}
+
+func nullableInstallmentCount(terms CourseInstallmentTerms) any {
+	if !terms.Enabled {
+		return nil
+	}
+	return terms.Count
+}
+
+func nullableInstallmentInterval(terms CourseInstallmentTerms) any {
+	if !terms.Enabled {
+		return nil
+	}
+	return terms.IntervalDays
+}
+
+func nullableInstallmentGrace(terms CourseInstallmentTerms) any {
+	if !terms.Enabled {
+		return nil
+	}
+	return terms.GraceDays
 }
 
 func lockCohortStatus(
@@ -1401,10 +1441,13 @@ func scanCohort(row pgx.Row) (Cohort, error) {
 func scanCourse(row pgx.Row) (Course, error) {
 	var id, cohortID, leadID, status string
 	var publishedCurriculumID *string
+	var initialAmount *int64
+	var count, interval, grace *int
 	var course Course
 	if err := row.Scan(
 		&id, &cohortID, &leadID, &course.Code, &course.Name,
-		&course.Description, &course.TuitionAmountMinor, &status, &course.StatusChangedAt,
+		&course.Description, &course.TuitionAmountMinor, &course.InstallmentTerms.Enabled,
+		&initialAmount, &count, &interval, &grace, &status, &course.StatusChangedAt,
 		&publishedCurriculumID, &course.PublishedAt, &course.ArchivedAt,
 		&course.CreatedAt, &course.UpdatedAt,
 	); err != nil {
@@ -1414,6 +1457,12 @@ func scanCourse(row pgx.Row) (Course, error) {
 	course.CohortID = CohortID(cohortID)
 	course.LeadInstructorAssignmentID = CourseInstructorAssignmentID(leadID)
 	course.Status = CourseStatus(status)
+	if course.InstallmentTerms.Enabled && initialAmount != nil && count != nil && interval != nil && grace != nil {
+		course.InstallmentTerms.InitialAmountMinor = *initialAmount
+		course.InstallmentTerms.Count = *count
+		course.InstallmentTerms.IntervalDays = *interval
+		course.InstallmentTerms.GraceDays = *grace
+	}
 	if publishedCurriculumID != nil {
 		value := CurriculumVersionID(*publishedCurriculumID)
 		course.PublishedCurriculumVersionID = &value

@@ -64,6 +64,7 @@ var academyTables = []string{
 	"discussion_reply_revisions",
 	"discussion_thread_revisions",
 	"discussion_threads",
+	"enrollment_payment_locks",
 	"enrollments",
 	"lab_submission_reviews",
 	"lab_submission_revisions",

@@ -228,7 +228,7 @@ func (store *PostgreSQLAssignmentStore) SubmitAssignmentRevision(ctx context.Con
 		if err != nil {
 			return err
 		}
-		if assignment.Status(at) != AssignmentStatusOpen || enrollment.CourseID != assignment.CourseID || enrollment.Status != EnrollmentStatusActive {
+		if assignment.Status(at) != AssignmentStatusOpen || enrollment.CourseID != assignment.CourseID || !enrollment.CanAccess() {
 			return ErrAssignmentConflict
 		}
 		current, findErr := scanAssignmentSubmission(tx.QueryRow(ctx, `SELECT `+assignmentSubmissionProjection+` FROM academy.assignment_submissions WHERE assignment_id=$1::uuid AND enrollment_id=$2::uuid FOR UPDATE`, assignment.ID, enrollment.ID))

@@ -41,9 +41,26 @@ type Identity interface {
 	) (identity.StudentProvisioning, error)
 }
 
+type InitialAccessPolicy interface {
+	ShouldActivate(context.Context, string, billing.PaymentID, billing.PaymentStatus) (bool, error)
+}
+
 type Handler struct {
 	academy  Academy
 	identity Identity
+	policy   InitialAccessPolicy
+}
+
+func NewHandlerWithPolicy(academyService Academy, identityService Identity, policy InitialAccessPolicy) (*Handler, error) {
+	handler, err := NewHandler(academyService, identityService)
+	if err != nil {
+		return nil, err
+	}
+	if policy == nil {
+		return nil, ErrPaidEnrollmentUnavailable
+	}
+	handler.policy = policy
+	return handler, nil
 }
 
 func NewHandler(academyService Academy, identityService Identity) (*Handler, error) {
@@ -64,8 +81,17 @@ func (handler *Handler) Handle(
 	if err != nil {
 		return err
 	}
-	if payload.Purpose != billing.PaymentPurposeAcademyEnrollment ||
-		payload.PaymentStatus == billing.PaymentStatusPartiallyPaid {
+	if payload.Purpose != billing.PaymentPurposeAcademyEnrollment {
+		return nil
+	}
+	activate := payload.PaymentStatus == billing.PaymentStatusPaid
+	if handler.policy != nil {
+		activate, err = handler.policy.ShouldActivate(ctx, event.ID, payload.PaymentID, payload.PaymentStatus)
+		if err != nil {
+			return fmt.Errorf("evaluate initial access payment: %w", err)
+		}
+	}
+	if !activate {
 		return nil
 	}
 	application, enrollment, err := handler.academy.ConfirmApplicationPayment(

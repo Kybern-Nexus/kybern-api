@@ -13,6 +13,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 )
 
@@ -121,6 +122,11 @@ type NotificationUseCases interface {
 
 type EnrollmentCheckoutUseCases interface {
 	Initialize(context.Context, academy.UserID, academy.ApplicationID) (billing.PaymentInitialization, error)
+	InitializeInstallment(context.Context, academy.UserID, academy.EnrollmentID) (billing.PaymentInitialization, error)
+}
+
+type EnrollmentBillingUseCases interface {
+	Get(context.Context, academy.UserID, academy.EnrollmentID) (enrollmentbilling.Summary, error)
 }
 
 type ApplicantAccessUseCases interface {
@@ -135,24 +141,46 @@ type ApplicantAccessDelivery interface {
 	DeliverApplicantAccess(context.Context, identity.ApplicantAccessDelivery) error
 }
 
+type ManualPaymentUseCases interface {
+	Record(context.Context, billing.RecordManualPaymentInput) (billing.ManualPaymentResult, error)
+}
+
 type AcademyAPI struct {
-	logger        *slog.Logger
-	sessions      *SessionMiddleware
-	admin         AcademyAdministrationUseCases
-	applications  AcademyApplicationUseCases
-	catalog       AcademyCatalogUseCases
-	checkout      EnrollmentCheckoutUseCases
-	curriculum    CurriculumContentUseCases
-	classSessions ClassSessionUseCases
-	attendance    AttendanceUseCases
-	assignments   AssignmentUseCases
-	labs          LabUseCases
-	discussions   DiscussionUseCases
-	notifications NotificationUseCases
-	policy        *BrowserPolicy
-	access        ApplicantAccessUseCases
-	delivery      ApplicantAccessDelivery
-	clock         func() time.Time
+	logger         *slog.Logger
+	sessions       *SessionMiddleware
+	admin          AcademyAdministrationUseCases
+	applications   AcademyApplicationUseCases
+	catalog        AcademyCatalogUseCases
+	checkout       EnrollmentCheckoutUseCases
+	billingSummary EnrollmentBillingUseCases
+	curriculum     CurriculumContentUseCases
+	classSessions  ClassSessionUseCases
+	attendance     AttendanceUseCases
+	assignments    AssignmentUseCases
+	labs           LabUseCases
+	discussions    DiscussionUseCases
+	notifications  NotificationUseCases
+	policy         *BrowserPolicy
+	access         ApplicantAccessUseCases
+	delivery       ApplicantAccessDelivery
+	manualPayments ManualPaymentUseCases
+	clock          func() time.Time
+}
+
+func (api *AcademyAPI) ConfigureEnrollmentBilling(service EnrollmentBillingUseCases) error {
+	if api == nil || service == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.billingSummary = service
+	return nil
+}
+
+func (api *AcademyAPI) ConfigureManualPayments(service ManualPaymentUseCases) error {
+	if api == nil || service == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.manualPayments = service
+	return nil
 }
 
 func (api *AcademyAPI) ConfigureNotifications(notifications NotificationUseCases) error {
@@ -302,6 +330,9 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "GET /v1/academy/notification-preferences", http.HandlerFunc(api.getNotificationPreferences), false)
 		api.curriculumRoute(mux, "PUT /v1/academy/notification-preferences", http.HandlerFunc(api.replaceNotificationPreferences), true)
 	}
+	if api.manualPayments != nil {
+		api.route(mux, "POST /v1/admin/billing/manual-payments", http.MethodPost, http.HandlerFunc(api.recordManualPayment), true)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -309,6 +340,10 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/renew", http.HandlerFunc(api.renewApplication), true)
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/withdraw", http.HandlerFunc(api.withdrawApplication), true)
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/checkout", http.HandlerFunc(api.initializeCheckout), true)
+	api.applicationRoute(mux, "POST /v1/academy/enrollments/{enrollmentID}/installment-checkout", http.HandlerFunc(api.initializeInstallmentCheckout), true)
+	if api.billingSummary != nil {
+		api.applicationRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/billing", http.HandlerFunc(api.getEnrollmentBilling), false)
+	}
 	if api.access != nil && api.policy != nil {
 		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/request", api.requestApplicationAccess)
 		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/confirm", api.confirmApplicationAccess)
@@ -330,11 +365,16 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		"/v1/academy/applications/{applicationID}/renew",
 		"/v1/academy/applications/{applicationID}/withdraw",
 		"/v1/academy/applications/{applicationID}/checkout",
+		"/v1/academy/enrollments/{enrollmentID}/installment-checkout",
+		"/v1/admin/billing/manual-payments",
 	} {
 		mux.HandleFunc(path, methodNotAllowed(http.MethodPost))
 	}
 	mux.HandleFunc("/v1/academy/applications/progress", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("/v1/academy/applications/{applicationID}/draft", methodNotAllowed(http.MethodPut))
+	if api.billingSummary != nil {
+		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/billing", methodNotAllowed(http.MethodGet))
+	}
 	if api.curriculum != nil {
 		mux.HandleFunc("/v1/academy/curricula/{versionID}/content", methodNotAllowed(http.MethodGet, http.MethodPut))
 		mux.HandleFunc("/v1/academy/courses/{courseID}/curriculum", methodNotAllowed(http.MethodGet))
@@ -378,6 +418,32 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		mux.HandleFunc("/v1/academy/notification-preferences", methodNotAllowed(http.MethodGet, http.MethodPut))
 	}
 	return nil
+}
+
+type manualPaymentRequest struct {
+	ApplicationID     string    `json:"applicationId"`
+	AmountMinor       int64     `json:"amountMinor"`
+	Source            string    `json:"source"`
+	ExternalReference string    `json:"externalReference"`
+	ReceivedAt        time.Time `json:"receivedAt"`
+}
+
+func (api *AcademyAPI) recordManualPayment(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request manualPaymentRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.manualPayments.Record(r.Context(), billing.RecordManualPaymentInput{ActorID: billing.UserID(actor), SubjectID: billing.SubjectID(request.ApplicationID), Amount: billing.Money{MinorUnits: request.AmountMinor, Currency: billing.CurrencyNGN}, Source: request.Source, ExternalReference: request.ExternalReference, ReceivedAt: request.ReceivedAt})
+	if err != nil {
+		api.writeError(w, r, "record_manual_payment", err)
+		return
+	}
+	api.logMutation(r, "record_manual_payment", actor, "payment_id", result.Payment.ID)
+	WriteSuccess(w, http.StatusOK, map[string]any{"paymentId": result.Payment.ID, "transactionId": result.Transaction.ID, "receiptId": result.Receipt.ID, "paymentStatus": result.Payment.Status, "allocatedAmountMinor": result.Payment.AllocatedAmount.MinorUnits, "replayed": result.Replayed})
 }
 
 func (api *AcademyAPI) curriculumRoute(mux *http.ServeMux, pattern string, handler http.Handler, mutation bool) {
@@ -603,11 +669,26 @@ func (api *AcademyAPI) createCohort(w http.ResponseWriter, r *http.Request) {
 }
 
 type createCourseRequest struct {
-	LeadInstructorUserID string `json:"leadInstructorUserId"`
-	Code                 string `json:"code"`
-	Name                 string `json:"name"`
-	Description          string `json:"description"`
-	TuitionAmountMinor   int64  `json:"tuitionAmountMinor"`
+	LeadInstructorUserID string                   `json:"leadInstructorUserId"`
+	Code                 string                   `json:"code"`
+	Name                 string                   `json:"name"`
+	Description          string                   `json:"description"`
+	TuitionAmountMinor   int64                    `json:"tuitionAmountMinor"`
+	InstallmentTerms     *installmentTermsRequest `json:"installmentTerms,omitempty"`
+}
+
+type installmentTermsRequest struct {
+	InitialAmountMinor int64 `json:"initialAmountMinor"`
+	Count              int   `json:"count"`
+	IntervalDays       int   `json:"intervalDays"`
+	GraceDays          int   `json:"graceDays"`
+}
+
+func (request *installmentTermsRequest) input() academy.CourseInstallmentTerms {
+	if request == nil {
+		return academy.CourseInstallmentTerms{}
+	}
+	return academy.CourseInstallmentTerms{Enabled: true, InitialAmountMinor: request.InitialAmountMinor, Count: request.Count, IntervalDays: request.IntervalDays, GraceDays: request.GraceDays}
 }
 
 func (api *AcademyAPI) createCourse(w http.ResponseWriter, r *http.Request) {
@@ -623,7 +704,7 @@ func (api *AcademyAPI) createCourse(w http.ResponseWriter, r *http.Request) {
 		writeValidation(w)
 		return
 	}
-	course, assignment, err := api.admin.CreateCourse(r.Context(), academy.CreateCourseInput{ActorID: actor, CohortID: academy.CohortID(r.PathValue("cohortID")), LeadInstructor: academy.UserID(req.LeadInstructorUserID), Code: req.Code, Name: req.Name, Description: req.Description, TuitionAmountMinor: req.TuitionAmountMinor})
+	course, assignment, err := api.admin.CreateCourse(r.Context(), academy.CreateCourseInput{ActorID: actor, CohortID: academy.CohortID(r.PathValue("cohortID")), LeadInstructor: academy.UserID(req.LeadInstructorUserID), Code: req.Code, Name: req.Name, Description: req.Description, TuitionAmountMinor: req.TuitionAmountMinor, InstallmentTerms: req.InstallmentTerms.input()})
 	if err != nil {
 		api.writeError(w, r, "create_course", err)
 		return
@@ -1128,7 +1209,13 @@ func (api *AcademyAPI) submitApplication(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	result, err := api.applications.SubmitApplicationForPayment(r.Context(), academy.ApplicationMutationInput{ActorID: actor, ApplicationID: academy.ApplicationID(r.PathValue("applicationID"))})
+	request := struct {
+		PaymentPlan academy.PaymentPlan `json:"paymentPlan"`
+	}{PaymentPlan: academy.PaymentPlanFull}
+	if r.ContentLength != 0 && !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	result, err := api.applications.SubmitApplicationForPayment(r.Context(), academy.ApplicationMutationInput{ActorID: actor, ApplicationID: academy.ApplicationID(r.PathValue("applicationID")), PaymentPlan: request.PaymentPlan})
 	if err != nil {
 		api.writeError(w, r, "submit_application", err)
 		return
@@ -1179,6 +1266,41 @@ func (api *AcademyAPI) initializeCheckout(w http.ResponseWriter, r *http.Request
 	}
 	api.logMutation(r, "initialize_checkout", actor, "application_id", r.PathValue("applicationID"))
 	WriteSuccess(w, http.StatusOK, map[string]any{"paymentId": result.Payment.ID, "transactionId": result.Transaction.ID, "amountMinor": result.Transaction.Amount.MinorUnits, "currency": result.Transaction.Amount.Currency, "authorizationUrl": result.Checkout.AuthorizationURL, "provider": result.Checkout.Provider})
+}
+
+func (api *AcademyAPI) initializeInstallmentCheckout(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	if api.checkout == nil {
+		api.writeError(w, r, "initialize_installment_checkout", enrollmentcheckout.ErrUnavailable)
+		return
+	}
+	result, err := api.checkout.InitializeInstallment(r.Context(), actor, academy.EnrollmentID(r.PathValue("enrollmentID")))
+	if err != nil {
+		api.writeError(w, r, "initialize_installment_checkout", err)
+		return
+	}
+	api.logMutation(r, "initialize_installment_checkout", actor, "enrollment_id", r.PathValue("enrollmentID"))
+	WriteSuccess(w, http.StatusOK, map[string]any{"paymentId": result.Payment.ID, "transactionId": result.Transaction.ID, "amountMinor": result.Transaction.Amount.MinorUnits, "currency": result.Transaction.Amount.Currency, "authorizationUrl": result.Checkout.AuthorizationURL, "provider": result.Checkout.Provider})
+}
+
+func (api *AcademyAPI) getEnrollmentBilling(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	if api.billingSummary == nil {
+		api.writeError(w, r, "get_enrollment_billing", enrollmentbilling.ErrUnavailable)
+		return
+	}
+	result, err := api.billingSummary.Get(r.Context(), actor, academy.EnrollmentID(r.PathValue("enrollmentID")))
+	if err != nil {
+		api.writeError(w, r, "get_enrollment_billing", err)
+		return
+	}
+	WriteSuccess(w, http.StatusOK, enrollmentBillingResponse(result))
 }
 
 type AssignmentDraftRequest struct {
@@ -1677,9 +1799,9 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
 	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden), errors.Is(err, enrollmentbilling.ErrForbidden), errors.Is(err, billing.ErrManualPaymentForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrDiscussionConflict), errors.Is(err, academy.ErrNotificationConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrDiscussionConflict), errors.Is(err, academy.ErrNotificationConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, enrollmentbilling.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict), errors.Is(err, billing.ErrManualPaymentConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})
@@ -1697,7 +1819,54 @@ func cohortResponse(value academy.Cohort) map[string]any {
 	return map[string]any{"id": value.ID, "code": value.Code, "name": value.Name, "description": value.Description, "status": value.Status, "capacity": value.Capacity, "applicationsOpenAt": value.ApplicationsOpenAt, "applicationsCloseAt": value.ApplicationsCloseAt, "startsAt": value.StartsAt, "endsAt": value.EndsAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
 }
 func courseResponse(value academy.Course) map[string]any {
-	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "leadInstructorAssignmentId": value.LeadInstructorAssignmentID, "code": value.Code, "name": value.Name, "description": value.Description, "tuitionAmountMinor": value.TuitionAmountMinor, "currency": billing.CurrencyNGN, "status": value.Status, "publishedCurriculumVersionId": value.PublishedCurriculumVersionID, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+	var terms any
+	if value.InstallmentTerms.Enabled {
+		terms = map[string]any{"initialAmountMinor": value.InstallmentTerms.InitialAmountMinor, "count": value.InstallmentTerms.Count, "intervalDays": value.InstallmentTerms.IntervalDays, "graceDays": value.InstallmentTerms.GraceDays}
+	}
+	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "leadInstructorAssignmentId": value.LeadInstructorAssignmentID, "code": value.Code, "name": value.Name, "description": value.Description, "tuitionAmountMinor": value.TuitionAmountMinor, "currency": billing.CurrencyNGN, "installmentTerms": terms, "status": value.Status, "publishedCurriculumVersionId": value.PublishedCurriculumVersionID, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+}
+
+func enrollmentBillingResponse(value enrollmentbilling.Summary) map[string]any {
+	payment := value.Billing.Payment
+	response := map[string]any{
+		"paymentId":            payment.ID,
+		"status":               payment.Status,
+		"amountDueMinor":       payment.AmountDue.MinorUnits,
+		"allocatedAmountMinor": payment.AllocatedAmount.MinorUnits,
+		"remainingAmountMinor": value.Billing.Remaining.MinorUnits,
+		"currency":             payment.AmountDue.Currency,
+		"paymentLocked":        value.PaymentLocked,
+		"paidAt":               payment.PaidAt,
+	}
+	if value.Billing.Plan != nil {
+		plan := value.Billing.Plan
+		installments := make([]any, 0, len(value.Billing.Installments))
+		for _, installment := range value.Billing.Installments {
+			installments = append(installments, map[string]any{
+				"id": installment.ID, "sequence": installment.Sequence,
+				"amountDueMinor":     installment.AmountDue.MinorUnits,
+				"cumulativeDueMinor": installment.CumulativeDueMinor,
+				"status":             installment.Status, "dueAt": installment.DueAt,
+				"paidAt": installment.PaidAt, "overdueAt": installment.OverdueAt,
+			})
+		}
+		response["installmentPlan"] = map[string]any{
+			"id": plan.ID, "status": plan.Status, "initialAmountMinor": plan.InitialAmount.MinorUnits,
+			"count": plan.Count, "intervalDays": plan.IntervalDays, "graceDays": plan.GraceDays,
+			"activatedAt": plan.ActivatedAt, "completedAt": plan.CompletedAt,
+			"installments": installments,
+		}
+	}
+	receipts := make([]any, 0, len(value.Billing.Receipts))
+	for _, receipt := range value.Billing.Receipts {
+		receipts = append(receipts, map[string]any{
+			"id": receipt.ID, "number": receipt.Number,
+			"amountMinor": receipt.Amount.MinorUnits, "currency": receipt.Amount.Currency,
+			"issuedAt": receipt.IssuedAt,
+		})
+	}
+	response["receipts"] = receipts
+	return response
 }
 func assignmentResponse(value academy.CourseInstructorAssignment) map[string]any {
 	return map[string]any{"id": value.ID, "courseId": value.CourseID, "instructorUserId": value.InstructorUserID, "role": value.Role, "assignedAt": value.AssignedAt}
@@ -1906,7 +2075,7 @@ func reviewResponse(value academy.CurriculumReview) map[string]any {
 	return map[string]any{"id": value.ID, "curriculumVersionId": value.CurriculumVersionID, "decision": value.Decision, "reviewerUserId": value.ReviewerUserID, "feedback": value.Feedback, "decidedAt": value.DecidedAt}
 }
 func applicationResponse(value academy.Application) map[string]any {
-	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "courseId": value.CourseID, "status": value.Status, "startedAt": value.StartedAt, "submittedAt": value.SubmittedAt, "paymentConfirmedAt": value.PaymentConfirmedAt, "expiredAt": value.ExpiredAt, "withdrawnAt": value.WithdrawnAt, "updatedAt": value.UpdatedAt}
+	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "courseId": value.CourseID, "paymentPlan": value.PaymentPlan, "status": value.Status, "startedAt": value.StartedAt, "submittedAt": value.SubmittedAt, "paymentConfirmedAt": value.PaymentConfirmedAt, "expiredAt": value.ExpiredAt, "withdrawnAt": value.WithdrawnAt, "updatedAt": value.UpdatedAt}
 }
 func profileResponse(value academy.ApplicationProfile) map[string]any {
 	return map[string]any{"firstName": value.FirstName, "lastName": value.LastName, "phone": value.Phone, "currentRole": value.CurrentRole, "learningGoal": value.LearningGoal, "experienceLevel": value.ExperienceLevel, "hasLaptop": value.HasLaptop, "updatedAt": value.UpdatedAt}
@@ -1915,7 +2084,7 @@ func reservationResponse(value academy.SeatReservation) map[string]any {
 	return map[string]any{"id": value.ID, "status": value.Status, "reservedAt": value.ReservedAt, "expiresAt": value.ExpiresAt, "confirmedAt": value.ConfirmedAt, "expiredAt": value.ExpiredAt, "releasedAt": value.ReleasedAt}
 }
 func enrollmentResponse(value academy.Enrollment) map[string]any {
-	return map[string]any{"id": value.ID, "status": value.Status, "activatedAt": value.ActivatedAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+	return map[string]any{"id": value.ID, "status": value.Status, "paymentLocked": value.PaymentLockID != nil, "activatedAt": value.ActivatedAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
 }
 func progressResponse(value academy.ApplicationProgress) map[string]any {
 	result := map[string]any{"application": applicationResponse(value.Application), "profile": profileResponse(value.Profile), "missingFields": value.MissingFields, "nextAction": value.NextAction}

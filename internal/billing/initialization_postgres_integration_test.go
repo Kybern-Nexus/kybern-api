@@ -105,7 +105,43 @@ func TestPaymentInitializationLifecycleAgainstPostgreSQL(t *testing.T) {
 	}
 }
 
-func newPaystackTestClient(t *testing.T, calls *atomic.Int32) *paystack.Client {
+func TestInstallmentInitializationAgainstPostgreSQL(t *testing.T) {
+	testDatabase := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
+	pool := testDatabase.OpenPool(t)
+	var calls atomic.Int32
+	service, err := billing.NewPostgreSQLPaymentInitializationService(pool, newPaystackTestClient(t, &calls, "10000000"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	input := paymentInitializationInput(t, "65000000-0000-4000-8000-000000000005", "66000000-0000-4000-8000-000000000006", "installment@example.com")
+	input.CollectionAmount = billing.Money{MinorUnits: 10_000_000, Currency: billing.CurrencyNGN}
+	input.InstallmentTerms = &billing.InstallmentPlanTerms{InitialAmount: input.CollectionAmount, Count: 3, IntervalDays: 30, GraceDays: 3, CohortStartsAt: now.Add(24 * time.Hour)}
+	result, err := service.Initialize(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Transaction.Amount.MinorUnits != 10_000_000 {
+		t.Fatalf("transaction amount=%d", result.Transaction.Amount.MinorUnits)
+	}
+	var plans, installments int
+	var sum, final int64
+	if err := pool.QueryRow(context.Background(), `SELECT COUNT(DISTINCT plan.id),COUNT(installment.id),SUM(installment.amount_due_minor),MAX(installment.cumulative_due_minor) FROM billing.installment_plans plan JOIN billing.installments installment ON installment.plan_id=plan.id WHERE plan.payment_id=$1::uuid`, result.Payment.ID).Scan(&plans, &installments, &sum, &final); err != nil {
+		t.Fatal(err)
+	}
+	if plans != 1 || installments != 3 || sum != 25_000_000 || final != 25_000_000 {
+		t.Fatalf("plan rows=%d/%d sum=%d final=%d", plans, installments, sum, final)
+	}
+	resumed, err := service.Initialize(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Transaction.ID != result.Transaction.ID || calls.Load() != 1 {
+		t.Fatalf("resume=%+v calls=%d", resumed, calls.Load())
+	}
+}
+
+func newPaystackTestClient(t *testing.T, calls *atomic.Int32, expectedAmounts ...string) *paystack.Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Bearer sk_test_integration-only" {
@@ -123,6 +159,9 @@ func newPaystackTestClient(t *testing.T, calls *atomic.Int32) *paystack.Client {
 			return
 		}
 		call := calls.Add(1)
+		if index := int(call) - 1; index < len(expectedAmounts) && payload.Amount != expectedAmounts[index] {
+			t.Errorf("Paystack amount = %q, want %q", payload.Amount, expectedAmounts[index])
+		}
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(writer, `{
 			"status":true,

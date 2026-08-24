@@ -193,6 +193,15 @@ Settlement mutations, the webhook receipt, and this outbox row commit in one
 PostgreSQL transaction. A failed event insert rolls the settlement back; a
 successfully recorded webhook replay returns without publishing another event.
 
+### Installment overdue payload
+
+`billing.installment.overdue.v1` uses the installment ID as its event subject.
+Its bounded payload contains `installmentId`, `applicationId`, `enrollmentId`,
+and `lockedAt`. The event is enqueued in the same transaction that marks the
+installment overdue and, when required, creates the enrollment's current
+payment lock. It contains no learner profile, balance, provider reference,
+checkout secret, or manual-payment evidence.
+
 ## Consulting Events
 
 | Event | Purpose |
