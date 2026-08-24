@@ -20,6 +20,7 @@ const (
 
 const capstoneProjection = `id::text,enrollment_id::text,cohort_id::text,course_id::text,user_id::text,title,description,architecture_diagram_url,live_demo_url,repository_url,linkedin_url,github_url,status,revision_count,current_revision_id::text,submitted_at,reviewed_at,created_at,updated_at`
 const alumniProjection = `id::text,graduation_id::text,enrollment_id::text,cohort_id::text,course_id::text,user_id::text,slug,display_name,cohort_name,course_name,capstone_title,capstone_description,architecture_diagram_url,live_demo_url,repository_url,linkedin_url,github_url,status,unpublished_reason,unpublished_by_user_id::text,unpublished_at,created_at,updated_at`
+const graduationProjection = `id::text,capstone_id::text,revision_id::text,enrollment_id::text,cohort_id::text,course_id::text,user_id::text,approved_by_user_id::text,approved_at`
 
 type PostgreSQLCapstoneStore struct {
 	db          AdministrationDatabase
@@ -165,6 +166,8 @@ func (store *PostgreSQLCapstoneStore) GraduationProfileContext(ctx context.Conte
 
 func (store *PostgreSQLCapstoneStore) ApproveGraduation(ctx context.Context, value Capstone, review CapstoneReview, enrollment Enrollment, graduation Graduation, alumni AlumniProfile, expectedCapstone, expectedEnrollment time.Time) (Capstone, Graduation, AlumniProfile, error) {
 	var stored Capstone
+	var storedGraduation Graduation
+	var storedAlumni AlumniProfile
 	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
 		var status string
 		var lockID *string
@@ -190,10 +193,12 @@ func (store *PostgreSQLCapstoneStore) ApproveGraduation(ctx context.Context, val
 		if _, err := updateDisciplineEnrollment(ctx, tx, enrollment, expectedEnrollment); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO academy.graduations (id,capstone_id,revision_id,enrollment_id,cohort_id,course_id,user_id,approved_by_user_id,approved_at) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,$8::uuid,$9)`, graduation.ID, graduation.CapstoneID, graduation.RevisionID, graduation.EnrollmentID, graduation.CohortID, graduation.CourseID, graduation.UserID, graduation.ApprovedByUserID, graduation.ApprovedAt); err != nil {
+		storedGraduation, err = scanGraduation(tx.QueryRow(ctx, `INSERT INTO academy.graduations (id,capstone_id,revision_id,enrollment_id,cohort_id,course_id,user_id,approved_by_user_id,approved_at) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,$8::uuid,$9) RETURNING `+graduationProjection, graduation.ID, graduation.CapstoneID, graduation.RevisionID, graduation.EnrollmentID, graduation.CohortID, graduation.CourseID, graduation.UserID, graduation.ApprovedByUserID, graduation.ApprovedAt))
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO academy.alumni_profiles (id,graduation_id,enrollment_id,cohort_id,course_id,user_id,slug,display_name,cohort_name,course_name,capstone_title,capstone_description,architecture_diagram_url,live_demo_url,repository_url,linkedin_url,github_url,status,unpublished_reason,unpublished_by_user_id,unpublished_at,created_at,updated_at) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'',NULL,NULL,$19,$19)`, alumni.ID, alumni.GraduationID, alumni.EnrollmentID, alumni.CohortID, alumni.CourseID, alumni.UserID, alumni.Slug, alumni.DisplayName, alumni.CohortName, alumni.CourseName, alumni.CapstoneTitle, alumni.CapstoneDescription, alumni.ArchitectureDiagramURL, alumni.LiveDemoURL, alumni.RepositoryURL, alumni.LinkedInURL, alumni.GitHubURL, alumni.Status, alumni.CreatedAt); err != nil {
+		storedAlumni, err = scanAlumni(tx.QueryRow(ctx, `INSERT INTO academy.alumni_profiles (id,graduation_id,enrollment_id,cohort_id,course_id,user_id,slug,display_name,cohort_name,course_name,capstone_title,capstone_description,architecture_diagram_url,live_demo_url,repository_url,linkedin_url,github_url,status,unpublished_reason,unpublished_by_user_id,unpublished_at,created_at,updated_at) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'',NULL,NULL,$19,$19) RETURNING `+alumniProjection, alumni.ID, alumni.GraduationID, alumni.EnrollmentID, alumni.CohortID, alumni.CourseID, alumni.UserID, alumni.Slug, alumni.DisplayName, alumni.CohortName, alumni.CourseName, alumni.CapstoneTitle, alumni.CapstoneDescription, alumni.ArchitectureDiagramURL, alumni.LiveDemoURL, alumni.RepositoryURL, alumni.LinkedInURL, alumni.GitHubURL, alumni.Status, alumni.CreatedAt))
+		if err != nil {
 			return err
 		}
 		if err := enqueueDisciplineEnrollmentStatus(ctx, tx, enrollment, graduation.ApprovedByUserID); err != nil {
@@ -202,12 +207,12 @@ func (store *PostgreSQLCapstoneStore) ApproveGraduation(ctx context.Context, val
 		if err := enqueueCapstoneEvent(ctx, tx, stored, AcademyCapstoneReviewedEventType, "capstone_reviewed", review.ReviewerUserID, &review, review.DecidedAt); err != nil {
 			return err
 		}
-		return enqueueGraduationEvent(ctx, tx, graduation, alumni)
+		return enqueueGraduationEvent(ctx, tx, storedGraduation, storedAlumni)
 	})
 	if err != nil {
 		return Capstone{}, Graduation{}, AlumniProfile{}, mapCapstoneWriteError("approve graduation", err)
 	}
-	return stored, graduation, alumni, nil
+	return stored, storedGraduation, storedAlumni, nil
 }
 
 func (store *PostgreSQLCapstoneStore) ListPublishedAlumni(ctx context.Context, limit, offset int) ([]AlumniProfile, int, error) {
@@ -338,6 +343,18 @@ func scanAlumni(row pgx.Row) (AlumniProfile, error) {
 		id := UserID(*unpublishedBy)
 		value.UnpublishedByUserID = &id
 	}
+	return value, nil
+}
+
+func scanGraduation(row pgx.Row) (Graduation, error) {
+	var value Graduation
+	var id, capstoneID, revisionID, enrollmentID, cohortID, courseID, userID, approverID string
+	if err := row.Scan(&id, &capstoneID, &revisionID, &enrollmentID, &cohortID, &courseID, &userID, &approverID, &value.ApprovedAt); err != nil {
+		return Graduation{}, err
+	}
+	value.ID, value.CapstoneID, value.RevisionID = GraduationID(id), CapstoneID(capstoneID), CapstoneRevisionID(revisionID)
+	value.EnrollmentID, value.CohortID, value.CourseID = EnrollmentID(enrollmentID), CohortID(cohortID), CourseID(courseID)
+	value.UserID, value.ApprovedByUserID = UserID(userID), UserID(approverID)
 	return value, nil
 }
 func capstoneArgs(value Capstone) []any {
