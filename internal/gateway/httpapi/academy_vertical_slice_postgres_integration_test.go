@@ -131,6 +131,13 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	if err := api.ConfigureCapstones(capstones); err != nil {
 		t.Fatalf("ConfigureCapstones() error = %v", err)
 	}
+	reporting, err := academy.NewPostgreSQLReportingService(db, identityPort)
+	if err != nil {
+		t.Fatalf("reporting service: %v", err)
+	}
+	if err := api.ConfigureReporting(reporting); err != nil {
+		t.Fatalf("ConfigureReporting() error = %v", err)
+	}
 	delivery := newIdentityE2EDelivery()
 	if err := api.ConfigureApplicantAccess(policy, access, delivery); err != nil {
 		t.Fatalf("ConfigureApplicantAccess() error = %v", err)
@@ -318,6 +325,22 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	missingProfile := serveAcademyRequest(t, mux, http.MethodGet, "/v1/academy/alumni/"+slug, "", nil, "")
 	if missingProfile.Code != http.StatusNotFound {
 		t.Fatalf("unpublished alumni lookup = %d %s", missingProfile.Code, missingProfile.Body.String())
+	}
+	overview := serveAcademyRequest(t, mux, http.MethodGet, "/v1/admin/academy/reports/overview?limit=20&offset=0", "", adminCookie, "")
+	if overview.Code != http.StatusOK || !strings.Contains(overview.Body.String(), `"courses":1`) || !strings.Contains(overview.Body.String(), `"applications":1`) || !strings.Contains(overview.Body.String(), `"graduations":1`) {
+		t.Fatalf("Academy report overview HTTP = %d %s", overview.Code, overview.Body.String())
+	}
+	courseReport := serveAcademyRequest(t, mux, http.MethodGet, "/v1/admin/academy/reports/courses/"+string(course.ID), "", adminCookie, "")
+	if courseReport.Code != http.StatusOK || !strings.Contains(courseReport.Body.String(), `"name":"DevOps Engineering"`) || !strings.Contains(courseReport.Body.String(), `"completedEnrollments":1`) {
+		t.Fatalf("Academy course report HTTP = %d %s", courseReport.Code, courseReport.Body.String())
+	}
+	enrollmentReports := serveAcademyRequest(t, mux, http.MethodGet, "/v1/admin/academy/reports/courses/"+string(course.ID)+"/enrollments?status=completed", "", adminCookie, "")
+	if enrollmentReports.Code != http.StatusOK || !strings.Contains(enrollmentReports.Body.String(), `"displayName":"Ada Lovelace"`) || strings.Contains(enrollmentReports.Body.String(), "+2348000000000") || strings.Contains(enrollmentReports.Body.String(), "Run reliable systems") {
+		t.Fatalf("Academy enrollment reports HTTP = %d %s", enrollmentReports.Code, enrollmentReports.Body.String())
+	}
+	enrollmentReport := serveAcademyRequest(t, mux, http.MethodGet, "/v1/admin/academy/reports/enrollments/"+string(activeEnrollment.ID), "", adminCookie, "")
+	if enrollmentReport.Code != http.StatusOK || !strings.Contains(enrollmentReport.Body.String(), `"graduated":true`) || !strings.Contains(enrollmentReport.Body.String(), `"capstoneStatus":"approved"`) {
+		t.Fatalf("Academy enrollment report HTTP = %d %s", enrollmentReport.Code, enrollmentReport.Body.String())
 	}
 }
 

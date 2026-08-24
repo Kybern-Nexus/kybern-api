@@ -105,6 +105,7 @@ func assertAcademyStorage(
 	}
 	assertAcademyColumnShapes(t, ctx, database)
 	assertAcademyIndexes(t, ctx, database)
+	assertAcademyReportingViews(t, ctx, database, true)
 	assertAcademyDeferredIntegrity(t, ctx, database)
 	assertAcademyDoesNotReferenceAuth(t, ctx, database)
 }
@@ -205,8 +206,10 @@ func assertAcademyIndexes(
 		"idx_applications_cohort_status",
 		"idx_applications_course_status",
 		"idx_applications_inactive_drafts",
+		"idx_assignment_submissions_course_status",
 		"idx_attendance_records_course_user_joined",
 		"idx_attendance_records_enrollment_session",
+		"idx_capstones_course_status",
 		"idx_cohorts_status_schedule",
 		"idx_course_instructors_course_history",
 		"idx_course_instructors_instructor_active",
@@ -216,8 +219,11 @@ func assertAcademyIndexes(
 		"idx_curriculum_versions_course_status",
 		"idx_curriculum_versions_source",
 		"idx_curriculum_weeks_version",
+		"idx_disciplinary_actions_course_status",
 		"idx_enrollments_cohort_status",
 		"idx_enrollments_course_user_status",
+		"idx_graduations_course_approved",
+		"idx_lab_submissions_course_status",
 		"idx_seat_reservations_active_application",
 		"idx_seat_reservations_billing_event",
 		"idx_seat_reservations_cohort_availability",
@@ -238,6 +244,36 @@ func assertAcademyIndexes(
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Academy indexes = %v, want %v", got, want)
+	}
+}
+
+func assertAcademyReportingViews(t *testing.T, ctx context.Context, database *pgx.Conn, exists bool) {
+	t.Helper()
+	views := []string{"course_administration_reports_v1", "enrollment_administration_reports_v1"}
+	rows, err := database.Query(ctx, `
+		SELECT table_name
+		FROM information_schema.views
+		WHERE table_schema='academy' AND table_name = ANY($1)
+		ORDER BY table_name`, views)
+	if err != nil {
+		t.Fatalf("query Academy reporting views: %v", err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("collect Academy reporting views: %v", err)
+	}
+	wantViews := views
+	wantPermission := 1
+	if !exists {
+		wantViews = nil
+		wantPermission = 0
+	}
+	if !slices.Equal(got, wantViews) {
+		t.Errorf("Academy reporting views = %v, want %v", got, wantViews)
+	}
+	var permission int
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM auth.permissions WHERE permission_key='academy.reporting.read'`).Scan(&permission); err != nil || permission != wantPermission {
+		t.Errorf("Academy reporting permission count = %d, want %d, error = %v", permission, wantPermission, err)
 	}
 }
 
