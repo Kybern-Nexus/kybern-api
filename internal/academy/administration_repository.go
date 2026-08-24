@@ -1683,6 +1683,8 @@ type administrationEventPayload struct {
 	DiscussionReplyID         *DiscussionReplyID              `json:"discussionReplyId,omitempty"`
 	DiscussionReactionID      *DiscussionReactionID           `json:"discussionReactionId,omitempty"`
 	DiscussionEndorsementID   *DiscussionEndorsementID        `json:"discussionEndorsementId,omitempty"`
+	DisciplinaryActionID      *DisciplinaryActionID           `json:"disciplinaryActionId,omitempty"`
+	DisciplinaryActionType    string                          `json:"disciplinaryActionType,omitempty"`
 }
 
 func enqueueAcademyAdministrationEvent(

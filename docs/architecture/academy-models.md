@@ -291,17 +291,18 @@ access:
 ```text
 pending -> active -> completed
    |          |  \
-   |          v   +--> cancelled
-   |       suspended
-   |          |
-   |          +--> active
+   |          |   +--> cancelled
+   |          +------> suspended ------> active
+   |          +------> disqualified ---> active
    +-----------------> cancelled
 ```
 
 Only active enrollment permits access to the selected course. Suspension and
 cancellation require bounded operational reasons. Reactivation clears current
 suspension details but retains the original activation timestamp. Completion
-and cancellation are terminal.
+and cancellation are terminal. Disqualification is a distinct disciplinary
+outcome and may be explicitly reversed after an approved appeal or correction;
+it is never represented as ordinary cancellation.
 
 ## Validation and persistence requirements
 
@@ -557,3 +558,33 @@ the installment, lock time, release event, and release time for audit. The
 learner billing read composes ownership from Academy with server-owned Billing
 facts; knowing another enrollment UUID is insufficient to read its balance or
 receipts.
+
+## Disciplinary boundary
+
+ACY-009 scopes discipline to the exact `Enrollment`, not the global Identity
+user. A learner can therefore retain their platform identity and unrelated
+product access while a specific cohort/course record carries a warning,
+probation, suspension, or disqualification. Identity remains responsible only
+for authentication and the `academy.discipline.manage` permission.
+
+`DisciplinaryAction` is the durable ledger. Every row retains the enrollment,
+cohort, course, learner, type, required reason, issuing administrator, and
+timeline. Warnings are permanent recorded evidence. Probation, suspension, and
+disqualification are active until an authorized resolution records its own
+actor and required note. PostgreSQL permits at most one active action of each
+type per enrollment, and optimistic timestamps reject stale resolution.
+Warnings never automatically escalate: suspension and disqualification are
+separate, explicit administrative decisions rather than side effects of a
+counter.
+
+Probation and warnings do not alter course access. Suspension changes the
+enrollment lifecycle to `suspended`; disqualification changes it to the
+distinct `disqualified` state. Resolving either restores `active`, but leaves
+`PaymentLockID` untouched. Consequently access still requires both an active
+disciplinary lifecycle and no Billing-owned payment lock.
+
+The action row, any enrollment transition, and an identifier-only outbox audit
+event commit in one transaction. Operational logs and outbox payloads contain
+identifiers, type, and state but omit the private reason and resolution text.
+Authorized administrators can read an enrollment's history, while a learner
+can read only the history belonging to their own enrollment.

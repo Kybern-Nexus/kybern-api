@@ -145,6 +145,12 @@ type ManualPaymentUseCases interface {
 	Record(context.Context, billing.RecordManualPaymentInput) (billing.ManualPaymentResult, error)
 }
 
+type DisciplineUseCases interface {
+	Issue(context.Context, academy.IssueDisciplinaryActionInput) (academy.DisciplinaryAction, error)
+	Resolve(context.Context, academy.ResolveDisciplinaryActionInput) (academy.DisciplinaryAction, error)
+	List(context.Context, academy.UserID, academy.EnrollmentID, int) ([]academy.DisciplinaryAction, error)
+}
+
 type AcademyAPI struct {
 	logger         *slog.Logger
 	sessions       *SessionMiddleware
@@ -164,6 +170,7 @@ type AcademyAPI struct {
 	access         ApplicantAccessUseCases
 	delivery       ApplicantAccessDelivery
 	manualPayments ManualPaymentUseCases
+	discipline     DisciplineUseCases
 	clock          func() time.Time
 }
 
@@ -180,6 +187,14 @@ func (api *AcademyAPI) ConfigureManualPayments(service ManualPaymentUseCases) er
 		return ErrInvalidAcademyAPI
 	}
 	api.manualPayments = service
+	return nil
+}
+
+func (api *AcademyAPI) ConfigureDiscipline(service DisciplineUseCases) error {
+	if api == nil || service == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.discipline = service
 	return nil
 }
 
@@ -333,6 +348,11 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	if api.manualPayments != nil {
 		api.route(mux, "POST /v1/admin/billing/manual-payments", http.MethodPost, http.HandlerFunc(api.recordManualPayment), true)
 	}
+	if api.discipline != nil {
+		api.route(mux, "POST /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions", http.MethodPost, http.HandlerFunc(api.issueDisciplinaryAction), true)
+		api.route(mux, "POST /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions/{actionID}/resolve", http.MethodPost, http.HandlerFunc(api.resolveDisciplinaryAction), true)
+		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/disciplinary-actions", http.HandlerFunc(api.listDisciplinaryActions), false)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -367,6 +387,8 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		"/v1/academy/applications/{applicationID}/checkout",
 		"/v1/academy/enrollments/{enrollmentID}/installment-checkout",
 		"/v1/admin/billing/manual-payments",
+		"/v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions",
+		"/v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions/{actionID}/resolve",
 	} {
 		mux.HandleFunc(path, methodNotAllowed(http.MethodPost))
 	}
@@ -374,6 +396,9 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	mux.HandleFunc("/v1/academy/applications/{applicationID}/draft", methodNotAllowed(http.MethodPut))
 	if api.billingSummary != nil {
 		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/billing", methodNotAllowed(http.MethodGet))
+	}
+	if api.discipline != nil {
+		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/disciplinary-actions", methodNotAllowed(http.MethodGet))
 	}
 	if api.curriculum != nil {
 		mux.HandleFunc("/v1/academy/curricula/{versionID}/content", methodNotAllowed(http.MethodGet, http.MethodPut))
@@ -1787,6 +1812,103 @@ func decodeAcademyJSON(w http.ResponseWriter, r *http.Request, target any) bool 
 	}
 	return decodeStrictJSON(w, r, target, maximumAcademyRequestBytes)
 }
+
+type issueDisciplinaryActionRequest struct {
+	Type   academy.DisciplinaryActionType `json:"type"`
+	Reason string                         `json:"reason"`
+}
+
+func (api *AcademyAPI) issueDisciplinaryAction(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request issueDisciplinaryActionRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	action, err := api.discipline.Issue(r.Context(), academy.IssueDisciplinaryActionInput{
+		ActorID: actor, EnrollmentID: academy.EnrollmentID(r.PathValue("enrollmentID")),
+		Type: request.Type, Reason: request.Reason,
+	})
+	if err != nil {
+		api.writeError(w, r, "issue_disciplinary_action", err)
+		return
+	}
+	api.logMutation(r, "issue_disciplinary_action", actor, "disciplinary_action_id", action.ID)
+	WriteSuccess(w, http.StatusCreated, disciplinaryActionResponse(action))
+}
+
+type resolveDisciplinaryActionRequest struct {
+	ExpectedUpdatedAt time.Time `json:"expectedUpdatedAt"`
+	ResolutionNote    string    `json:"resolutionNote"`
+}
+
+func (api *AcademyAPI) resolveDisciplinaryAction(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	var request resolveDisciplinaryActionRequest
+	if !decodeAcademyJSON(w, r, &request) {
+		return
+	}
+	action, err := api.discipline.Resolve(r.Context(), academy.ResolveDisciplinaryActionInput{
+		ActorID: actor, EnrollmentID: academy.EnrollmentID(r.PathValue("enrollmentID")),
+		ActionID:          academy.DisciplinaryActionID(r.PathValue("actionID")),
+		ExpectedUpdatedAt: request.ExpectedUpdatedAt, ResolutionNote: request.ResolutionNote,
+	})
+	if err != nil {
+		api.writeError(w, r, "resolve_disciplinary_action", err)
+		return
+	}
+	api.logMutation(r, "resolve_disciplinary_action", actor, "disciplinary_action_id", action.ID)
+	WriteSuccess(w, http.StatusOK, disciplinaryActionResponse(action))
+}
+
+func (api *AcademyAPI) listDisciplinaryActions(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit := 100
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 200 {
+			writeValidation(w)
+			return
+		}
+		limit = value
+	}
+	items, err := api.discipline.List(r.Context(), actor, academy.EnrollmentID(r.PathValue("enrollmentID")), limit)
+	if err != nil {
+		api.writeError(w, r, "list_disciplinary_actions", err)
+		return
+	}
+	result := make([]any, 0, len(items))
+	for _, item := range items {
+		result = append(result, disciplinaryActionResponse(item))
+	}
+	WriteSuccess(w, http.StatusOK, result)
+}
+
+func disciplinaryActionResponse(value academy.DisciplinaryAction) map[string]any {
+	result := map[string]any{
+		"id": value.ID, "enrollmentId": value.EnrollmentID, "cohortId": value.CohortID,
+		"courseId": value.CourseID, "userId": value.UserID, "type": value.Type,
+		"status": value.Status, "reason": value.Reason, "issuedByUserId": value.IssuedByUserID,
+		"issuedAt": value.IssuedAt, "resolutionNote": value.ResolutionNote,
+		"createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt,
+	}
+	if value.ResolvedByUserID != nil {
+		result["resolvedByUserId"] = *value.ResolvedByUserID
+	}
+	if value.ResolvedAt != nil {
+		result["resolvedAt"] = *value.ResolvedAt
+	}
+	return result
+}
+
 func writeValidation(w http.ResponseWriter) {
 	WriteError(w, http.StatusBadRequest, APIError{Code: "VALIDATION_FAILED", Message: "The request is invalid."})
 }
@@ -1797,11 +1919,11 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound):
+	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrEnrollmentNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound), errors.Is(err, academy.ErrDisciplinaryActionNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden), errors.Is(err, enrollmentbilling.ErrForbidden), errors.Is(err, billing.ErrManualPaymentForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrDisciplineForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden), errors.Is(err, enrollmentbilling.ErrForbidden), errors.Is(err, billing.ErrManualPaymentForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
-	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrDiscussionConflict), errors.Is(err, academy.ErrNotificationConflict), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, enrollmentbilling.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict), errors.Is(err, billing.ErrManualPaymentConflict):
+	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrDiscussionConflict), errors.Is(err, academy.ErrNotificationConflict), errors.Is(err, academy.ErrDisciplineConflict), errors.Is(err, academy.ErrConcurrentDisciplineUpdate), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, enrollmentbilling.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict), errors.Is(err, billing.ErrManualPaymentConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})
 	case errors.Is(err, billing.ErrPaymentProviderRejected):
 		WriteError(w, http.StatusBadGateway, APIError{Code: "PAYMENT_PROVIDER_REJECTED", Message: "The payment provider rejected checkout initialization."})

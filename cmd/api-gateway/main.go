@@ -286,6 +286,15 @@ func main() {
 		logger.Error("Academy notification HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyDiscipline, err := academy.NewPostgreSQLDisciplineService(db, academyIdentity)
+	if err != nil {
+		logger.Error("Academy discipline startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureDiscipline(academyDiscipline); err != nil {
+		logger.Error("Academy discipline HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	applicantAccess, err := identity.NewPostgreSQLApplicantAccessService(db, recovery)
 	if err != nil {
 		logger.Error("Applicant access startup failed", "error", err)
