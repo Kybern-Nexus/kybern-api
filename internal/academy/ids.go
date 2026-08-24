@@ -25,6 +25,7 @@ type ApplicationID string
 type ApplicationProfileID string
 type SeatReservationID string
 type EnrollmentID string
+type EnrollmentPaymentLockID string
 type BillingEventID string
 type UserID string
 
@@ -142,6 +143,10 @@ func validateSeatReservationID(value SeatReservationID) error {
 
 func validateEnrollmentID(value EnrollmentID) error {
 	return validateUUID("enrollment_id", string(value))
+}
+
+func validateEnrollmentPaymentLockID(value EnrollmentPaymentLockID) error {
+	return validateUUID("enrollment_payment_lock_id", string(value))
 }
 
 func validateBillingEventID(value BillingEventID) error {

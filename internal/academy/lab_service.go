@@ -294,7 +294,7 @@ func (service *LabService) Submit(ctx context.Context, input SubmitLabInput) (La
 	if err != nil {
 		return LabSubmissionResult{}, service.storeFailure("find lab enrollment", err)
 	}
-	if enrollment.Status != EnrollmentStatusActive || enrollment.ActivatedAt == nil {
+	if !enrollment.CanAccess() || enrollment.ActivatedAt == nil {
 		return LabSubmissionResult{}, ErrLabForbidden
 	}
 	existing, findErr := service.store.FindLearnerLabSubmission(ctx, lab.ID, enrollment.ID)
@@ -328,7 +328,8 @@ func (service *LabService) MySubmission(ctx context.Context, actor UserID, labID
 	if err != nil {
 		return LabSubmissionResult{}, ErrLabForbidden
 	}
-	if enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted {
+	if (enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted) ||
+		(enrollment.Status == EnrollmentStatusActive && !enrollment.CanAccess()) {
 		return LabSubmissionResult{}, ErrLabForbidden
 	}
 	submission, err := service.store.FindLearnerLabSubmission(ctx, lab.ID, enrollment.ID)
@@ -448,7 +449,8 @@ func (service *LabService) authorizeRead(ctx context.Context, actor UserID, cour
 	if err != nil {
 		return false, ErrLabForbidden
 	}
-	if enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted {
+	if (enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted) ||
+		(enrollment.Status == EnrollmentStatusActive && !enrollment.CanAccess()) {
 		return false, ErrLabForbidden
 	}
 	return false, nil

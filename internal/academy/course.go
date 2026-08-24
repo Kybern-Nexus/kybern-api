@@ -4,6 +4,36 @@ import "time"
 
 type CourseStatus string
 
+type CourseInstallmentTerms struct {
+	Enabled            bool
+	InitialAmountMinor int64
+	Count              int
+	IntervalDays       int
+	GraceDays          int
+}
+
+func (terms CourseInstallmentTerms) Validate(tuition int64) error {
+	if !terms.Enabled {
+		if terms.InitialAmountMinor != 0 || terms.Count != 0 || terms.IntervalDays != 0 || terms.GraceDays != 0 {
+			return invalidField("installment_terms", "disabled terms must be empty")
+		}
+		return nil
+	}
+	if tuition <= 1 || terms.InitialAmountMinor < 1 || terms.InitialAmountMinor >= tuition {
+		return invalidField("installment_initial_amount_minor", "must be positive and below tuition")
+	}
+	if terms.Count < 2 || terms.Count > 12 {
+		return invalidField("installment_count", "must be between 2 and 12")
+	}
+	if terms.IntervalDays < 7 || terms.IntervalDays > 90 {
+		return invalidField("installment_interval_days", "must be between 7 and 90")
+	}
+	if terms.GraceDays < 0 || terms.GraceDays > 30 {
+		return invalidField("installment_grace_days", "must be between 0 and 30")
+	}
+	return nil
+}
+
 const (
 	CourseStatusDraft     CourseStatus = "draft"
 	CourseStatusPublished CourseStatus = "published"
@@ -28,6 +58,7 @@ type Course struct {
 	Name                         string
 	Description                  string
 	TuitionAmountMinor           int64
+	InstallmentTerms             CourseInstallmentTerms
 	Status                       CourseStatus
 	StatusChangedAt              time.Time
 	PublishedCurriculumVersionID *CurriculumVersionID
@@ -45,6 +76,7 @@ type NewCourseParams struct {
 	Name               string
 	Description        string
 	TuitionAmountMinor int64
+	InstallmentTerms   CourseInstallmentTerms
 	CreatedAt          time.Time
 }
 
@@ -70,6 +102,7 @@ func NewCourse(params NewCourseParams) (Course, error) {
 		Name:                       params.Name,
 		Description:                params.Description,
 		TuitionAmountMinor:         params.TuitionAmountMinor,
+		InstallmentTerms:           params.InstallmentTerms,
 		Status:                     CourseStatusDraft,
 		StatusChangedAt:            params.CreatedAt,
 		CreatedAt:                  params.CreatedAt,
@@ -102,6 +135,9 @@ func (course Course) Validate() error {
 	}
 	if course.TuitionAmountMinor < 0 {
 		return invalidField("tuition_amount_minor", "must not be negative")
+	}
+	if err := course.InstallmentTerms.Validate(course.TuitionAmountMinor); err != nil {
+		return err
 	}
 	if !course.Status.valid() {
 		return invalidField("course_status", "is unsupported")

@@ -225,7 +225,7 @@ func (service *AssignmentService) Submit(ctx context.Context, input SubmitAssign
 		}
 		return AssignmentSubmissionResult{}, service.storeFailure("find assignment enrollment", err)
 	}
-	if enrollment.Status != EnrollmentStatusActive || enrollment.ActivatedAt == nil || enrollment.CourseID != assignment.CourseID {
+	if !enrollment.CanAccess() || enrollment.ActivatedAt == nil || enrollment.CourseID != assignment.CourseID {
 		return AssignmentSubmissionResult{}, ErrAssignmentForbidden
 	}
 	existing, findErr := service.store.FindLearnerAssignmentSubmission(ctx, assignment.ID, enrollment.ID)
@@ -279,7 +279,8 @@ func (service *AssignmentService) MySubmission(ctx context.Context, actorID User
 		return AssignmentSubmissionResult{}, service.storeFailure("find assignment", err)
 	}
 	enrollment, err := service.store.FindAssignmentEnrollment(ctx, actorID, assignment.CourseID)
-	if err != nil || (enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted) {
+	if err != nil || (enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted) ||
+		(enrollment.Status == EnrollmentStatusActive && !enrollment.CanAccess()) {
 		if err != nil && !errors.Is(err, ErrEnrollmentNotFound) {
 			return AssignmentSubmissionResult{}, service.storeFailure("find assignment enrollment", err)
 		}
@@ -424,7 +425,8 @@ func (service *AssignmentService) authorizeRead(ctx context.Context, actorID Use
 		}
 		return false, service.storeFailure("find assignment read enrollment", err)
 	}
-	if enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted {
+	if (enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted) ||
+		(enrollment.Status == EnrollmentStatusActive && !enrollment.CanAccess()) {
 		return false, ErrAssignmentForbidden
 	}
 	return false, nil

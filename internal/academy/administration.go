@@ -151,6 +151,7 @@ type CreateCourseInput struct {
 	Name               string
 	Description        string
 	TuitionAmountMinor int64
+	InstallmentTerms   CourseInstallmentTerms
 }
 
 type AssignAssistantInput struct {
@@ -306,7 +307,8 @@ func (service *AdministrationService) CreateCourse(
 		ID: CourseID(courseID), CohortID: input.CohortID,
 		LeadInstructor: assignment, Code: input.Code, Name: input.Name,
 		Description: input.Description, TuitionAmountMinor: input.TuitionAmountMinor,
-		CreatedAt: now,
+		InstallmentTerms: input.InstallmentTerms,
+		CreatedAt:        now,
 	})
 	if err != nil {
 		return Course{}, CourseInstructorAssignment{}, err

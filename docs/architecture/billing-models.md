@@ -226,6 +226,53 @@ replay, so sequential and concurrent retries cannot enqueue duplicate payment
 events. Delivery attempts, bounded retries, terminal failures, and worker
 telemetry remain owned by the Platform outbox worker.
 
+## Installment schedules and manual settlements
+
+ACY-008 keeps one immutable payment obligation for the full course tuition and
+models installments as a collection schedule against that obligation. An
+administrator configures bounded terms on each course: a positive initial
+amount below tuition, two to twelve total installments, a 7-to-90-day interval,
+and a 0-to-30-day grace period. The learner may select full payment or those
+server-owned terms while the application is still a draft; the selection is
+immutable after submission.
+
+The first provider collection attempt uses the configured initial amount. The
+worker activates the plan only when cumulative verified allocations reach that
+threshold, so several smaller off-platform contributions remain valid without
+granting access prematurely. Activation anchors later due dates at the later of
+the threshold-crossing receipt time or cohort start. Minor-unit splitting
+preserves the exact tuition total, including remainders. Later checkout requests
+derive the next amount from the first uncovered cumulative installment; neither
+the browser nor an administrator supplies that amount.
+
+Each verified collection continues to publish `billing.payment.received.v1`.
+Only the plan's recorded activation event may provision the enrollment; later
+and final installment events reconcile the schedule without duplicating the
+student role or enrollment. The hourly overdue pass claims a bounded batch with
+`FOR UPDATE SKIP LOCKED`, marks uncovered due installments overdue, creates one
+current Academy payment lock, and publishes `billing.installment.overdue.v1`.
+Reconciliation releases the lock when no overdue cumulative amount remains,
+while retaining lock history.
+
+Permission `billing.payment.record` gates manual bank-transfer, cash, POS, and
+other verified settlements. Migration `000022` installs the stable permission
+catalogue entry but deliberately grants it to no role; role grants remain an
+audited Identity administration/bootstrap decision. A manual settlement locks the payment, rejects an
+overpayment, uses its external reference as a durable idempotency key, and
+atomically writes the transaction, allocation, payment snapshot, immutable
+receipt, immutable recorder audit row, and outbox event. It also invalidates any
+active provider checkout because its amount was calculated before the manual
+settlement changed the remainder. PostgreSQL remains authoritative; Redis is
+not used for financial balances, schedules, locks, or idempotency. Separation of
+duties prevents a recorder from settling their own payment. Replaying an exact
+reference, subject, amount, source, and receipt time returns the original result
+even after that settlement fully paid the obligation; reusing a reference with
+different evidence is a conflict.
+
+The authenticated learner billing projection exposes only obligation totals,
+the installment schedule, receipts, and current payment-lock state. Provider
+references, access codes, secrets, and raw responses are excluded.
+
 ## Receipt
 
 A `Receipt` is immutable proof of one successful transaction. It contains a
@@ -303,5 +350,6 @@ ports, preserving exclusive schema ownership and later service extraction.
 - BIL-005: implemented transactional, privacy-bounded
   `billing.payment.received.v1` publication.
 - ENR-007: public HTTP and OpenAPI contracts.
-- Later Academy billing work: installment schedules, overdue access policy,
-  refunds, manual-payment authorization, and reconciliation projections.
+- ACY-008: implemented installment schedules, overdue access policy,
+  permissioned manual settlements, and learner reconciliation projections.
+- Later Billing work: refunds, reversals, disputes, and accounting exports.

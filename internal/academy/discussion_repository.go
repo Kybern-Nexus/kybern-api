@@ -694,7 +694,7 @@ func revalidateDiscussionAccess(ctx context.Context, tx database.Transaction, co
 		return ErrDiscussionForbidden
 	}
 	var active bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM academy.enrollments WHERE id=$1::uuid AND course_id=$2::uuid AND user_id=$3::uuid AND status='active' AND activated_at IS NOT NULL AND activated_at<=$4)`, *access.EnrollmentID, course, actor, at).Scan(&active); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM academy.enrollments WHERE id=$1::uuid AND course_id=$2::uuid AND user_id=$3::uuid AND status='active' AND payment_lock_id IS NULL AND activated_at IS NOT NULL AND activated_at<=$4)`, *access.EnrollmentID, course, actor, at).Scan(&active); err != nil {
 		return err
 	}
 	if !active {

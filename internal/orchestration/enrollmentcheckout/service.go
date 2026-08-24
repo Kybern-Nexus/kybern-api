@@ -24,6 +24,8 @@ type AcademyStore interface {
 	FindApplication(context.Context, academy.ApplicationID) (academy.Application, error)
 	FindSeatReservationByApplication(context.Context, academy.ApplicationID) (academy.SeatReservation, error)
 	FindCourse(context.Context, academy.CourseID) (academy.Course, error)
+	FindCohort(context.Context, academy.CohortID) (academy.Cohort, error)
+	FindEnrollment(context.Context, academy.EnrollmentID) (academy.Enrollment, error)
 }
 
 type IdentityStore interface {
@@ -32,6 +34,38 @@ type IdentityStore interface {
 
 type BillingInitializer interface {
 	Initialize(context.Context, billing.InitializePaymentInput) (billing.PaymentInitialization, error)
+	InitializeNextInstallment(context.Context, billing.InitializeNextInstallmentInput) (billing.PaymentInitialization, error)
+}
+
+func (service *Service) InitializeInstallment(ctx context.Context, actorID academy.UserID, enrollmentID academy.EnrollmentID) (billing.PaymentInitialization, error) {
+	if service == nil {
+		return billing.PaymentInitialization{}, ErrUnavailable
+	}
+	enrollment, err := service.academy.FindEnrollment(ctx, enrollmentID)
+	if err != nil {
+		return billing.PaymentInitialization{}, mapDependency("find enrollment", err)
+	}
+	if enrollment.UserID != actorID {
+		return billing.PaymentInitialization{}, ErrForbidden
+	}
+	if enrollment.Status != academy.EnrollmentStatusActive && enrollment.Status != academy.EnrollmentStatusSuspended {
+		return billing.PaymentInitialization{}, ErrConflict
+	}
+	application, err := service.academy.FindApplication(ctx, enrollment.ApplicationID)
+	if err != nil {
+		return billing.PaymentInitialization{}, mapDependency("find application", err)
+	}
+	if application.PaymentPlan != academy.PaymentPlanInstallments || application.Status != academy.ApplicationStatusSeatConfirmed {
+		return billing.PaymentInitialization{}, ErrConflict
+	}
+	user, err := service.identity.FindByID(ctx, identity.UserID(actorID))
+	if err != nil {
+		return billing.PaymentInitialization{}, mapDependency("find learner identity", err)
+	}
+	if user.Status != identity.UserStatusActive {
+		return billing.PaymentInitialization{}, ErrForbidden
+	}
+	return service.billing.InitializeNextInstallment(ctx, billing.InitializeNextInstallmentInput{PayerUserID: billing.UserID(actorID), SubjectID: billing.SubjectID(application.ID), CustomerEmail: user.Email})
 }
 
 type Clock interface{ Now() time.Time }
@@ -80,6 +114,20 @@ func (service *Service) Initialize(ctx context.Context, actorID academy.UserID, 
 	if course.TuitionAmountMinor <= 0 {
 		return billing.PaymentInitialization{}, ErrConflict
 	}
+	amountDue := billing.Money{MinorUnits: course.TuitionAmountMinor, Currency: billing.CurrencyNGN}
+	collection := amountDue
+	var installmentTerms *billing.InstallmentPlanTerms
+	if application.PaymentPlan == academy.PaymentPlanInstallments {
+		if !course.InstallmentTerms.Enabled {
+			return billing.PaymentInitialization{}, ErrConflict
+		}
+		cohort, cohortErr := service.academy.FindCohort(ctx, application.CohortID)
+		if cohortErr != nil {
+			return billing.PaymentInitialization{}, mapDependency("find cohort", cohortErr)
+		}
+		collection = billing.Money{MinorUnits: course.InstallmentTerms.InitialAmountMinor, Currency: billing.CurrencyNGN}
+		installmentTerms = &billing.InstallmentPlanTerms{InitialAmount: collection, Count: course.InstallmentTerms.Count, IntervalDays: course.InstallmentTerms.IntervalDays, GraceDays: course.InstallmentTerms.GraceDays, CohortStartsAt: cohort.StartsAt}
+	}
 	user, err := service.identity.FindByID(ctx, identity.UserID(actorID))
 	if err != nil {
 		return billing.PaymentInitialization{}, mapDependency("find applicant identity", err)
@@ -90,7 +138,7 @@ func (service *Service) Initialize(ctx context.Context, actorID academy.UserID, 
 	initialized, err := service.billing.Initialize(ctx, billing.InitializePaymentInput{
 		PayerUserID: billing.UserID(actorID), SubjectID: billing.SubjectID(application.ID),
 		CustomerEmail: user.Email,
-		AmountDue:     billing.Money{MinorUnits: course.TuitionAmountMinor, Currency: billing.CurrencyNGN},
+		AmountDue:     amountDue, CollectionAmount: collection, InstallmentTerms: installmentTerms,
 	})
 	if err != nil {
 		return billing.PaymentInitialization{}, err
@@ -100,7 +148,7 @@ func (service *Service) Initialize(ctx context.Context, actorID academy.UserID, 
 
 func mapDependency(operation string, err error) error {
 	if errors.Is(err, academy.ErrApplicationNotFound) || errors.Is(err, academy.ErrSeatReservationNotFound) ||
-		errors.Is(err, academy.ErrCourseNotFound) {
+		errors.Is(err, academy.ErrCourseNotFound) || errors.Is(err, academy.ErrCohortNotFound) || errors.Is(err, academy.ErrEnrollmentNotFound) {
 		return fmt.Errorf("%w: %s", ErrConflict, operation)
 	}
 	if errors.Is(err, identity.ErrUserNotFound) {

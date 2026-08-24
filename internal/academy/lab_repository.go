@@ -270,7 +270,7 @@ func (store *PostgreSQLLabStore) SubmitLabRevision(ctx context.Context, labID Br
 		if err != nil {
 			return err
 		}
-		if lab.Phase(at) != BreakItLabPhaseOpen || enrollment.CourseID != lab.CourseID || enrollment.Status != EnrollmentStatusActive {
+		if lab.Phase(at) != BreakItLabPhaseOpen || enrollment.CourseID != lab.CourseID || !enrollment.CanAccess() {
 			return ErrLabConflict
 		}
 		current, findErr := scanLabSubmission(tx.QueryRow(ctx, `SELECT `+labSubmissionProjection+` FROM academy.lab_submissions WHERE lab_id=$1::uuid AND enrollment_id=$2::uuid FOR UPDATE`, labID, enrollmentID))

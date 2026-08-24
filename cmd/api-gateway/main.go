@@ -17,6 +17,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/httpapi"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
@@ -204,6 +205,24 @@ func main() {
 		logger.Error("Academy HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
+	manualPayments, err := billing.NewManualPaymentService(db, gatewayBillingAuthorizer{authorization: authorization})
+	if err != nil {
+		logger.Error("Manual payment startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureManualPayments(manualPayments); err != nil {
+		logger.Error("Manual payment HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
+	enrollmentBilling, err := enrollmentbilling.NewPostgreSQLService(db)
+	if err != nil {
+		logger.Error("Enrollment billing startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureEnrollmentBilling(enrollmentBilling); err != nil {
+		logger.Error("Enrollment billing HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	academyCurriculum, err := academy.NewPostgreSQLCurriculumContentService(db, academyIdentity)
 	if err != nil {
 		logger.Error("Academy curriculum content startup failed", "error", err)
@@ -368,5 +387,13 @@ func (port gatewayAcademyIdentity) IsEligibleApplicant(ctx context.Context, user
 }
 
 func (port gatewayAcademyIdentity) HasPermission(ctx context.Context, userID academy.UserID, permission string) (bool, error) {
+	return port.authorization.HasPermission(ctx, identity.UserID(userID), permission)
+}
+
+type gatewayBillingAuthorizer struct {
+	authorization *identity.AuthorizationService
+}
+
+func (port gatewayBillingAuthorizer) HasPermission(ctx context.Context, userID billing.UserID, permission string) (bool, error) {
 	return port.authorization.HasPermission(ctx, identity.UserID(userID), permission)
 }

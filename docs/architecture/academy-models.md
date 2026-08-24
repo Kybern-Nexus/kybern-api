@@ -532,3 +532,28 @@ unread count, idempotently marks one or all rows read, and reads or replaces the
 caller's complete preference document. Recipient ownership is part of every
 query, so a valid notification UUID cannot be used to read or mutate another
 user's inbox.
+
+## Installment access boundary
+
+ACY-008 adds course-owned installment terms and an application-owned plan
+selection without making Academy a financial ledger. Billing owns tuition
+obligations, transactions, allocations, receipts, and installment balances.
+Academy owns only the selected plan, the cohort/course terms used to initialize
+it, and the enrollment's current access projection.
+
+A verified qualifying initial installment may create and activate the
+enrollment exactly once. Later installment events never provision another
+enrollment or student role. When Billing reports an uncovered installment past
+its configured grace period, the worker appends an immutable
+`EnrollmentPaymentLock` and points the enrollment at that current lock. Access
+checks require both an active enrollment and no payment lock, so curriculum,
+sessions, attendance, assignments, labs, and discussions share the same
+payment-access rule. This lock is separate from disciplinary suspension and
+does not rewrite enrollment lifecycle status.
+
+Once Billing allocation covers every overdue cumulative amount, reconciliation
+releases the lock and clears only the current pointer. The historical row keeps
+the installment, lock time, release event, and release time for audit. The
+learner billing read composes ownership from Academy with server-owned Billing
+facts; knowing another enrollment UUID is insufficient to read its balance or
+receipts.

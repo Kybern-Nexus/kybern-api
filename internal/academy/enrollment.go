@@ -35,6 +35,7 @@ type Enrollment struct {
 	CohortID           CohortID
 	CourseID           CourseID
 	UserID             UserID
+	PaymentLockID      *EnrollmentPaymentLockID
 	Status             EnrollmentStatus
 	StatusChangedAt    time.Time
 	ActivatedAt        *time.Time
@@ -93,6 +94,11 @@ func (enrollment Enrollment) Validate() error {
 	}
 	if !enrollment.Status.valid() {
 		return invalidField("enrollment_status", "is unsupported")
+	}
+	if enrollment.PaymentLockID != nil {
+		if err := validateEnrollmentPaymentLockID(*enrollment.PaymentLockID); err != nil {
+			return err
+		}
 	}
 	if err := validateTimeline(enrollment.CreatedAt, enrollment.UpdatedAt); err != nil {
 		return err
@@ -255,5 +261,5 @@ func enrollmentTransitionAllowed(from EnrollmentStatus, to EnrollmentStatus) boo
 }
 
 func (enrollment Enrollment) CanAccess() bool {
-	return enrollment.Status == EnrollmentStatusActive
+	return enrollment.Status == EnrollmentStatusActive && enrollment.PaymentLockID == nil
 }

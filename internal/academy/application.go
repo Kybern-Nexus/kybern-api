@@ -12,6 +12,17 @@ const (
 
 type ApplicationStatus string
 
+type PaymentPlan string
+
+const (
+	PaymentPlanFull         PaymentPlan = "full"
+	PaymentPlanInstallments PaymentPlan = "installments"
+)
+
+func (plan PaymentPlan) valid() bool {
+	return plan == PaymentPlanFull || plan == PaymentPlanInstallments
+}
+
 const (
 	ApplicationStatusDraft          ApplicationStatus = "draft"
 	ApplicationStatusAbandoned      ApplicationStatus = "abandoned"
@@ -45,6 +56,7 @@ type Application struct {
 	CohortID           CohortID
 	CourseID           CourseID
 	ApplicantUserID    UserID
+	PaymentPlan        PaymentPlan
 	Status             ApplicationStatus
 	StartedAt          time.Time
 	SubmittedAt        *time.Time
@@ -109,6 +121,7 @@ func NewApplicationDraft(
 	application := Application{
 		ID: id, CohortID: cohort.ID, CourseID: course.ID,
 		ApplicantUserID: applicantUserID,
+		PaymentPlan:     PaymentPlanFull,
 		Status:          ApplicationStatusDraft,
 		StartedAt:       startedAt, CreatedAt: startedAt, UpdatedAt: startedAt,
 	}
@@ -116,6 +129,20 @@ func NewApplicationDraft(
 		return Application{}, err
 	}
 	return application, nil
+}
+
+func (application *Application) SelectPaymentPlan(plan PaymentPlan) error {
+	if application == nil {
+		return invalidField("application", "is required")
+	}
+	if application.Status != ApplicationStatusDraft {
+		return invalidTransition("application payment plan", application.Status, ApplicationStatusDraft)
+	}
+	if !plan.valid() {
+		return invalidField("payment_plan", "is unsupported")
+	}
+	application.PaymentPlan = plan
+	return application.Validate()
 }
 
 // NewApplication preserves the complete-form convenience used by callers that
@@ -178,6 +205,9 @@ func (application Application) Validate() error {
 	}
 	if !application.Status.valid() {
 		return invalidField("application_status", "is unsupported")
+	}
+	if !application.PaymentPlan.valid() {
+		return invalidField("payment_plan", "is unsupported")
 	}
 	if err := validateTimeline(application.CreatedAt, application.UpdatedAt); err != nil {
 		return err

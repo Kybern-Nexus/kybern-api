@@ -117,6 +117,7 @@ type SaveApplicationDraftInput struct {
 type ApplicationMutationInput struct {
 	ActorID       UserID
 	ApplicationID ApplicationID
+	PaymentPlan   PaymentPlan
 }
 
 type ConfirmApplicationPaymentInput struct {
@@ -470,6 +471,16 @@ func (service *ApplicationEnrollmentService) SubmitApplicationForPayment(
 	course, err := service.store.FindCourse(ctx, application.CourseID)
 	if err != nil {
 		return ApplicationSubmission{}, service.storeFailure("find course", err)
+	}
+	plan := input.PaymentPlan
+	if plan == "" {
+		plan = application.PaymentPlan
+	}
+	if plan == PaymentPlanInstallments && !course.InstallmentTerms.Enabled {
+		return ApplicationSubmission{}, invalidField("payment_plan", "installments are not available for this course")
+	}
+	if err := application.SelectPaymentPlan(plan); err != nil {
+		return ApplicationSubmission{}, err
 	}
 	now, err := service.mutationTime(application.UpdatedAt, profile.UpdatedAt)
 	if err != nil {

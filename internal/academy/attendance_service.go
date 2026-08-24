@@ -96,7 +96,8 @@ func (service *AttendanceService) History(ctx context.Context, actorID UserID, c
 		}
 		return AttendanceHistory{}, service.storeFailure("find attendance history enrollment", err)
 	}
-	if enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted {
+	if (enrollment.Status != EnrollmentStatusActive && enrollment.Status != EnrollmentStatusCompleted) ||
+		(enrollment.Status == EnrollmentStatusActive && !enrollment.CanAccess()) {
 		return AttendanceHistory{}, ErrAttendanceForbidden
 	}
 	items, total, err := service.store.ListLearnerAttendance(ctx, enrollment, now, limit, offset)

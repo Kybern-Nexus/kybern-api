@@ -83,6 +83,18 @@ func (store *PostgreSQLPaymentInitializationStore) FindReusableCheckout(
 	return initialization, nil
 }
 
+func (store *PostgreSQLPaymentInitializationStore) FindNextInstallmentCollection(ctx context.Context, paymentID PaymentID) (Money, error) {
+	var cumulative, allocated int64
+	err := store.db.QueryRow(ctx, `SELECT installment.cumulative_due_minor,payment.allocated_amount_minor FROM billing.installment_plans plan JOIN billing.payments payment ON payment.id=plan.payment_id JOIN LATERAL (SELECT cumulative_due_minor FROM billing.installments WHERE plan_id=plan.id AND cumulative_due_minor>payment.allocated_amount_minor ORDER BY sequence LIMIT 1) installment ON TRUE WHERE plan.payment_id=$1::uuid AND plan.status='active'`, paymentID).Scan(&cumulative, &allocated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Money{}, ErrPaymentInitializationConflict
+	}
+	if err != nil {
+		return Money{}, mapBillingReadError("find next installment collection", err)
+	}
+	return Money{MinorUnits: cumulative - allocated, Currency: CurrencyNGN}, nil
+}
+
 func (store *PostgreSQLPaymentInitializationStore) SaveInitializedCheckout(
 	ctx context.Context,
 	initialization PaymentInitialization,
@@ -135,8 +147,16 @@ func (store *PostgreSQLPaymentInitializationStore) SaveInitializedCheckout(
 		if err != nil {
 			return err
 		}
-		if !initialization.Transaction.Amount.Equal(remaining) {
+		if initialization.Transaction.Amount.Currency != remaining.Currency || initialization.Transaction.Amount.MinorUnits > remaining.MinorUnits {
 			return ErrPaymentInitializationConflict
+		}
+		if initialization.InstallmentPlan != nil {
+			if payment.Status != PaymentStatusPending || !payment.AllocatedAmount.IsZero() || initialization.InstallmentPlan.PaymentID != payment.ID {
+				return ErrPaymentInitializationConflict
+			}
+			if err := insertInstallmentPlan(ctx, tx, *initialization.InstallmentPlan, initialization.Installments); err != nil {
+				return err
+			}
 		}
 		transaction, err := insertTransaction(ctx, tx, initialization.Transaction)
 		if err != nil {
@@ -153,6 +173,35 @@ func (store *PostgreSQLPaymentInitializationStore) SaveInitializedCheckout(
 		return PaymentInitialization{}, mapBillingWriteError("save initialized checkout", err)
 	}
 	return stored, nil
+}
+
+func insertInstallmentPlan(ctx context.Context, tx database.Transaction, plan InstallmentPlan, installments []Installment) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO billing.installment_plans (
+		    id, payment_id, cohort_starts_at, initial_amount_minor,
+		    installment_count, interval_days, grace_days, status,
+		    activation_event_id, activated_at, completed_at, created_at, updated_at
+		) VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9::uuid,$10,$11,$12,$13)`,
+		plan.ID, plan.PaymentID, plan.CohortStartsAt, plan.InitialAmount.MinorUnits,
+		plan.Count, plan.IntervalDays, plan.GraceDays, plan.Status,
+		plan.ActivationEventID, plan.ActivatedAt, plan.CompletedAt, plan.CreatedAt, plan.UpdatedAt,
+	); err != nil {
+		return err
+	}
+	for _, installment := range installments {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO billing.installments (
+			    id, plan_id, sequence, amount_due_minor, cumulative_due_minor,
+			    due_at, status, paid_at, overdue_at, created_at, updated_at
+			) VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+			installment.ID, installment.PlanID, installment.Sequence, installment.AmountDue.MinorUnits,
+			installment.CumulativeDueMinor, installment.DueAt, installment.Status,
+			installment.PaidAt, installment.OverdueAt, installment.CreatedAt, installment.UpdatedAt,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const paymentProjection = `

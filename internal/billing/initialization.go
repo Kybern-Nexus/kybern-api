@@ -28,6 +28,10 @@ type PaymentInitializationStore interface {
 	SaveInitializedCheckout(context.Context, PaymentInitialization) (PaymentInitialization, error)
 }
 
+type InstallmentCollectionStore interface {
+	FindNextInstallmentCollection(context.Context, PaymentID) (Money, error)
+}
+
 type ProviderInitializationRequest struct {
 	CustomerEmail string
 	Amount        Money
@@ -56,10 +60,37 @@ type BillingClock interface {
 }
 
 type InitializePaymentInput struct {
+	PayerUserID      UserID
+	SubjectID        SubjectID
+	CustomerEmail    string
+	AmountDue        Money
+	CollectionAmount Money
+	InstallmentTerms *InstallmentPlanTerms
+}
+
+type InitializeNextInstallmentInput struct {
 	PayerUserID   UserID
 	SubjectID     SubjectID
 	CustomerEmail string
-	AmountDue     Money
+}
+
+func (service *PaymentInitializationService) InitializeNextInstallment(ctx context.Context, input InitializeNextInstallmentInput) (PaymentInitialization, error) {
+	store, ok := service.store.(InstallmentCollectionStore)
+	if !ok {
+		return PaymentInitialization{}, ErrPaymentInitializationUnavailable
+	}
+	payment, err := service.store.FindPaymentBySubject(ctx, PaymentPurposeAcademyEnrollment, input.SubjectID)
+	if err != nil {
+		return PaymentInitialization{}, err
+	}
+	if payment.PayerUserID != input.PayerUserID || payment.Status != PaymentStatusPartiallyPaid {
+		return PaymentInitialization{}, ErrPaymentInitializationConflict
+	}
+	collection, err := store.FindNextInstallmentCollection(ctx, payment.ID)
+	if err != nil {
+		return PaymentInitialization{}, err
+	}
+	return service.Initialize(ctx, InitializePaymentInput{PayerUserID: input.PayerUserID, SubjectID: input.SubjectID, CustomerEmail: input.CustomerEmail, AmountDue: payment.AmountDue, CollectionAmount: collection})
 }
 
 type PaymentInitializationService struct {
@@ -98,6 +129,27 @@ func (service *PaymentInitializationService) Initialize(
 	if err := validatePositiveMoney("amount_due", input.AmountDue); err != nil {
 		return PaymentInitialization{}, err
 	}
+	collection := input.CollectionAmount
+	if collection.IsZero() {
+		collection = input.AmountDue
+	}
+	if err := validatePositiveMoney("collection_amount", collection); err != nil {
+		return PaymentInitialization{}, err
+	}
+	if err := validateSameCurrency("collection_amount", input.AmountDue, collection); err != nil {
+		return PaymentInitialization{}, err
+	}
+	if collection.MinorUnits > input.AmountDue.MinorUnits {
+		return PaymentInitialization{}, invalidField("collection_amount", "must not exceed amount_due")
+	}
+	if input.InstallmentTerms != nil {
+		if err := input.InstallmentTerms.Validate(input.AmountDue); err != nil {
+			return PaymentInitialization{}, err
+		}
+		if !collection.Equal(input.InstallmentTerms.InitialAmount) {
+			return PaymentInitialization{}, invalidField("collection_amount", "must equal the initial installment")
+		}
+	}
 	email, err := normalizeCheckoutEmail(input.CustomerEmail)
 	if err != nil {
 		return PaymentInitialization{}, err
@@ -123,6 +175,9 @@ func (service *PaymentInitializationService) Initialize(
 		if validateErr := existing.Validate(); validateErr != nil {
 			return PaymentInitialization{}, service.storeFailure("validate reusable checkout", validateErr)
 		}
+		if !existing.Transaction.Amount.Equal(collection) {
+			return PaymentInitialization{}, ErrPaymentInitializationConflict
+		}
 		return existing, nil
 	}
 	if !errors.Is(err, ErrCheckoutNotFound) {
@@ -133,6 +188,9 @@ func (service *PaymentInitializationService) Initialize(
 	if err != nil {
 		return PaymentInitialization{}, err
 	}
+	if collection.MinorUnits > remaining.MinorUnits {
+		return PaymentInitialization{}, ErrPaymentInitializationConflict
+	}
 	transactionID, err := service.newID("transaction_id")
 	if err != nil {
 		return PaymentInitialization{}, err
@@ -140,13 +198,13 @@ func (service *PaymentInitializationService) Initialize(
 	now := service.clock.Now().UTC()
 	reference := paystackReference(transactionID)
 	transaction, err := NewTransaction(
-		TransactionID(transactionID), payment, PaymentProviderPaystack, reference, remaining, now,
+		TransactionID(transactionID), payment, PaymentProviderPaystack, reference, collection, now,
 	)
 	if err != nil {
 		return PaymentInitialization{}, err
 	}
 	providerResult, err := service.provider.Initialize(ctx, ProviderInitializationRequest{
-		CustomerEmail: email, Amount: remaining, Reference: reference,
+		CustomerEmail: email, Amount: collection, Reference: reference,
 		PaymentID: payment.ID, Purpose: payment.Purpose, SubjectID: payment.SubjectID,
 	})
 	if err != nil {
@@ -163,6 +221,25 @@ func (service *PaymentInitializationService) Initialize(
 		return PaymentInitialization{}, fmt.Errorf("%w: %v", ErrPaymentProviderProtocol, err)
 	}
 	initialization := PaymentInitialization{Payment: payment, Transaction: transaction, Checkout: checkout}
+	if input.InstallmentTerms != nil {
+		planID, idErr := service.newID("installment_plan_id")
+		if idErr != nil {
+			return PaymentInitialization{}, idErr
+		}
+		ids := make([]InstallmentID, input.InstallmentTerms.Count)
+		for index := range ids {
+			value, generateErr := service.newID("installment_id")
+			if generateErr != nil {
+				return PaymentInitialization{}, generateErr
+			}
+			ids[index] = InstallmentID(value)
+		}
+		plan, installments, planErr := NewInstallmentPlan(InstallmentPlanID(planID), payment, *input.InstallmentTerms, ids, now)
+		if planErr != nil {
+			return PaymentInitialization{}, planErr
+		}
+		initialization.InstallmentPlan, initialization.Installments = &plan, installments
+	}
 	if err := initialization.Validate(); err != nil {
 		return PaymentInitialization{}, err
 	}

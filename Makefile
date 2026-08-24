@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-migrations test-outbox test-worker test-redis test-integration test-identity-e2e test-enrollment-e2e test-academy-admin test-academy-workflows test-academy-sessions test-academy-attendance test-academy-assignments test-academy-labs test-academy-discussions test-academy-notifications vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
+.PHONY: build test test-race test-migrations test-outbox test-worker test-redis test-integration test-identity-e2e test-enrollment-e2e test-academy-admin test-academy-workflows test-academy-sessions test-academy-attendance test-academy-assignments test-academy-labs test-academy-discussions test-academy-notifications test-academy-billing vet fmt-check openapi-validate openapi-compat check dev-gateway dev-worker migrate-up migrate-down migrate-version local-up local-down
 
 MIGRATION_TEST_DATABASE_URL ?= postgres://kybern:kybern_local@localhost:5435/kybern_v2?sslmode=disable
 OUTBOX_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
@@ -61,6 +61,9 @@ test-academy-discussions:
 
 test-academy-notifications:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestAcademyNotificationsAgainstPostgreSQL$$' -v ./internal/testsupport/integration
+
+test-academy-billing:
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestInstallmentBillingAccessLifecycleAgainstPostgreSQL$$' -v ./internal/testsupport/integration
 
 vet:
 	go vet ./...

@@ -98,6 +98,12 @@ func (stub checkoutAcademyStub) FindSeatReservationByApplication(context.Context
 func (stub checkoutAcademyStub) FindCourse(context.Context, academy.CourseID) (academy.Course, error) {
 	return stub.course, stub.err
 }
+func (stub checkoutAcademyStub) FindCohort(context.Context, academy.CohortID) (academy.Cohort, error) {
+	return academy.Cohort{}, stub.err
+}
+func (stub checkoutAcademyStub) FindEnrollment(context.Context, academy.EnrollmentID) (academy.Enrollment, error) {
+	return academy.Enrollment{}, stub.err
+}
 
 type checkoutIdentityStub struct {
 	user identity.User
@@ -118,6 +124,9 @@ type checkoutBillingStub struct {
 func (stub *checkoutBillingStub) Initialize(_ context.Context, input billing.InitializePaymentInput) (billing.PaymentInitialization, error) {
 	stub.calls++
 	stub.input = input
+	return stub.result, stub.err
+}
+func (stub *checkoutBillingStub) InitializeNextInstallment(_ context.Context, _ billing.InitializeNextInstallmentInput) (billing.PaymentInitialization, error) {
 	return stub.result, stub.err
 }
 

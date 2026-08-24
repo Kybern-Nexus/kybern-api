@@ -114,9 +114,11 @@ func validateCheckoutURL(value string) error {
 }
 
 type PaymentInitialization struct {
-	Payment     Payment
-	Transaction Transaction
-	Checkout    CheckoutSession
+	Payment         Payment
+	Transaction     Transaction
+	Checkout        CheckoutSession
+	InstallmentPlan *InstallmentPlan
+	Installments    []Installment
 }
 
 func (initialization PaymentInitialization) Validate() error {
@@ -139,6 +141,16 @@ func (initialization PaymentInitialization) Validate() error {
 	if initialization.Transaction.Status != TransactionStatusPending ||
 		initialization.Checkout.Status != CheckoutStatusActive {
 		return invalidField("payment_initialization", "must contain an active checkout for a pending transaction")
+	}
+	if initialization.InstallmentPlan != nil {
+		if !initialization.Transaction.Amount.Equal(initialization.InstallmentPlan.InitialAmount) {
+			return invalidField("transaction_amount", "must equal the initial installment")
+		}
+		if err := validateNewInstallmentSchedule(*initialization.InstallmentPlan, initialization.Payment, initialization.Installments); err != nil {
+			return err
+		}
+	} else if len(initialization.Installments) != 0 {
+		return invalidField("installments", "require an installment plan")
 	}
 	return nil
 }
