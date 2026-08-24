@@ -41,6 +41,8 @@ tags:
     description: Server-priced Paystack checkout initialization for a held seat.
   - name: Billing Administration
     description: Permission-scoped, auditable manual settlement operations.
+  - name: Academy Discipline
+    description: Enrollment-scoped warnings, probation, access suspension, disqualification, and durable history.
 paths:
   /healthz:
     parameters:
@@ -1476,6 +1478,96 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions:
+    parameters:
+      - name: enrollmentID
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Discipline]
+      operationId: issueDisciplinaryAction
+      summary: Issue an enrollment-scoped disciplinary action
+      description: Requires academy.discipline.manage. Warning and probation preserve access; suspension and disqualification update access atomically with the audit ledger.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IssueDisciplinaryActionRequest" }
+      responses:
+        "201":
+          description: The action and identifier-only audit event were committed atomically.
+          content: { application/json: { schema: { $ref: "#/components/schemas/DisciplinaryActionSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions/{actionID}/resolve:
+    parameters:
+      - name: enrollmentID
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+      - name: actionID
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Discipline]
+      operationId: resolveDisciplinaryAction
+      summary: Resolve active probation, suspension, or disqualification
+      description: Uses optimistic concurrency. Reinstatement never clears an independent payment lock.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResolveDisciplinaryActionRequest" }
+      responses:
+        "200":
+          description: The active action was resolved and any enrollment transition committed atomically.
+          content: { application/json: { schema: { $ref: "#/components/schemas/DisciplinaryActionSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/disciplinary-actions:
+    parameters:
+      - name: enrollmentID
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+    get:
+      tags: [Academy Discipline]
+      operationId: listDisciplinaryActions
+      summary: List the enrollment's disciplinary history
+      description: The learner may read only their own history; authorized discipline managers may read any enrollment.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        "200":
+          description: Newest-first durable disciplinary history.
+          content: { application/json: { schema: { $ref: "#/components/schemas/DisciplinaryActionListSuccess" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/billing/webhooks/paystack:
@@ -3024,9 +3116,43 @@ components:
       required: [id, status, paymentLocked, createdAt, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
-        status: { type: string, enum: [pending, active, suspended, completed, cancelled] }
+        status: { type: string, enum: [pending, active, suspended, completed, cancelled, disqualified] }
         paymentLocked: { type: boolean }
         activatedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    IssueDisciplinaryActionRequest:
+      type: object
+      additionalProperties: false
+      required: [type, reason]
+      properties:
+        type: { type: string, enum: [warning, probation, suspension, disqualification] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ResolveDisciplinaryActionRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, resolutionNote]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        resolutionNote: { type: string, minLength: 1, maxLength: 500 }
+    DisciplinaryAction:
+      type: object
+      additionalProperties: false
+      required: [id, enrollmentId, cohortId, courseId, userId, type, status, reason, issuedByUserId, issuedAt, resolutionNote, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        enrollmentId: { $ref: "#/components/schemas/UUID" }
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        userId: { $ref: "#/components/schemas/UUID" }
+        type: { type: string, enum: [warning, probation, suspension, disqualification] }
+        status: { type: string, enum: [recorded, active, resolved] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        issuedByUserId: { $ref: "#/components/schemas/UUID" }
+        issuedAt: { type: string, format: date-time }
+        resolvedByUserId: { $ref: "#/components/schemas/UUID" }
+        resolutionNote: { type: string, maxLength: 500 }
+        resolvedAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     ApplicationProgress:
@@ -3742,6 +3868,17 @@ components:
       additionalProperties: false
       required: [data]
       properties: { data: { $ref: "#/components/schemas/Application" } }
+    DisciplinaryActionSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/DisciplinaryAction" } }
+    DisciplinaryActionListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/DisciplinaryAction" } }
     ApplicationProgressSuccess:
       type: object
       additionalProperties: false

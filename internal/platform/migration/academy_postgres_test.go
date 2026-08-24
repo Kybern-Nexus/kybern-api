@@ -56,6 +56,7 @@ var academyTables = []string{
 	"curriculum_reviews",
 	"curriculum_versions",
 	"curriculum_weeks",
+	"disciplinary_actions",
 	"discussion_media",
 	"discussion_mentions",
 	"discussion_reactions",

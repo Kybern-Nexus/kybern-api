@@ -111,6 +111,8 @@ const enrollmentProjection = `
     completed_at,
     cancelled_at,
     cancellation_reason,
+    disqualified_at,
+    disqualification_reason,
     created_at,
     updated_at`
 
@@ -1026,19 +1028,21 @@ func (store *PostgreSQLApplicationEnrollmentStore) UpdateEnrollment(
 			    activated_at = $4, suspended_at = $5,
 			    suspension_reason = $6, completed_at = $7,
 			    cancelled_at = $8, cancellation_reason = $9,
-			    updated_at = $10
+			    disqualified_at = $10, disqualification_reason = $11,
+			    updated_at = $12
 			WHERE id = $1::uuid
-			  AND application_id = $11::uuid
-			  AND cohort_id = $12::uuid
-			  AND course_id = $13::uuid
-			  AND user_id = $14::uuid
-			  AND created_at = $15
-			  AND updated_at = $16
+			  AND application_id = $13::uuid
+			  AND cohort_id = $14::uuid
+			  AND course_id = $15::uuid
+			  AND user_id = $16::uuid
+			  AND created_at = $17
+			  AND updated_at = $18
 			RETURNING `+enrollmentProjection,
 			enrollment.ID, enrollment.Status, enrollment.StatusChangedAt,
 			enrollment.ActivatedAt, enrollment.SuspendedAt,
 			enrollment.SuspensionReason, enrollment.CompletedAt,
 			enrollment.CancelledAt, enrollment.CancellationReason,
+			enrollment.DisqualifiedAt, enrollment.DisqualificationReason,
 			enrollment.UpdatedAt, enrollment.ApplicationID,
 			enrollment.CohortID, enrollment.CourseID, enrollment.UserID,
 			enrollment.CreatedAt, expectedUpdatedAt,
@@ -1262,10 +1266,11 @@ func insertEnrollmentRow(
 		    id, application_id, cohort_id, course_id, user_id, payment_lock_id, status,
 		    status_changed_at, activated_at, suspended_at,
 		    suspension_reason, completed_at, cancelled_at,
-		    cancellation_reason, created_at, updated_at
+		    cancellation_reason, disqualified_at, disqualification_reason,
+		    created_at, updated_at
 		) VALUES (
 		    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7,
-		    $8, $9, $10, $11, $12, $13, $14, $15, $16
+		    $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18
 		)
 		RETURNING `+enrollmentProjection,
 		enrollment.ID, enrollment.ApplicationID, enrollment.CohortID,
@@ -1273,7 +1278,8 @@ func insertEnrollmentRow(
 		enrollment.StatusChangedAt, enrollment.ActivatedAt,
 		enrollment.SuspendedAt, enrollment.SuspensionReason,
 		enrollment.CompletedAt, enrollment.CancelledAt,
-		enrollment.CancellationReason, enrollment.CreatedAt,
+		enrollment.CancellationReason, enrollment.DisqualifiedAt,
+		enrollment.DisqualificationReason, enrollment.CreatedAt,
 		enrollment.UpdatedAt,
 	))
 }
@@ -1356,7 +1362,8 @@ func scanEnrollment(row pgx.Row) (Enrollment, error) {
 		&enrollment.StatusChangedAt, &enrollment.ActivatedAt,
 		&enrollment.SuspendedAt, &enrollment.SuspensionReason,
 		&enrollment.CompletedAt, &enrollment.CancelledAt,
-		&enrollment.CancellationReason, &enrollment.CreatedAt,
+		&enrollment.CancellationReason, &enrollment.DisqualifiedAt,
+		&enrollment.DisqualificationReason, &enrollment.CreatedAt,
 		&enrollment.UpdatedAt,
 	); err != nil {
 		return Enrollment{}, err

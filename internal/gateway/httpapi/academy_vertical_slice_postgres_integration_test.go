@@ -14,6 +14,7 @@ import (
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
@@ -43,6 +44,14 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	adminID := academy.UserID("91000000-0000-4000-8000-000000000001")
 	instructorID := academy.UserID("91000000-0000-4000-8000-000000000002")
 	now := time.Now().UTC()
+	adminUser, err := identity.NewUser(identity.UserID(adminID), "vertical-admin@example.com", now.Add(-time.Minute))
+	if err != nil {
+		t.Fatalf("new admin user: %v", err)
+	}
+	adminUser, err = identity.NewUserRepository(db).Create(ctx, adminUser)
+	if err != nil {
+		t.Fatalf("create admin user: %v", err)
+	}
 	cohort, err := administration.CreateCohort(ctx, academy.CreateCohortInput{ActorID: adminID, Code: "cohort-two", Name: "Cohort Two", Description: "Live vertical slice", Capacity: 25, ApplicationsOpenAt: now.Add(-time.Hour), ApplicationsCloseAt: now.Add(time.Hour), StartsAt: now.Add(2 * time.Hour), EndsAt: now.Add(30 * 24 * time.Hour)})
 	if err != nil {
 		t.Fatalf("CreateCohort() error = %v", err)
@@ -100,13 +109,20 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("browser policy: %v", err)
 	}
-	middleware := newTestSessionMiddleware(t, &bytes.Buffer{}, &sessionVerifierStub{})
+	middleware := newTestSessionMiddleware(t, &bytes.Buffer{}, &sessionVerifierStub{principal: gatewayauth.Principal{UserID: string(adminID), SessionID: sessionMiddlewareSessionID}})
 	api, err := NewAcademyAPI(slog.Default(), middleware, administration, applications, academy.NewPostgreSQLAdministrationStore(db), checkout)
 	if err != nil {
 		t.Fatalf("NewAcademyAPI() error = %v", err)
 	}
 	if err := api.ConfigureCurriculumContent(curriculumContent); err != nil {
 		t.Fatalf("ConfigureCurriculumContent() error = %v", err)
+	}
+	discipline, err := academy.NewPostgreSQLDisciplineService(db, identityPort)
+	if err != nil {
+		t.Fatalf("discipline service: %v", err)
+	}
+	if err := api.ConfigureDiscipline(discipline); err != nil {
+		t.Fatalf("ConfigureDiscipline() error = %v", err)
 	}
 	delivery := newIdentityE2EDelivery()
 	if err := api.ConfigureApplicantAccess(policy, access, delivery); err != nil {
@@ -169,6 +185,75 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	secondCheckout := serveAcademyRequest(t, mux, http.MethodPost, "/v1/academy/applications/"+applicationID+"/checkout", "", applicantCookie, confirmBody.Data.CSRFToken)
 	if firstCheckout.Code != http.StatusOK || secondCheckout.Code != http.StatusOK || provider.calls != 1 || firstCheckout.Body.String() != secondCheckout.Body.String() || !strings.Contains(firstCheckout.Body.String(), `"amountMinor":25000000`) {
 		t.Fatalf("checkout first=%d %s second=%d %s provider calls=%d", firstCheckout.Code, firstCheckout.Body.String(), secondCheckout.Code, secondCheckout.Body.String(), provider.calls)
+	}
+
+	learner, err := identity.NewUserRepository(db).FindByEmail(ctx, "learner@example.com")
+	if err != nil {
+		t.Fatalf("find applicant user: %v", err)
+	}
+	billingEventID := academy.BillingEventID("92000000-0000-4000-8000-000000000001")
+	_, pendingEnrollment, err := applications.ConfirmApplicationPayment(ctx, academy.ConfirmApplicationPaymentInput{
+		ApplicationID: academy.ApplicationID(applicationID), BillingEventID: billingEventID,
+		PayerUserID: academy.UserID(learner.ID), PaidAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("confirm vertical payment: %v", err)
+	}
+	activeEnrollment, err := applications.ActivateEnrollmentFromPayment(ctx, academy.ActivateEnrollmentFromPaymentInput{
+		ApplicationID: academy.ApplicationID(applicationID), BillingEventID: billingEventID,
+		PayerUserID: academy.UserID(learner.ID),
+	})
+	if err != nil || activeEnrollment.Status != academy.EnrollmentStatusActive || pendingEnrollment.ID != activeEnrollment.ID {
+		t.Fatalf("activate vertical enrollment = %+v, %v", activeEnrollment, err)
+	}
+	adminCookie := &http.Cookie{Name: DefaultLocalSessionCookieName, Value: testSessionSecret}
+	warned := serveAcademyRequest(t, mux, http.MethodPost,
+		"/v1/admin/academy/enrollments/"+string(activeEnrollment.ID)+"/disciplinary-actions",
+		`{"type":"warning","reason":"Live authenticated warning verification."}`,
+		adminCookie, testCSRFSecret)
+	if warned.Code != http.StatusCreated || !strings.Contains(warned.Body.String(), `"status":"recorded"`) || !strings.Contains(warned.Body.String(), `"reason":"Live authenticated warning verification."`) {
+		t.Fatalf("warning HTTP = %d %s", warned.Code, warned.Body.String())
+	}
+	suspended := serveAcademyRequest(t, mux, http.MethodPost,
+		"/v1/admin/academy/enrollments/"+string(activeEnrollment.ID)+"/disciplinary-actions",
+		`{"type":"suspension","reason":"Live authenticated suspension verification."}`,
+		adminCookie, testCSRFSecret)
+	if suspended.Code != http.StatusCreated || !strings.Contains(suspended.Body.String(), `"status":"active"`) {
+		t.Fatalf("suspension HTTP = %d %s", suspended.Code, suspended.Body.String())
+	}
+	actionID := responseNestedString(t, suspended.Body.Bytes(), "data", "id")
+	expectedUpdatedAt := responseNestedString(t, suspended.Body.Bytes(), "data", "updatedAt")
+	resolved := serveAcademyRequest(t, mux, http.MethodPost,
+		"/v1/admin/academy/enrollments/"+string(activeEnrollment.ID)+"/disciplinary-actions/"+actionID+"/resolve",
+		fmt.Sprintf(`{"expectedUpdatedAt":%q,"resolutionNote":"Live authenticated resolution verification."}`, expectedUpdatedAt),
+		adminCookie, testCSRFSecret)
+	if resolved.Code != http.StatusOK || !strings.Contains(resolved.Body.String(), `"status":"resolved"`) {
+		t.Fatalf("resolution HTTP = %d %s", resolved.Code, resolved.Body.String())
+	}
+
+	learnerPrincipal := gatewayauth.Principal{UserID: string(learner.ID), SessionID: sessionMiddlewareSessionID}
+	if !learnerPrincipal.Valid() {
+		t.Fatalf("invalid learner principal: %+v", learnerPrincipal)
+	}
+	var learnerLogs bytes.Buffer
+	learnerVerifier := &sessionVerifierStub{principal: learnerPrincipal}
+	learnerMiddleware := newTestSessionMiddleware(t, &learnerLogs, learnerVerifier)
+	learnerAPI, err := NewAcademyAPI(slog.Default(), learnerMiddleware, administration, applications, academy.NewPostgreSQLAdministrationStore(db), checkout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := learnerAPI.ConfigureDiscipline(discipline); err != nil {
+		t.Fatal(err)
+	}
+	learnerMux := http.NewServeMux()
+	if err := learnerAPI.Register(learnerMux); err != nil {
+		t.Fatal(err)
+	}
+	history := serveAcademyRequest(t, learnerMux, http.MethodGet,
+		"/v1/academy/enrollments/"+string(activeEnrollment.ID)+"/disciplinary-actions",
+		"", adminCookie, "")
+	if history.Code != http.StatusOK || !strings.Contains(history.Body.String(), "Live authenticated warning verification.") || !strings.Contains(history.Body.String(), "Live authenticated resolution verification.") {
+		t.Fatalf("learner discipline history HTTP = %d %s verifier=%+v logs=%s", history.Code, history.Body.String(), learnerVerifier, learnerLogs.String())
 	}
 }
 
