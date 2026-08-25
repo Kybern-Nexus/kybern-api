@@ -279,6 +279,18 @@ refuses that rollback while a role grant still references the permission so
 authorization history cannot be silently discarded. All earlier domain data
 and the `content` schema remain intact.
 
+Migration `000027` registers frontend-owned MDX posts and stores their views,
+likes, comment threads, immutable comment revisions, immutable moderation
+decisions, and visitor receipts in Content. A visitor is represented only by a
+32-byte SHA-256 digest. Composite deferrable foreign keys keep parent/root and
+current/public revision pointers within the same post or comment; depth checks
+bound replies to three levels. Unique receipt keys make post and comment likes
+idempotent, while the viewer row retains the last UTC date counted. Revision
+and moderation triggers reject update or delete, and post/comment relationships
+prevent destructive history removal. The migration installs but does not grant
+`content.comment.moderate`; rollback removes only CNT-002 tables, triggers,
+function, indexes, and that exact unassigned permission.
+
 ## PostgreSQL validation
 
 Run `make test-migrations` while the repository's Compose PostgreSQL service is

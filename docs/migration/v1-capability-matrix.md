@@ -32,7 +32,7 @@ code is written.
 | Contacts | Consulting | Convert to leads without losing original message data |
 | Public profile | Content | Preserve explicitly public biography/contact values, normalize ordered experience, education, certifications, and skills, and do not infer privacy from V1 field names (CNT-001) |
 | Projects | Content | Preserve stable slugs, safe HTTPS links, tags, ordering, and featured intent; translate V1 hard deletes to durable unpublished state and leave Tailwind/presentation classes in the frontend (CNT-001) |
-| Blog metrics and comments | Content | Preserve engagement totals and comment identity where available |
+| Blog metrics and comments | Content | Register only known MDX slugs; import V1 aggregate views/likes as reconciled baselines, then use digest-backed daily view and idempotent-like receipts for new traffic. Preserve comment text/authorship where available as immutable revision 1, map approved visibility explicitly, and create moderation evidence for hidden/rejected records. Do not copy raw visitor credentials, V1's arbitrary-slug metric rows, blind like increments, mutable comment rows, or hard-delete behavior (CNT-002) |
 | Audit logs | Admin/Platform | Historical import retention policy requires approval |
 | S3 media keys | Owning domain through Platform media port | Preserve object keys or create an explicit copy manifest |
 | Resend notifications | Platform adapter | Replace with selected V2 email provider adapter |

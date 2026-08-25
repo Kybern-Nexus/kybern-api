@@ -218,7 +218,7 @@ Owns:
 - Public profile
 - Projects and case studies
 - Blog engagement metrics
-- Blog comments and moderation state
+- Registered blog-post manifests, comment revisions, and moderation evidence
 - Public content metadata
 
 MDX source files may remain in the relevant frontend repository. Content owns
@@ -226,7 +226,9 @@ dynamic state and administrative metadata exposed through the API. Public
 profile sections are normalized, ordered Content rows; projects use explicit
 draft, published, and unpublished states rather than deletion. Identity user
 IDs are retained only as cross-module audit references, and administrative
-access is delegated through the `content.manage` permission boundary. See
+access is delegated through the `content.manage` permission boundary. Blog
+moderation uses the narrower `content.comment.moderate` permission; public
+visitor credentials are one-way digested and never resolved through Identity. See
 [`content-models.md`](content-models.md).
 
 ## Admin

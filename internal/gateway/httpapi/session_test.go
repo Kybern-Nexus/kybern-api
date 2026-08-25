@@ -157,6 +157,51 @@ func TestSessionMiddlewareRejectsMissingMalformedAndInvalidSessions(t *testing.T
 	}
 }
 
+func TestSessionMiddlewareOptionalMutationAllowsGuestAndAuthenticatesCookie(t *testing.T) {
+	verifier := &sessionVerifierStub{principal: gatewayauth.Principal{
+		UserID: sessionMiddlewareUserID, SessionID: sessionMiddlewareSessionID,
+	}}
+	middleware := newTestSessionMiddleware(t, &bytes.Buffer{}, verifier)
+	var authenticated []bool
+	handler := middleware.OptionalMutation(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, ok := gatewayauth.PrincipalFromContext(r.Context())
+		authenticated = append(authenticated, ok)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	guest := httptest.NewRecorder()
+	handler.ServeHTTP(guest, httptest.NewRequest(http.MethodPost, "/optional", nil))
+	if guest.Code != http.StatusNoContent || verifier.calls != 0 {
+		t.Fatalf("guest status=%d verifier calls=%d", guest.Code, verifier.calls)
+	}
+
+	request := sessionMiddlewareRequest()
+	request.Method = http.MethodPost
+	request.Header.Set("Origin", "http://localhost:3000")
+	request.Header.Set(CSRFHeaderName, testCSRFSecret)
+	authenticatedResponse := httptest.NewRecorder()
+	handler.ServeHTTP(authenticatedResponse, request)
+	if authenticatedResponse.Code != http.StatusNoContent || verifier.calls != 1 || verifier.csrf != testCSRFSecret {
+		t.Fatalf("authenticated status=%d verifier=%+v", authenticatedResponse.Code, verifier)
+	}
+	if len(authenticated) != 2 || authenticated[0] || !authenticated[1] {
+		t.Fatalf("authenticated observations = %v", authenticated)
+	}
+}
+
+func TestSessionMiddlewareOptionalMutationRejectsMalformedCookie(t *testing.T) {
+	middleware := newTestSessionMiddleware(t, &bytes.Buffer{}, &sessionVerifierStub{})
+	request := httptest.NewRequest(http.MethodPost, "/optional", nil)
+	request.AddCookie(&http.Cookie{Name: DefaultLocalSessionCookieName, Value: "malformed"})
+	recorder := httptest.NewRecorder()
+	middleware.OptionalMutation(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("optional handler called with malformed credential")
+	})).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusUnauthorized || recorder.Header().Get("Set-Cookie") == "" {
+		t.Fatalf("status=%d Set-Cookie=%q body=%s", recorder.Code, recorder.Header().Get("Set-Cookie"), recorder.Body.String())
+	}
+}
+
 func TestSessionMiddlewareFailsClosedWithoutLeakingSecret(t *testing.T) {
 	tests := []struct {
 		name      string
