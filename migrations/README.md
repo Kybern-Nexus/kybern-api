@@ -74,6 +74,15 @@ Rules:
 - `000022_academy_installment_billing` adds course installment terms,
   immutable application plan selection, Billing installment schedules and
   manual-payment audit records, and retained Academy payment-lock history.
+- `000023_academy_disciplinary_workflows` adds immutable, enrollment-scoped
+  disciplinary action and payment-lock history.
+- `000024_academy_capstones_graduation_alumni` adds immutable capstone,
+  graduation, and curated alumni publication state.
+- `000025_academy_reporting_projections` adds indexes supporting bounded,
+  Academy-owned administration projections.
+- `000026_content_profile_projects` adds the singleton public profile,
+  normalized ordered sections, durable project publication state, and the
+  unassigned `content.manage` permission catalogue entry.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -258,6 +267,17 @@ match an unreleased lock, while a partial unique index prevents concurrent
 active locks. Rolling the migration back removes these records, triggers, and
 columns and restores the earlier application/course representation without
 touching the core Billing ledger or unrelated Academy data.
+
+Migration `000026` stores the public profile as one root plus normalized,
+ordered experience, education, certification, and skill rows. Projects retain
+stable UUIDs and slugs across draft, published, and unpublished states;
+PostgreSQL rejects project deletion and indexes the public ordering projection.
+Audit user UUIDs are cross-module references without Identity foreign keys.
+Rolling it back removes only these Content tables, their delete guard, and the
+exact unassigned `content.manage` permission row; PostgreSQL intentionally
+refuses that rollback while a role grant still references the permission so
+authorization history cannot be silently discarded. All earlier domain data
+and the `content` schema remain intact.
 
 ## PostgreSQL validation
 

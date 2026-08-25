@@ -44,6 +44,7 @@ type serverConfig struct {
 	identityAPI     *IdentityAPI
 	billingAPI      *BillingAPI
 	academyAPI      *AcademyAPI
+	contentAPI      *ContentAPI
 }
 
 func WithIdentityAPI(api *IdentityAPI) Option {
@@ -58,6 +59,10 @@ func WithBillingAPI(api *BillingAPI) Option {
 
 func WithAcademyAPI(api *AcademyAPI) Option {
 	return func(config *serverConfig) { config.academyAPI = api }
+}
+
+func WithContentAPI(api *ContentAPI) Option {
+	return func(config *serverConfig) { config.contentAPI = api }
 }
 
 func WithDependencies(dependencies ...DependencyCheck) Option {
@@ -127,6 +132,11 @@ func NewServer(
 	if config.academyAPI != nil {
 		if err := config.academyAPI.Register(mux); err != nil {
 			logger.Error("Academy routes unavailable", "error", err)
+		}
+	}
+	if config.contentAPI != nil {
+		if err := config.contentAPI.Register(mux); err != nil {
+			logger.Error("Content routes unavailable", "error", err)
 		}
 	}
 	mux.HandleFunc("/", notFound)

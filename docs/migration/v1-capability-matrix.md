@@ -30,8 +30,8 @@ code is written.
 | Student disciplinary state | Academy | Preserve warnings, locks, status, and reasons |
 | Academy administration reports | Academy | Recompute course/enrollment projections from normalized V2 state; do not migrate cached V1 totals, infer absences from missing joins, or query Billing/Identity tables from Academy. Financial totals require a separate cross-domain Admin projection (ACY-011) |
 | Contacts | Consulting | Convert to leads without losing original message data |
-| Public profile | Content | Preserve structured experience and contact fields |
-| Projects | Content | Preserve public links, tags, and presentation metadata |
+| Public profile | Content | Preserve explicitly public biography/contact values, normalize ordered experience, education, certifications, and skills, and do not infer privacy from V1 field names (CNT-001) |
+| Projects | Content | Preserve stable slugs, safe HTTPS links, tags, ordering, and featured intent; translate V1 hard deletes to durable unpublished state and leave Tailwind/presentation classes in the frontend (CNT-001) |
 | Blog metrics and comments | Content | Preserve engagement totals and comment identity where available |
 | Audit logs | Admin/Platform | Historical import retention policy requires approval |
 | S3 media keys | Owning domain through Platform media port | Preserve object keys or create an explicit copy manifest |

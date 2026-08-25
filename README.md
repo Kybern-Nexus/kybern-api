@@ -61,6 +61,21 @@ outbox and Identity tables, checks database-enforced defaults, relationships,
 secret lengths, lifecycle states, and indexes, rolls every migration back, and
 applies them again. The temporary database is removed when the test finishes.
 
+## Content Profile and Projects
+
+`internal/content` owns the singleton public portfolio profile, normalized
+ordered profile sections, and durable project metadata. Public routes expose
+only the explicitly public projection and published projects. Administration
+routes require a Gateway session, CSRF protection for mutations, and the
+`content.manage` permission; projects are unpublished before editing and are
+never hard-deleted.
+
+Publication and `content.project.published.v1` commit atomically through the
+shared outbox. Run `make test-content` with Compose PostgreSQL on port `5435` to
+exercise both the service lifecycle and the authenticated HTTP contract against
+fresh fully migrated databases. Redis caching is intentionally deferred to
+CNT-003; current Content responses are marked `no-store`.
+
 ## Identity Repositories
 
 `internal/identity` provides PostgreSQL repositories for users and password
