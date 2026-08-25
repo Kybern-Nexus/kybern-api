@@ -189,7 +189,7 @@ Goal: migrate all implemented Academy V1 behaviour in cohesive increments.
 | ACY-008 | Installments, payment locks, and manual payments | DONE |
 | ACY-009 | Disciplinary workflows | DONE |
 | ACY-010 | Capstones, graduation, and alumni | DONE |
-| ACY-011 | Academy reporting and administration projections | IN PROGRESS |
+| ACY-011 | Academy reporting and administration projections | DONE |
 
 Every group includes migrations, application rules, Gateway routes, OpenAPI,
 unit tests, integration tests, audit events, and telemetry.
@@ -202,7 +202,7 @@ Goal: support the separate main website without absorbing independent products.
 
 | ID | Task | Status |
 |---|---|---|
-| CNT-001 | Public profile and project metadata | TODO |
+| CNT-001 | Public profile and project metadata | IN PROGRESS |
 | CNT-002 | Blog metrics, comments, likes, and moderation | TODO |
 | CON-001 | Consulting lead capture | TODO |
 | CON-002 | Lead administration workflow | TODO |
@@ -292,8 +292,8 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Current milestone: **Milestone 4 — Academy Feature Parity**
+Current milestone: **Milestone 5 — Public Website and Consulting Support**
 
-Current task: **ACY-011 — Academy reporting and administration projections**
+Current task: **CNT-001 — Public profile and project metadata**
 
-Next queued task: **CNT-001 — Public profile and project metadata**
+Next queued task: **CNT-002 — Blog metrics, comments, likes, and moderation**

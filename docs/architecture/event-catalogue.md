@@ -219,6 +219,11 @@ checkout secret, or manual-payment evidence.
 | `content.comment.created.v1` | A blog comment was created |
 | `content.comment.moderated.v1` | Comment visibility changed |
 
+`content.project.published.v1` uses the project ID as its subject. Its bounded
+payload contains `projectId`, `slug`, `version`, and `publishedAt`. The event is
+inserted in the same transaction as the publication transition and contains no
+profile contact fields, project description, repository content, or actor data.
+
 ## Delivery Rules
 
 - Business data and outbox records commit in the same PostgreSQL transaction.

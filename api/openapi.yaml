@@ -47,6 +47,10 @@ tags:
     description: Enrollment-scoped capstone revisions, graduation approval, and curated public alumni profiles.
   - name: Academy Reporting
     description: Permission-checked, statement-consistent Academy administration and learner-progress read models.
+  - name: Public Content
+    description: Public portfolio profile and published project metadata.
+  - name: Content Administration
+    description: Permission-checked profile replacement and durable project lifecycle operations.
 paths:
   /healthz:
     parameters:
@@ -2539,6 +2543,166 @@ paths:
         "404": { $ref: "#/components/responses/AcademyNotFound" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/content/profile:
+    get:
+      tags: [Public Content]
+      operationId: getPublicContentProfile
+      summary: Read the singleton public portfolio profile
+      description: Returns only fields intentionally designated for public display, including the explicitly public contact channels.
+      responses:
+        "200": { description: Public profile and its deterministically ordered sections., content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProfileSuccess" } } } }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/content/projects:
+    get:
+      tags: [Public Content]
+      operationId: listPublicContentProjects
+      summary: List published portfolio projects
+      description: Draft and unpublished records are never returned.
+      parameters: [{ $ref: "#/components/parameters/PageLimit" }, { $ref: "#/components/parameters/PageOffset" }]
+      responses:
+        "200": { description: Deterministically ordered published projects., content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProjectListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/content/projects/{slug}:
+    parameters: [{ name: slug, in: path, required: true, schema: { type: string, minLength: 2, maxLength: 160, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" } }]
+    get:
+      tags: [Public Content]
+      operationId: getPublicContentProject
+      summary: Read one published project by stable slug
+      responses:
+        "200": { description: Published project metadata., content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProjectSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/profile:
+    get:
+      tags: [Content Administration]
+      operationId: getContentAdministrationProfile
+      summary: Read the public profile with audit and optimistic-version metadata
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Administration profile projection., content: { application/json: { schema: { $ref: "#/components/schemas/AdminContentProfileSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    put:
+      tags: [Content Administration]
+      operationId: replaceContentProfile
+      summary: Atomically create or replace the public profile and ordered sections
+      description: expectedVersion is zero only for the first creation; later replacement must supply the current positive version.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReplaceContentProfileRequest" } } } }
+      responses:
+        "200": { description: Replaced profile with its new version., content: { application/json: { schema: { $ref: "#/components/schemas/AdminContentProfileSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/projects:
+    get:
+      tags: [Content Administration]
+      operationId: listContentAdministrationProjects
+      summary: List project records in any lifecycle state
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: "#/components/schemas/ContentProjectStatus" } }
+        - { $ref: "#/components/parameters/PageLimit" }
+        - { $ref: "#/components/parameters/PageOffset" }
+      responses:
+        "200": { description: Deterministically ordered administration projects., content: { application/json: { schema: { $ref: "#/components/schemas/AdminContentProjectListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    post:
+      tags: [Content Administration]
+      operationId: createContentProject
+      summary: Create a durable draft project
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ContentProjectRequest" } } } }
+      responses:
+        "201": { description: Created draft project., content: { application/json: { schema: { $ref: "#/components/schemas/AdminContentProjectSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/projects/{projectID}:
+    parameters:
+      - { name: projectID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - { $ref: "#/components/parameters/CSRFToken" }
+    put:
+      tags: [Content Administration]
+      operationId: updateContentProject
+      summary: Replace an editable draft or unpublished project
+      description: Published projects must be unpublished before they can be edited.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateContentProjectRequest" } } } }
+      responses:
+        "200": { description: Updated project with its new version., content: { application/json: { schema: { $ref: "#/components/schemas/AdminContentProjectSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/projects/{projectID}/publish:
+    parameters:
+      - { name: projectID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - { $ref: "#/components/parameters/CSRFToken" }
+    post:
+      tags: [Content Administration]
+      operationId: publishContentProject
+      summary: Publish a draft or previously unpublished project
+      description: The state transition and content.project.published.v1 outbox record commit atomically.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ContentProjectLifecycleRequest" } } } }
+      responses:
+        "200": { description: Published project with its new version., content: { application/json: { schema: { $ref: "#/components/schemas/AdminContentProjectSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/projects/{projectID}/unpublish:
+    parameters:
+      - { name: projectID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - { $ref: "#/components/parameters/CSRFToken" }
+    post:
+      tags: [Content Administration]
+      operationId: unpublishContentProject
+      summary: Remove a published project from public reads without deleting it
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ContentProjectLifecycleRequest" } } } }
+      responses:
+        "200": { description: Unpublished project with retained history and its new version., content: { application/json: { schema: { $ref: "#/components/schemas/AdminContentProjectSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
 components:
   securitySchemes:
     sessionCookie:
@@ -2759,6 +2923,24 @@ components:
             error:
               code: ACADEMY_UNAVAILABLE
               message: Academy is temporarily unavailable.
+    ContentNotFound:
+      description: The requested profile or published/project administration record was not found.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: CONTENT_NOT_FOUND, message: The requested Content resource was not found. } }
+    ContentConflict:
+      description: The project slug, lifecycle state, or supplied optimistic version conflicts with current Content state.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: CONTENT_CONFLICT, message: Content state changed or conflicts with this request. } }
+    ContentUnavailable:
+      description: Content storage or a required dependency is temporarily unavailable.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: CONTENT_UNAVAILABLE, message: Content is temporarily unavailable. } }
     UnsupportedMediaType:
       description: The request body is not JSON.
       content:
@@ -2867,6 +3049,177 @@ components:
         total: { type: integer, minimum: 0 }
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0 }
+    ContentExperience:
+      type: object
+      additionalProperties: false
+      required: [role, company, startedOn, endedOn, isCurrent, workType, locationType, location, description]
+      properties:
+        role: { type: string, minLength: 1, maxLength: 160 }
+        company: { type: string, minLength: 1, maxLength: 160 }
+        startedOn: { type: string, format: date }
+        endedOn: { type: [string, "null"], format: date }
+        isCurrent: { type: boolean }
+        workType: { type: string, maxLength: 80 }
+        locationType: { type: string, maxLength: 80 }
+        location: { type: string, maxLength: 160 }
+        description: { type: string, maxLength: 5000 }
+    ContentEducation:
+      type: object
+      additionalProperties: false
+      required: [degree, institution, startedOn, endedOn, programType]
+      properties:
+        degree: { type: string, minLength: 1, maxLength: 200 }
+        institution: { type: string, minLength: 1, maxLength: 200 }
+        startedOn: { type: string, format: date }
+        endedOn: { type: [string, "null"], format: date }
+        programType: { type: string, maxLength: 100 }
+    ContentCertification:
+      type: object
+      additionalProperties: false
+      required: [name, issuedYear]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        issuedYear: { type: integer, minimum: 1900, maximum: 2200 }
+    ContentProfileFields:
+      type: object
+      required: [bio, avatarUrl, publicEmail, phone, whatsappNumber, location, githubUrl, linkedInUrl, twitterUrl, experiences, education, certifications, skills]
+      properties:
+        bio: { type: string, minLength: 1, maxLength: 10000 }
+        avatarUrl: { type: string, maxLength: 2048 }
+        publicEmail: { type: string, maxLength: 320 }
+        phone: { type: string, maxLength: 50 }
+        whatsappNumber: { type: string, maxLength: 50 }
+        location: { type: string, maxLength: 255 }
+        githubUrl: { type: string, maxLength: 2048 }
+        linkedInUrl: { type: string, maxLength: 2048 }
+        twitterUrl: { type: string, maxLength: 2048 }
+        experiences: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ContentExperience" } }
+        education: { type: array, maxItems: 30, items: { $ref: "#/components/schemas/ContentEducation" } }
+        certifications: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ContentCertification" } }
+        skills: { type: array, maxItems: 100, items: { type: string, minLength: 1, maxLength: 100 } }
+    PublicContentProfile:
+      allOf:
+        - $ref: "#/components/schemas/ContentProfileFields"
+        - type: object
+          required: [updatedAt]
+          properties:
+            updatedAt: { type: string, format: date-time }
+      unevaluatedProperties: false
+    AdminContentProfile:
+      allOf:
+        - $ref: "#/components/schemas/ContentProfileFields"
+        - type: object
+          required: [id, version, createdByUserId, updatedByUserId, createdAt, updatedAt]
+          properties:
+            id: { $ref: "#/components/schemas/UUID" }
+            version: { type: integer, format: int64, minimum: 1 }
+            createdByUserId: { $ref: "#/components/schemas/UUID" }
+            updatedByUserId: { $ref: "#/components/schemas/UUID" }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+      unevaluatedProperties: false
+    ReplaceContentProfileRequest:
+      allOf:
+        - $ref: "#/components/schemas/ContentProfileFields"
+        - type: object
+          required: [expectedVersion]
+          properties:
+            expectedVersion: { type: integer, format: int64, minimum: 0 }
+      unevaluatedProperties: false
+    ContentProjectStatus:
+      type: string
+      enum: [draft, published, unpublished]
+    ContentProjectFields:
+      type: object
+      required: [slug, title, summary, description, tags, repositoryUrl, caseStudyUrl, liveUrl, coverImageUrl, displayOrder, featured]
+      properties:
+        slug: { type: string, minLength: 2, maxLength: 160, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        summary: { type: string, minLength: 1, maxLength: 500 }
+        description: { type: string, minLength: 1, maxLength: 30000 }
+        tags: { type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: { type: string, minLength: 1, maxLength: 64 } }
+        repositoryUrl: { type: string, maxLength: 2048 }
+        caseStudyUrl: { type: string, maxLength: 2048 }
+        liveUrl: { type: string, maxLength: 2048 }
+        coverImageUrl: { type: string, maxLength: 2048 }
+        displayOrder: { type: integer, minimum: 0, maximum: 1000000 }
+        featured: { type: boolean }
+    ContentProjectRequest:
+      allOf:
+        - $ref: "#/components/schemas/ContentProjectFields"
+      unevaluatedProperties: false
+    PublicContentProject:
+      allOf:
+        - $ref: "#/components/schemas/ContentProjectFields"
+        - type: object
+          required: [id, publishedAt, updatedAt]
+          properties:
+            id: { $ref: "#/components/schemas/UUID" }
+            publishedAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+      unevaluatedProperties: false
+    AdminContentProject:
+      allOf:
+        - $ref: "#/components/schemas/ContentProjectFields"
+        - type: object
+          required: [id, status, version, publishedAt, unpublishedAt, createdByUserId, updatedByUserId, createdAt, updatedAt]
+          properties:
+            id: { $ref: "#/components/schemas/UUID" }
+            status: { $ref: "#/components/schemas/ContentProjectStatus" }
+            version: { type: integer, format: int64, minimum: 1 }
+            publishedAt: { type: [string, "null"], format: date-time }
+            unpublishedAt: { type: [string, "null"], format: date-time }
+            createdByUserId: { $ref: "#/components/schemas/UUID" }
+            updatedByUserId: { $ref: "#/components/schemas/UUID" }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+      unevaluatedProperties: false
+    UpdateContentProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, project]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        project: { $ref: "#/components/schemas/ContentProjectRequest" }
+    ContentProjectLifecycleRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties: { expectedVersion: { type: integer, format: int64, minimum: 1 } }
+    PublicContentProfileSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/PublicContentProfile" } }
+    AdminContentProfileSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/AdminContentProfile" } }
+    PublicContentProjectSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/PublicContentProject" } }
+    AdminContentProjectSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/AdminContentProject" } }
+    PublicContentProjectListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/PublicContentProject" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    AdminContentProjectListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AdminContentProject" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
     Cohort:
       type: object
       additionalProperties: false

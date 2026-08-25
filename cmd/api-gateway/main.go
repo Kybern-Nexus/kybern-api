@@ -13,6 +13,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing/paystack"
+	"github.com/Kybern-Nexus/kybern-api/internal/content"
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/httpapi"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
@@ -184,6 +185,17 @@ func main() {
 		logger.Error("Academy authorization startup failed", "error", err)
 		os.Exit(1)
 	}
+	contentService, err := content.NewPostgreSQLService(db, gatewayContentAuthorizer{authorization: authorization})
+	if err != nil {
+		logger.Error("Content service startup failed", "error", err)
+		os.Exit(1)
+	}
+	contentAPI, err := httpapi.NewContentAPI(logger, sessionMiddleware, contentService)
+	if err != nil {
+		logger.Error("Content HTTP API startup failed", "error", err)
+		os.Exit(1)
+	}
+	serverOptions = append(serverOptions, httpapi.WithContentAPI(contentAPI))
 	academyIdentity := gatewayAcademyIdentity{
 		users: identity.NewUserRepository(db), authorization: authorization,
 	}
@@ -419,6 +431,14 @@ func (port gatewayAcademyIdentity) HasPermission(ctx context.Context, userID aca
 
 type gatewayBillingAuthorizer struct {
 	authorization *identity.AuthorizationService
+}
+
+type gatewayContentAuthorizer struct {
+	authorization *identity.AuthorizationService
+}
+
+func (port gatewayContentAuthorizer) HasPermission(ctx context.Context, userID content.UserID, permission string) (bool, error) {
+	return port.authorization.HasPermission(ctx, identity.UserID(userID), permission)
 }
 
 func (port gatewayBillingAuthorizer) HasPermission(ctx context.Context, userID billing.UserID, permission string) (bool, error) {
