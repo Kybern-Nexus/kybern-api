@@ -45,6 +45,8 @@ tags:
     description: Enrollment-scoped warnings, probation, access suspension, disqualification, and durable history.
   - name: Academy Graduation
     description: Enrollment-scoped capstone revisions, graduation approval, and curated public alumni profiles.
+  - name: Academy Reporting
+    description: Permission-checked, statement-consistent Academy administration and learner-progress read models.
 paths:
   /healthz:
     parameters:
@@ -2464,6 +2466,79 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/reports/overview:
+    get:
+      tags: [Academy Reporting]
+      operationId: getAcademyAdministrationOverview
+      summary: Read administrator-wide Academy operational rollups
+      description: >-
+        Returns one statement-consistent snapshot derived only from Academy-owned state.
+        Financial totals and Identity profile data are deliberately excluded.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: cohortId, in: query, required: false, schema: { $ref: "#/components/schemas/UUID" } }
+        - { $ref: "#/components/parameters/PageLimit" }
+        - { $ref: "#/components/parameters/PageOffset" }
+      responses:
+        "200": { description: Filtered aggregate totals and deterministically ordered course reports., content: { application/json: { schema: { $ref: "#/components/schemas/AcademyOverviewSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/reports/courses/{courseID}:
+    parameters: [{ name: courseID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Reporting]
+      operationId: getAcademyCourseAdministrationReport
+      summary: Read an exact-course administration report
+      description: Administrators may read any course; an instructor additionally requires an active assignment for this exact course.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Current exact-course operational snapshot., content: { application/json: { schema: { $ref: "#/components/schemas/CourseAdministrationReportSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/reports/courses/{courseID}/enrollments:
+    parameters: [{ name: courseID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Reporting]
+      operationId: listAcademyEnrollmentAdministrationReports
+      summary: List exact-course learner progress projections
+      description: >-
+        Counts recorded evidence without inventing absence or compliance decisions. Application contact
+        fields, free-form answers, and Identity data are omitted.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [pending, active, suspended, completed, cancelled, disqualified] } }
+        - { $ref: "#/components/parameters/PageLimit" }
+        - { $ref: "#/components/parameters/PageOffset" }
+      responses:
+        "200": { description: Deterministically ordered exact-course learner reports., content: { application/json: { schema: { $ref: "#/components/schemas/EnrollmentAdministrationReportListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/reports/enrollments/{enrollmentID}:
+    parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Reporting]
+      operationId: getAcademyEnrollmentAdministrationReport
+      summary: Read one enrollment-scoped learner progress projection
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Current enrollment progress snapshot., content: { application/json: { schema: { $ref: "#/components/schemas/EnrollmentAdministrationReportSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
 components:
   securitySchemes:
     sessionCookie:
@@ -3445,6 +3520,175 @@ components:
         unpublishedAt: { type: [string, "null"], format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    ReportPageMeta:
+      type: object
+      additionalProperties: false
+      required: [generatedAt, total, limit, offset]
+      properties:
+        generatedAt: { type: string, format: date-time }
+        total: { type: integer, format: int64, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 1000000 }
+    ReportSnapshotMeta:
+      type: object
+      additionalProperties: false
+      required: [generatedAt]
+      properties:
+        generatedAt: { type: string, format: date-time }
+    AcademyReportCohort:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, status]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        code: { type: string, minLength: 1, maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        status: { type: string, enum: [draft, accepting_applications, applications_closed, active, completed, cancelled] }
+    AcademyReportCourse:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, status, leadInstructorUserId]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        code: { type: string, minLength: 1, maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        status: { type: string, enum: [draft, published, archived] }
+        leadInstructorUserId: { $ref: "#/components/schemas/UUID" }
+    CourseAdministrationMetrics:
+      type: object
+      additionalProperties: false
+      required:
+        - applications
+        - draftApplications
+        - paymentPendingApplications
+        - seatConfirmedApplications
+        - inactiveApplications
+        - heldSeats
+        - enrollments
+        - pendingEnrollments
+        - activeEnrollments
+        - suspendedEnrollments
+        - completedEnrollments
+        - cancelledEnrollments
+        - disqualifiedEnrollments
+        - paymentLockedEnrollments
+        - curriculaInReview
+        - upcomingSessions
+        - completedSessions
+        - cancelledSessions
+        - attendanceRecords
+        - assignments
+        - assignmentSubmissions
+        - assignmentSubmissionsAwaitingGrade
+        - labs
+        - labSubmissions
+        - labSubmissionsAwaitingReview
+        - openDiscussions
+        - capstonesAwaitingReview
+        - capstonesChangesRequested
+        - graduations
+      properties:
+        applications: { type: integer, format: int64, minimum: 0 }
+        draftApplications: { type: integer, format: int64, minimum: 0 }
+        paymentPendingApplications: { type: integer, format: int64, minimum: 0 }
+        seatConfirmedApplications: { type: integer, format: int64, minimum: 0 }
+        inactiveApplications: { type: integer, format: int64, minimum: 0 }
+        heldSeats: { type: integer, format: int64, minimum: 0 }
+        enrollments: { type: integer, format: int64, minimum: 0 }
+        pendingEnrollments: { type: integer, format: int64, minimum: 0 }
+        activeEnrollments: { type: integer, format: int64, minimum: 0 }
+        suspendedEnrollments: { type: integer, format: int64, minimum: 0 }
+        completedEnrollments: { type: integer, format: int64, minimum: 0 }
+        cancelledEnrollments: { type: integer, format: int64, minimum: 0 }
+        disqualifiedEnrollments: { type: integer, format: int64, minimum: 0 }
+        paymentLockedEnrollments: { type: integer, format: int64, minimum: 0 }
+        curriculaInReview: { type: integer, format: int64, minimum: 0 }
+        upcomingSessions: { type: integer, format: int64, minimum: 0 }
+        completedSessions: { type: integer, format: int64, minimum: 0 }
+        cancelledSessions: { type: integer, format: int64, minimum: 0 }
+        attendanceRecords: { type: integer, format: int64, minimum: 0 }
+        assignments: { type: integer, format: int64, minimum: 0 }
+        assignmentSubmissions: { type: integer, format: int64, minimum: 0 }
+        assignmentSubmissionsAwaitingGrade: { type: integer, format: int64, minimum: 0 }
+        labs: { type: integer, format: int64, minimum: 0 }
+        labSubmissions: { type: integer, format: int64, minimum: 0 }
+        labSubmissionsAwaitingReview: { type: integer, format: int64, minimum: 0 }
+        openDiscussions: { type: integer, format: int64, minimum: 0 }
+        capstonesAwaitingReview: { type: integer, format: int64, minimum: 0 }
+        capstonesChangesRequested: { type: integer, format: int64, minimum: 0 }
+        graduations: { type: integer, format: int64, minimum: 0 }
+    CourseAdministrationReport:
+      type: object
+      additionalProperties: false
+      required: [cohort, course, metrics]
+      properties:
+        cohort: { $ref: "#/components/schemas/AcademyReportCohort" }
+        course: { $ref: "#/components/schemas/AcademyReportCourse" }
+        metrics: { $ref: "#/components/schemas/CourseAdministrationMetrics" }
+    CourseAdministrationTotals:
+      type: object
+      additionalProperties: false
+      required: [courses, metrics]
+      properties:
+        courses: { type: integer, format: int64, minimum: 0 }
+        metrics: { $ref: "#/components/schemas/CourseAdministrationMetrics" }
+    EnrollmentAdministrationReport:
+      type: object
+      additionalProperties: false
+      required:
+        - enrollmentId
+        - applicationId
+        - cohortId
+        - courseId
+        - userId
+        - displayName
+        - enrollmentStatus
+        - paymentLocked
+        - activatedAt
+        - completedAt
+        - createdAt
+        - updatedAt
+        - sessionsStartedSinceActivation
+        - attendanceRecords
+        - assignmentsAvailableSinceActivation
+        - assignmentSubmissions
+        - gradedAssignmentSubmissions
+        - passedAssignmentSubmissions
+        - labsAvailableSinceActivation
+        - labSubmissions
+        - acceptedLabSubmissions
+        - discussionThreads
+        - discussionReplies
+        - activeDisciplinaryActions
+        - capstoneStatus
+        - graduated
+      properties:
+        enrollmentId: { $ref: "#/components/schemas/UUID" }
+        applicationId: { $ref: "#/components/schemas/UUID" }
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        userId: { $ref: "#/components/schemas/UUID" }
+        displayName: { type: string, minLength: 1, maxLength: 241 }
+        enrollmentStatus: { type: string, enum: [pending, active, suspended, completed, cancelled, disqualified] }
+        paymentLocked: { type: boolean }
+        activatedAt: { type: [string, "null"], format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        sessionsStartedSinceActivation: { type: integer, format: int64, minimum: 0, description: Non-cancelled sessions started since initial activation; not an absence denominator. }
+        attendanceRecords: { type: integer, format: int64, minimum: 0 }
+        assignmentsAvailableSinceActivation: { type: integer, format: int64, minimum: 0 }
+        assignmentSubmissions: { type: integer, format: int64, minimum: 0 }
+        gradedAssignmentSubmissions: { type: integer, format: int64, minimum: 0 }
+        passedAssignmentSubmissions: { type: integer, format: int64, minimum: 0 }
+        labsAvailableSinceActivation: { type: integer, format: int64, minimum: 0 }
+        labSubmissions: { type: integer, format: int64, minimum: 0 }
+        acceptedLabSubmissions: { type: integer, format: int64, minimum: 0 }
+        discussionThreads: { type: integer, format: int64, minimum: 0 }
+        discussionReplies: { type: integer, format: int64, minimum: 0 }
+        activeDisciplinaryActions: { type: integer, format: int64, minimum: 0 }
+        capstoneStatus: { type: [string, "null"], enum: [draft, submitted, changes_requested, approved, null] }
+        graduated: { type: boolean }
     ApplicationProgress:
       type: object
       additionalProperties: false
@@ -4206,6 +4450,40 @@ components:
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/AlumniProfile" } }
         meta: { $ref: "#/components/schemas/PageMeta" }
+    AcademyOverviewSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [totals, courses]
+          properties:
+            totals: { $ref: "#/components/schemas/CourseAdministrationTotals" }
+            courses: { type: array, items: { $ref: "#/components/schemas/CourseAdministrationReport" } }
+        meta: { $ref: "#/components/schemas/ReportPageMeta" }
+    CourseAdministrationReportSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: "#/components/schemas/CourseAdministrationReport" }
+        meta: { $ref: "#/components/schemas/ReportSnapshotMeta" }
+    EnrollmentAdministrationReportListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/EnrollmentAdministrationReport" } }
+        meta: { $ref: "#/components/schemas/ReportPageMeta" }
+    EnrollmentAdministrationReportSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: "#/components/schemas/EnrollmentAdministrationReport" }
+        meta: { $ref: "#/components/schemas/ReportSnapshotMeta" }
     ApplicationProgressSuccess:
       type: object
       additionalProperties: false

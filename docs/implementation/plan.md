@@ -188,8 +188,8 @@ Goal: migrate all implemented Academy V1 behaviour in cohesive increments.
 | ACY-007 | Notifications and preferences | DONE |
 | ACY-008 | Installments, payment locks, and manual payments | DONE |
 | ACY-009 | Disciplinary workflows | DONE |
-| ACY-010 | Capstones, graduation, and alumni | IN PROGRESS |
-| ACY-011 | Academy reporting and administration projections | TODO |
+| ACY-010 | Capstones, graduation, and alumni | DONE |
+| ACY-011 | Academy reporting and administration projections | IN PROGRESS |
 
 Every group includes migrations, application rules, Gateway routes, OpenAPI,
 unit tests, integration tests, audit events, and telemetry.
@@ -294,6 +294,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 4 — Academy Feature Parity**
 
-Current task: **ACY-010 — Capstones, graduation, and alumni**
+Current task: **ACY-011 — Academy reporting and administration projections**
 
-Next queued task: **ACY-011 — Academy reporting and administration projections**
+Next queued task: **CNT-001 — Public profile and project metadata**

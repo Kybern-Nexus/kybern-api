@@ -447,6 +447,12 @@ or checkout email. Notification delivery must be configured before requesting
 an applicant-access link; the confirmation and application routes remain
 provider-neutral.
 
+Academy administration reporting uses permission-checked, query-time PostgreSQL
+views for course rollups and enrollment progress. Reports are bounded and expose
+their statement timestamp. Academy does not join Billing or Identity tables for
+revenue, email, or account data; those sources remain behind their owning module
+boundaries.
+
 ## API Gateway
 
 Frontend applications communicate only with the API Gateway. The gateway owns:

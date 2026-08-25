@@ -622,3 +622,42 @@ revision, and review records are never reset. Public list/detail queries return
 only published profiles and omit enrollment, user, application, feedback, and
 administrative audit fields. V1 manual graduation bypasses and destructive
 project/profile rewrites are intentionally not carried forward.
+
+## Reporting and administration read boundary
+
+ACY-011 exposes two versioned query-time PostgreSQL views over Academy-owned
+tables: one row per course for operational rollups and one row per enrollment
+for learner progress. They are normal views rather than materialized tables, so
+each HTTP response reflects one PostgreSQL statement snapshot and requires no
+refresh worker, replay position, or Redis cache to be correct. Supporting
+indexes cover the course/status dimensions introduced by later Academy feature
+groups.
+
+Every reporting operation requires `academy.reporting.read`. The global
+overview additionally requires `academy.course.administer`; an exact-course or
+enrollment report may instead be read by an instructor with a currently active
+assignment for that exact course. A stable UUID from an unassigned course does
+not broaden an instructor's scope. All reads are bounded, deterministically
+ordered, and return the database statement timestamp so clients can label the
+snapshot accurately.
+
+The course projection counts applications, live seat holds, enrollment states,
+payment-lock projections, curriculum review work, delivery activity,
+coursework queues, discussions, capstones, and graduations in independent
+pre-aggregated relations. This avoids the fan-out multiplication that occurs
+when multiple one-to-many tables are joined before counting. Overview totals
+are calculated from the same filtered course relation as the returned page.
+
+The enrollment projection reports only Academy-owned display name and stable
+identifiers, lifecycle/access state, recorded attendance evidence, coursework
+counts, discussion activity, active disciplinary count, capstone state, and
+graduation state. It does not expose phone numbers, learning goals, experience
+answers, or Identity email data. Sessions since activation are evidence context,
+not an absence or compliance denominator, because the current model does not
+retain every historical suspension interval.
+
+Academy deliberately does not recreate V1's revenue dashboard query. Billing
+remains the financial source of truth, and Identity remains the user source of
+truth; a future cross-domain Admin projection must compose those modules through
+their application ports or events rather than querying their tables from
+Academy.

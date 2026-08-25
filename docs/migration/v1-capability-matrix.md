@@ -28,6 +28,7 @@ code is written.
 | Capstones and graduation | Academy | Re-scope V1's one-capstone-per-global-student record to one capstone per exact enrollment; import every submitted snapshot and status/feedback transition as immutable revisions and reviews, then map approved capstones to immutable enrollment graduations (ACY-010) |
 | Alumni profiles | Academy | Preserve public slugs where collision-free and media references, snapshot only curated display/course/cohort/capstone fields, and translate V1 deletes into audited unpublished state (ACY-010) |
 | Student disciplinary state | Academy | Preserve warnings, locks, status, and reasons |
+| Academy administration reports | Academy | Recompute course/enrollment projections from normalized V2 state; do not migrate cached V1 totals, infer absences from missing joins, or query Billing/Identity tables from Academy. Financial totals require a separate cross-domain Admin projection (ACY-011) |
 | Contacts | Consulting | Convert to leads without losing original message data |
 | Public profile | Content | Preserve structured experience and contact fields |
 | Projects | Content | Preserve public links, tags, and presentation metadata |

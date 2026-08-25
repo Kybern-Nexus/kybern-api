@@ -164,6 +164,13 @@ type CapstoneUseCases interface {
 	UnpublishAlumni(context.Context, academy.AlumniMutationInput) (academy.AlumniProfile, error)
 }
 
+type ReportingUseCases interface {
+	Overview(context.Context, academy.UserID, *academy.CohortID, int, int) (academy.AcademyAdministrationOverview, error)
+	Course(context.Context, academy.UserID, academy.CourseID) (academy.CourseAdministrationSnapshot, error)
+	Enrollments(context.Context, academy.UserID, academy.CourseID, *academy.EnrollmentStatus, int, int) (academy.EnrollmentAdministrationPage, error)
+	Enrollment(context.Context, academy.UserID, academy.EnrollmentID) (academy.EnrollmentAdministrationSnapshot, error)
+}
+
 type AcademyAPI struct {
 	logger         *slog.Logger
 	sessions       *SessionMiddleware
@@ -185,6 +192,7 @@ type AcademyAPI struct {
 	manualPayments ManualPaymentUseCases
 	discipline     DisciplineUseCases
 	capstones      CapstoneUseCases
+	reporting      ReportingUseCases
 	clock          func() time.Time
 }
 
@@ -217,6 +225,14 @@ func (api *AcademyAPI) ConfigureCapstones(service CapstoneUseCases) error {
 		return ErrInvalidAcademyAPI
 	}
 	api.capstones = service
+	return nil
+}
+
+func (api *AcademyAPI) ConfigureReporting(service ReportingUseCases) error {
+	if api == nil || service == nil {
+		return ErrInvalidAcademyAPI
+	}
+	api.reporting = service
 	return nil
 }
 
@@ -387,6 +403,12 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "POST /v1/admin/academy/capstones/{capstoneID}/approve", http.HandlerFunc(api.approveCapstone), true)
 		api.curriculumRoute(mux, "POST /v1/admin/academy/alumni/{profileID}/unpublish", http.HandlerFunc(api.unpublishAlumni), true)
 	}
+	if api.reporting != nil {
+		api.curriculumRoute(mux, "GET /v1/admin/academy/reports/overview", http.HandlerFunc(api.academyReportOverview), false)
+		api.curriculumRoute(mux, "GET /v1/admin/academy/reports/courses/{courseID}", http.HandlerFunc(api.academyCourseReport), false)
+		api.curriculumRoute(mux, "GET /v1/admin/academy/reports/courses/{courseID}/enrollments", http.HandlerFunc(api.academyEnrollmentReports), false)
+		api.curriculumRoute(mux, "GET /v1/admin/academy/reports/enrollments/{enrollmentID}", http.HandlerFunc(api.academyEnrollmentReport), false)
+	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
@@ -444,6 +466,12 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		mux.HandleFunc("/v1/admin/academy/capstones/{capstoneID}/changes", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/admin/academy/capstones/{capstoneID}/approve", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/admin/academy/alumni/{profileID}/unpublish", methodNotAllowed(http.MethodPost))
+	}
+	if api.reporting != nil {
+		mux.HandleFunc("/v1/admin/academy/reports/overview", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/admin/academy/reports/courses/{courseID}", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/admin/academy/reports/courses/{courseID}/enrollments", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/admin/academy/reports/enrollments/{enrollmentID}", methodNotAllowed(http.MethodGet))
 	}
 	if api.curriculum != nil {
 		mux.HandleFunc("/v1/academy/curricula/{versionID}/content", methodNotAllowed(http.MethodGet, http.MethodPut))
@@ -2135,6 +2163,156 @@ func (api *AcademyAPI) unpublishAlumni(w http.ResponseWriter, r *http.Request) {
 	WriteSuccess(w, http.StatusOK, alumniResponse(value, true))
 }
 
+func (api *AcademyAPI) academyReportOverview(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	var cohortID *academy.CohortID
+	if raw := r.URL.Query().Get("cohortId"); raw != "" {
+		value := academy.CohortID(raw)
+		cohortID = &value
+	}
+	value, err := api.reporting.Overview(r.Context(), actor, cohortID, limit, offset)
+	if err != nil {
+		api.writeError(w, r, "academy_report_overview", err)
+		return
+	}
+	items := make([]any, 0, len(value.Items))
+	for _, item := range value.Items {
+		items = append(items, courseAdministrationReportResponse(item))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, map[string]any{
+		"totals":  courseAdministrationTotalsResponse(value.Totals),
+		"courses": items,
+	}, map[string]any{"generatedAt": value.GeneratedAt, "total": value.Totals.Courses, "limit": value.Limit, "offset": value.Offset})
+}
+
+func (api *AcademyAPI) academyCourseReport(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	value, err := api.reporting.Course(r.Context(), actor, academy.CourseID(r.PathValue("courseID")))
+	if err != nil {
+		api.writeError(w, r, "academy_course_report", err)
+		return
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, courseAdministrationReportResponse(value.Report), map[string]any{"generatedAt": value.GeneratedAt})
+}
+
+func (api *AcademyAPI) academyEnrollmentReports(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	var status *academy.EnrollmentStatus
+	if raw := r.URL.Query().Get("status"); raw != "" {
+		value := academy.EnrollmentStatus(raw)
+		status = &value
+	}
+	value, err := api.reporting.Enrollments(r.Context(), actor, academy.CourseID(r.PathValue("courseID")), status, limit, offset)
+	if err != nil {
+		api.writeError(w, r, "academy_enrollment_reports", err)
+		return
+	}
+	items := make([]any, 0, len(value.Items))
+	for _, item := range value.Items {
+		items = append(items, enrollmentAdministrationReportResponse(item))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, map[string]any{"generatedAt": value.GeneratedAt, "total": value.Total, "limit": value.Limit, "offset": value.Offset})
+}
+
+func (api *AcademyAPI) academyEnrollmentReport(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	value, err := api.reporting.Enrollment(r.Context(), actor, academy.EnrollmentID(r.PathValue("enrollmentID")))
+	if err != nil {
+		api.writeError(w, r, "academy_enrollment_report", err)
+		return
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, enrollmentAdministrationReportResponse(value.Report), map[string]any{"generatedAt": value.GeneratedAt})
+}
+
+func courseAdministrationReportResponse(value academy.CourseAdministrationReport) map[string]any {
+	return map[string]any{
+		"cohort":  map[string]any{"id": value.CohortID, "code": value.CohortCode, "name": value.CohortName, "status": value.CohortStatus},
+		"course":  map[string]any{"id": value.CourseID, "code": value.CourseCode, "name": value.CourseName, "status": value.CourseStatus, "leadInstructorUserId": value.LeadInstructorUserID},
+		"metrics": courseAdministrationMetricsResponse(value),
+	}
+}
+
+func courseAdministrationMetricsResponse(value academy.CourseAdministrationReport) map[string]any {
+	return map[string]any{
+		"applications":      value.Applications,
+		"draftApplications": value.DraftApplications, "paymentPendingApplications": value.PaymentPendingApplications,
+		"seatConfirmedApplications": value.SeatConfirmedApplications, "inactiveApplications": value.InactiveApplications,
+		"heldSeats": value.HeldSeats, "enrollments": value.Enrollments,
+		"pendingEnrollments": value.PendingEnrollments, "activeEnrollments": value.ActiveEnrollments,
+		"suspendedEnrollments": value.SuspendedEnrollments, "completedEnrollments": value.CompletedEnrollments,
+		"cancelledEnrollments": value.CancelledEnrollments, "disqualifiedEnrollments": value.DisqualifiedEnrollments,
+		"paymentLockedEnrollments": value.PaymentLockedEnrollments, "curriculaInReview": value.CurriculaInReview,
+		"upcomingSessions": value.UpcomingSessions, "completedSessions": value.CompletedSessions,
+		"cancelledSessions": value.CancelledSessions, "attendanceRecords": value.AttendanceRecords,
+		"assignments": value.Assignments, "assignmentSubmissions": value.AssignmentSubmissions,
+		"assignmentSubmissionsAwaitingGrade": value.AssignmentAwaitingGrade, "labs": value.Labs,
+		"labSubmissions": value.LabSubmissions, "labSubmissionsAwaitingReview": value.LabAwaitingReview,
+		"openDiscussions": value.OpenDiscussions, "capstonesAwaitingReview": value.CapstonesAwaitingReview,
+		"capstonesChangesRequested": value.CapstonesChangesRequested, "graduations": value.Graduations,
+	}
+}
+
+func courseAdministrationTotalsResponse(value academy.CourseAdministrationTotals) map[string]any {
+	metrics := courseAdministrationMetricsResponse(academy.CourseAdministrationReport{
+		Applications: value.Applications, DraftApplications: value.DraftApplications,
+		PaymentPendingApplications: value.PaymentPendingApplications, SeatConfirmedApplications: value.SeatConfirmedApplications,
+		InactiveApplications: value.InactiveApplications, HeldSeats: value.HeldSeats, Enrollments: value.Enrollments,
+		PendingEnrollments: value.PendingEnrollments, ActiveEnrollments: value.ActiveEnrollments,
+		SuspendedEnrollments: value.SuspendedEnrollments, CompletedEnrollments: value.CompletedEnrollments,
+		CancelledEnrollments: value.CancelledEnrollments, DisqualifiedEnrollments: value.DisqualifiedEnrollments,
+		PaymentLockedEnrollments: value.PaymentLockedEnrollments, CurriculaInReview: value.CurriculaInReview,
+		UpcomingSessions: value.UpcomingSessions, CompletedSessions: value.CompletedSessions,
+		CancelledSessions: value.CancelledSessions, AttendanceRecords: value.AttendanceRecords,
+		Assignments: value.Assignments, AssignmentSubmissions: value.AssignmentSubmissions,
+		AssignmentAwaitingGrade: value.AssignmentAwaitingGrade, Labs: value.Labs,
+		LabSubmissions: value.LabSubmissions, LabAwaitingReview: value.LabAwaitingReview,
+		OpenDiscussions: value.OpenDiscussions, CapstonesAwaitingReview: value.CapstonesAwaitingReview,
+		CapstonesChangesRequested: value.CapstonesChangesRequested, Graduations: value.Graduations,
+	})
+	return map[string]any{"courses": value.Courses, "metrics": metrics}
+}
+
+func enrollmentAdministrationReportResponse(value academy.EnrollmentAdministrationReport) map[string]any {
+	return map[string]any{
+		"enrollmentId": value.EnrollmentID, "applicationId": value.ApplicationID,
+		"cohortId": value.CohortID, "courseId": value.CourseID, "userId": value.UserID,
+		"displayName": value.DisplayName, "enrollmentStatus": value.EnrollmentStatus,
+		"paymentLocked": value.PaymentLocked, "activatedAt": value.ActivatedAt,
+		"completedAt": value.CompletedAt, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt,
+		"sessionsStartedSinceActivation":      value.SessionsStartedSinceActivation,
+		"attendanceRecords":                   value.AttendanceRecords,
+		"assignmentsAvailableSinceActivation": value.AssignmentsAvailableSinceActivation,
+		"assignmentSubmissions":               value.AssignmentSubmissions,
+		"gradedAssignmentSubmissions":         value.GradedAssignmentSubmissions,
+		"passedAssignmentSubmissions":         value.PassedAssignmentSubmissions,
+		"labsAvailableSinceActivation":        value.LabsAvailableSinceActivation,
+		"labSubmissions":                      value.LabSubmissions, "acceptedLabSubmissions": value.AcceptedLabSubmissions,
+		"discussionThreads": value.DiscussionThreads, "discussionReplies": value.DiscussionReplies,
+		"activeDisciplinaryActions": value.ActiveDisciplinaryActions,
+		"capstoneStatus":            value.CapstoneStatus, "graduated": value.Graduated,
+	}
+}
+
 func capstoneResponse(value academy.Capstone, manager bool) map[string]any {
 	revisions := make([]any, 0, len(value.Revisions))
 	for _, revision := range value.Revisions {
@@ -2173,7 +2351,7 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
 	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrEnrollmentNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound), errors.Is(err, academy.ErrDisciplinaryActionNotFound), errors.Is(err, academy.ErrCapstoneNotFound), errors.Is(err, academy.ErrAlumniProfileNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
-	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrDisciplineForbidden), errors.Is(err, academy.ErrCapstoneForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden), errors.Is(err, enrollmentbilling.ErrForbidden), errors.Is(err, billing.ErrManualPaymentForbidden):
+	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrDisciplineForbidden), errors.Is(err, academy.ErrCapstoneForbidden), errors.Is(err, academy.ErrReportingForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden), errors.Is(err, enrollmentbilling.ErrForbidden), errors.Is(err, billing.ErrManualPaymentForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
 	case errors.Is(err, academy.ErrAdministrationConflict), errors.Is(err, academy.ErrCurriculumContentConflict), errors.Is(err, academy.ErrClassSessionConflict), errors.Is(err, academy.ErrAttendanceConflict), errors.Is(err, academy.ErrAssignmentConflict), errors.Is(err, academy.ErrLabConflict), errors.Is(err, academy.ErrDiscussionConflict), errors.Is(err, academy.ErrNotificationConflict), errors.Is(err, academy.ErrDisciplineConflict), errors.Is(err, academy.ErrConcurrentDisciplineUpdate), errors.Is(err, academy.ErrCapstoneConflict), errors.Is(err, academy.ErrAlumniConflict), errors.Is(err, academy.ErrConcurrentCapstoneUpdate), errors.Is(err, academy.ErrApplicationEnrollmentConflict), errors.Is(err, academy.ErrConcurrentAdministrationUpdate), errors.Is(err, academy.ErrConcurrentApplicationEnrollmentUpdate), errors.Is(err, academy.ErrCohortCapacityReached), errors.Is(err, academy.ErrSeatReservationExpired), errors.Is(err, enrollmentcheckout.ErrConflict), errors.Is(err, enrollmentbilling.ErrConflict), errors.Is(err, billing.ErrPaymentInitializationConflict), errors.Is(err, billing.ErrManualPaymentConflict):
 		WriteError(w, http.StatusConflict, APIError{Code: "ACADEMY_CONFLICT", Message: "Academy state changed or conflicts with this request."})

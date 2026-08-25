@@ -304,6 +304,15 @@ func main() {
 		logger.Error("Academy capstone HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyReporting, err := academy.NewPostgreSQLReportingService(db, academyIdentity)
+	if err != nil {
+		logger.Error("Academy reporting startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureReporting(academyReporting); err != nil {
+		logger.Error("Academy reporting HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	applicantAccess, err := identity.NewPostgreSQLApplicantAccessService(db, recovery)
 	if err != nil {
 		logger.Error("Applicant access startup failed", "error", err)
