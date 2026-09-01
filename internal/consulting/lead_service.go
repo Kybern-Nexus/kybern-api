@@ -70,7 +70,7 @@ func (service *LeadService) Submit(ctx context.Context, input SubmitLeadInput) (
 		if errors.Is(err, ErrIdempotencyConflict) {
 			return SubmitLeadResult{}, err
 		}
-		return SubmitLeadResult{}, fmt.Errorf("%w: capture lead: %v", ErrUnavailable, err)
+		return SubmitLeadResult{}, fmt.Errorf("%w: capture lead", ErrUnavailable)
 	}
 	return result, nil
 }

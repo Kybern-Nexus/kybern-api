@@ -55,6 +55,8 @@ tags:
     description: Permission-checked profile replacement and durable project lifecycle operations.
   - name: Consulting
     description: Public, idempotent consulting enquiry capture without browser authentication.
+  - name: Consulting Administration
+    description: Permission-checked private lead assignment, notes, lifecycle, and audit history.
   - name: Public Blog Engagement
     description: Privacy-preserving views, idempotent likes, and moderated public comment threads for registered MDX posts.
   - name: Blog Administration
@@ -2576,6 +2578,99 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/ConsultingUnavailable" }
+  /v1/admin/consulting/leads:
+    get:
+      tags: [Consulting Administration]
+      operationId: listConsultingLeads
+      summary: List private consulting leads
+      description: Requires `consulting.lead.manage`. Results are newest-first and contain lead PII, so responses are never cacheable.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/PageLimit" }
+        - { $ref: "#/components/parameters/PageOffset" }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ConsultingLeadStatus" }
+        - name: assignedToUserId
+          in: query
+          schema: { $ref: "#/components/schemas/UUID" }
+      responses:
+        "200": { description: Permission-scoped private lead page., content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ConsultingUnavailable" }
+  /v1/admin/consulting/leads/{leadID}:
+    parameters: [{ name: leadID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Consulting Administration]
+      operationId: getConsultingLead
+      summary: Read one private lead and its audit history
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: "Lead intake, lifecycle history, assignment history, and internal notes.", content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadDetailSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ConsultingNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ConsultingUnavailable" }
+  /v1/admin/consulting/leads/{leadID}/assignment:
+    parameters: [{ name: leadID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    put:
+      tags: [Consulting Administration]
+      operationId: assignConsultingLead
+      summary: Assign or unassign a lead
+      description: A null assignee unassigns the lead. Non-null assignees must themselves hold `consulting.lead.manage`.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadAssignmentRequest" } } } }
+      responses:
+        "200": { description: Updated lead with a new optimistic version., content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ConsultingNotFound" }
+        "409": { $ref: "#/components/responses/ConsultingConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ConsultingUnavailable" }
+  /v1/admin/consulting/leads/{leadID}/status:
+    parameters: [{ name: leadID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    post:
+      tags: [Consulting Administration]
+      operationId: changeConsultingLeadStatus
+      summary: Move a lead through its documented lifecycle
+      description: Uses optimistic concurrency, appends status history, and atomically enqueues `consulting.lead.status_changed.v1` without PII or the free-text reason.
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadStatusRequest" } } } }
+      responses:
+        "200": { description: Updated lead with a new optimistic version., content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ConsultingNotFound" }
+        "409": { $ref: "#/components/responses/ConsultingConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ConsultingUnavailable" }
+  /v1/admin/consulting/leads/{leadID}/notes:
+    parameters: [{ name: leadID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    post:
+      tags: [Consulting Administration]
+      operationId: addConsultingLeadNote
+      summary: Append an immutable internal note
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadNoteRequest" } } } }
+      responses:
+        "201": { description: Newly appended private note., content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadNoteSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ConsultingNotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ConsultingUnavailable" }
   /v1/content/profile:
     get:
       tags: [Public Content]
@@ -3287,6 +3382,18 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
           example: { error: { code: CONSULTING_UNAVAILABLE, message: Consulting is temporarily unavailable. } }
+    ConsultingNotFound:
+      description: The requested Consulting lead was not found.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: CONSULTING_NOT_FOUND, message: The requested Consulting lead was not found. } }
+    ConsultingConflict:
+      description: The supplied optimistic version or requested lead lifecycle/assignment conflicts with current state.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: CONSULTING_CONFLICT, message: Consulting lead state changed or conflicts with this request. } }
     UnsupportedMediaType:
       description: The request body is not JSON.
       content:
@@ -3421,6 +3528,117 @@ components:
       required: [data]
       properties:
         data: { $ref: "#/components/schemas/ConsultingLeadCapture" }
+    ConsultingLeadStatus:
+      type: string
+      enum: [new, contacted, qualified, proposal_sent, won, lost, spam]
+    ConsultingLead:
+      type: object
+      additionalProperties: false
+      required: [id, firstName, lastName, email, company, role, message, status, assignedToUserId, assignedAt, closedAt, version, submittedAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        firstName: { type: string, minLength: 1, maxLength: 100 }
+        lastName: { type: string, minLength: 1, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 254 }
+        company: { type: string, maxLength: 200 }
+        role: { type: string, maxLength: 160 }
+        message: { type: string, minLength: 20, maxLength: 5000 }
+        status: { $ref: "#/components/schemas/ConsultingLeadStatus" }
+        assignedToUserId:
+          oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }]
+        assignedAt: { type: [string, "null"], format: date-time }
+        closedAt: { type: [string, "null"], format: date-time }
+        version: { type: integer, format: int64, minimum: 1 }
+        submittedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ConsultingLeadStatusHistory:
+      type: object
+      additionalProperties: false
+      required: [id, from, to, actorUserId, reason, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        from: { $ref: "#/components/schemas/ConsultingLeadStatus" }
+        to: { $ref: "#/components/schemas/ConsultingLeadStatus" }
+        actorUserId: { $ref: "#/components/schemas/UUID" }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        createdAt: { type: string, format: date-time }
+    ConsultingLeadAssignmentHistory:
+      type: object
+      additionalProperties: false
+      required: [id, fromUserId, toUserId, actorUserId, reason, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        fromUserId:
+          oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }]
+        toUserId:
+          oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }]
+        actorUserId: { $ref: "#/components/schemas/UUID" }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        createdAt: { type: string, format: date-time }
+    ConsultingLeadNote:
+      type: object
+      additionalProperties: false
+      required: [id, leadId, authorUserId, body, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        leadId: { $ref: "#/components/schemas/UUID" }
+        authorUserId: { $ref: "#/components/schemas/UUID" }
+        body: { type: string, minLength: 1, maxLength: 5000 }
+        createdAt: { type: string, format: date-time }
+    ConsultingLeadDetail:
+      type: object
+      additionalProperties: false
+      required: [lead, statusHistory, assignmentHistory, notes]
+      properties:
+        lead: { $ref: "#/components/schemas/ConsultingLead" }
+        statusHistory: { type: array, items: { $ref: "#/components/schemas/ConsultingLeadStatusHistory" } }
+        assignmentHistory: { type: array, items: { $ref: "#/components/schemas/ConsultingLeadAssignmentHistory" } }
+        notes: { type: array, items: { $ref: "#/components/schemas/ConsultingLeadNote" } }
+    ConsultingLeadAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [assignedToUserId, reason, expectedVersion]
+      properties:
+        assignedToUserId:
+          oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }]
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    ConsultingLeadStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status, reason, expectedVersion]
+      properties:
+        status: { $ref: "#/components/schemas/ConsultingLeadStatus" }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    ConsultingLeadNoteRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 5000 }
+    ConsultingLeadSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/ConsultingLead" } }
+    ConsultingLeadListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/ConsultingLead" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    ConsultingLeadDetailSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/ConsultingLeadDetail" } }
+    ConsultingLeadNoteSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/ConsultingLeadNote" } }
     ContentExperience:
       type: object
       additionalProperties: false

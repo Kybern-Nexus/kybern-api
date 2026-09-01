@@ -22,7 +22,7 @@ type PostgreSQLLeadStore struct{ db Database }
 
 func NewPostgreSQLLeadStore(db Database) *PostgreSQLLeadStore { return &PostgreSQLLeadStore{db: db} }
 
-const leadProjection = `id::text,first_name,last_name,email,normalized_email,company,role,message,status,submission_digest,payload_digest,version,submitted_at,updated_at`
+const leadProjection = `id::text,first_name,last_name,email,normalized_email,company,role,message,status,assigned_to_user_id::text,assigned_at,closed_at,submission_digest,payload_digest,version,submitted_at,updated_at`
 
 func (store *PostgreSQLLeadStore) CaptureLead(ctx context.Context, value Lead) (SubmitLeadResult, error) {
 	if store == nil || store.db == nil {
@@ -73,12 +73,17 @@ func (store *PostgreSQLLeadStore) CaptureLead(ctx context.Context, value Lead) (
 
 func scanLead(row pgx.Row) (Lead, error) {
 	var value Lead
+	var assignedTo *string
 	var submission, payload []byte
 	err := row.Scan(&value.ID, &value.FirstName, &value.LastName, &value.Email, &value.NormalizedEmail,
-		&value.Company, &value.Role, &value.Message, &value.Status, &submission, &payload,
+		&value.Company, &value.Role, &value.Message, &value.Status, &assignedTo, &value.AssignedAt, &value.ClosedAt, &submission, &payload,
 		&value.Version, &value.SubmittedAt, &value.UpdatedAt)
 	if err != nil {
 		return Lead{}, err
+	}
+	if assignedTo != nil {
+		assigned := UserID(*assignedTo)
+		value.AssignedTo = &assigned
 	}
 	if len(submission) != 32 || len(payload) != 32 {
 		return Lead{}, errors.New("Consulting lead contains an invalid digest")

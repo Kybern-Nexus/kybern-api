@@ -204,8 +204,8 @@ Goal: support the separate main website without absorbing independent products.
 |---|---|---|
 | CNT-001 | Public profile and project metadata | DONE |
 | CNT-002 | Blog metrics, comments, likes, and moderation | DONE |
-| CON-001 | Consulting lead capture | IN PROGRESS |
-| CON-002 | Lead administration workflow | TODO |
+| CON-001 | Consulting lead capture | DONE |
+| CON-002 | Lead administration workflow | IN PROGRESS |
 | CON-003 | Contact and notification delivery | TODO |
 | CNT-003 | Public API caching and invalidation | TODO |
 
@@ -294,6 +294,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 5 — Public Website and Consulting Support**
 
-Current task: **CON-001 — Consulting lead capture**
+Current task: **CON-002 — Lead administration workflow**
 
-Next queued task: **CON-002 — Lead administration workflow**
+Next queued task: **CON-003 — Contact and notification delivery**
