@@ -211,6 +211,11 @@ checkout secret, or manual-payment evidence.
 | `consulting.lead.created.v1` | A consulting enquiry was received |
 | `consulting.lead.status_changed.v1` | The lead progressed through its workflow |
 
+`consulting.lead.created.v1` uses the lead UUID as its subject. Its bounded
+payload contains only `leadId` and `submittedAt`; names, email, company, role,
+message, idempotency digest, and payload fingerprint remain in Consulting and
+never enter the outbox. The lead insert and event commit atomically.
+
 ## Content Events
 
 | Event | Purpose |

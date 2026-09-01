@@ -291,6 +291,16 @@ prevent destructive history removal. The migration installs but does not grant
 `content.comment.moderate`; rollback removes only CNT-002 tables, triggers,
 function, indexes, and that exact unassigned permission.
 
+Migration `000028` adds durable Consulting lead intake with normalized email,
+bounded private contact fields, a unique SHA-256 submission digest, and a
+payload fingerprint that rejects idempotency-key reuse with different input.
+An immutable-intake trigger blocks edits to submitted fields and hard deletes
+while leaving lifecycle columns available for CON-002. Status/submission and
+email/time indexes support administration and repeat-contact review without
+making email unique. Rolling back removes only the Consulting lead table,
+indexes, trigger, and protection function; the `consulting` schema and shared
+outbox remain intact.
+
 ## PostgreSQL validation
 
 Run `make test-migrations` while the repository's Compose PostgreSQL service is

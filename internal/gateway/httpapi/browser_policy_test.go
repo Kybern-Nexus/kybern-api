@@ -264,7 +264,7 @@ func TestCORSEnforcesExactCredentialedOriginAndBoundedPreflight(t *testing.T) {
 	preflightRequest.Header.Set("Access-Control-Request-Method", http.MethodPost)
 	preflightRequest.Header.Set(
 		"Access-Control-Request-Headers",
-		"content-type, x-csrf-token",
+		"content-type, idempotency-key, x-csrf-token",
 	)
 	handler.ServeHTTP(preflight, preflightRequest)
 	if preflight.Code != http.StatusNoContent ||
