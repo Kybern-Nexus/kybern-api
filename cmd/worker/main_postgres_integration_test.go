@@ -7,6 +7,7 @@ import (
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	"github.com/Kybern-Nexus/kybern-api/internal/consulting"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification"
 	platformworker "github.com/Kybern-Nexus/kybern-api/internal/platform/worker"
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
@@ -17,7 +18,7 @@ func TestWorkerHandlersAgainstPostgreSQL(t *testing.T) {
 	testDatabase := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
 	pool := testDatabase.OpenPool(t)
 	registry := platformworker.NewRegistry()
-	if err := registerHandlers(registry, pool, nil); err != nil {
+	if err := registerHandlers(registry, pool, notificationDependencies{}); err != nil {
 		t.Fatalf("registerHandlers() error = %v", err)
 	}
 	wantWithoutSender := []string{billing.PaymentReceivedEventType}
@@ -35,7 +36,7 @@ func TestWorkerHandlersAgainstPostgreSQL(t *testing.T) {
 	}
 
 	registry = platformworker.NewRegistry()
-	if err := registerHandlers(registry, pool, workerNotificationSender{}); err != nil {
+	if err := registerHandlers(registry, pool, notificationDependencies{sender: workerNotificationSender{}}); err != nil {
 		t.Fatalf("registerHandlers() with sender error = %v", err)
 	}
 	wantWithSender := append([]string{academy.AcademyEnrollmentActivatedEventType}, wantWithoutSender...)
@@ -45,6 +46,19 @@ func TestWorkerHandlersAgainstPostgreSQL(t *testing.T) {
 	}
 	if _, ok := registry.Handler(academy.AcademyEnrollmentActivatedEventType); !ok {
 		t.Fatalf("handler %q is not registered", academy.AcademyEnrollmentActivatedEventType)
+	}
+	if _, ok := registry.Handler(consulting.LeadCreatedEventType); ok {
+		t.Fatalf("handler %q must remain disabled without a destination", consulting.LeadCreatedEventType)
+	}
+
+	registry = platformworker.NewRegistry()
+	if err := registerHandlers(registry, pool, notificationDependencies{
+		sender: workerNotificationSender{}, consultingRecipient: "consulting@example.com",
+	}); err != nil {
+		t.Fatalf("registerHandlers() with Consulting delivery error = %v", err)
+	}
+	if _, ok := registry.Handler(consulting.LeadCreatedEventType); !ok {
+		t.Fatalf("handler %q is not registered", consulting.LeadCreatedEventType)
 	}
 }
 

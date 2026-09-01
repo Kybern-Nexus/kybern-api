@@ -87,3 +87,26 @@ Every successful lifecycle transition atomically appends history and enqueues
 `consulting.lead.status_changed.v1`. The event contains only `leadId`, `from`,
 `to`, and `changedAt`; it excludes intake PII and the operator's free-text
 reason. A rejected outbox insert rolls the state and history back together.
+
+## Notification delivery boundary
+
+CON-003 consumes `consulting.lead.created.v1` only in the worker and only when
+both a Platform notification sender and a bare internal Consulting mailbox are
+configured. If either dependency is absent, the event type is not registered;
+the outbox row remains pending with zero attempts instead of being discarded.
+Provider implementation and environment wiring remain OPS-007.
+
+The handler validates the exact versioned event before accessing private data,
+checks delivery readiness, and then resolves the lead through a Consulting-owned
+reader. The event subject and submission time must match the persisted record.
+Private intake remains absent from the outbox and operational errors. The final
+provider handoff uses the `consulting.lead.received.v1` template with bounded
+name, reply-address, organization, role, message-preview, lead-ID, and timestamp
+parameters. The preview is UTF-8-safe and capped at 900 bytes.
+
+The provider idempotency key is derived deterministically from the outbox event,
+template, and destination. A timeout after provider acceptance can therefore be
+retried through the existing bounded outbox policy without producing a second
+logical provider delivery when the adapter honors that key. There is no visitor
+acknowledgement in this task: V1 notified only the internal mailbox, and adding a
+new customer communication requires approved copy, sender identity, and policy.

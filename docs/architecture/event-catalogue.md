@@ -222,6 +222,14 @@ private intake, internal notes, and free-text transition reason remain in
 Consulting. The lead update, immutable status-history row, and event commit in
 one transaction; an event failure rolls the other writes back.
 
+CON-003 handles `consulting.lead.created.v1` through Consulting orchestration.
+After strict contract validation and a provider-readiness check, it loads the
+private lead through a Consulting port and sends the internal
+`consulting.lead.received.v1` notification. Its provider idempotency key is
+stable across outbox retries. The worker does not register this event type until
+both the generic notification sender and internal destination exist, so missing
+OPS-007 provider configuration cannot acknowledge or lose a lead alert.
+
 ## Content Events
 
 | Event | Purpose |
@@ -267,6 +275,9 @@ moderation reason.
   ambiguous handoff revokes its setup token; a later attempt sends a new token
   with a different provider idempotency key while retaining the activation
   event as correlation.
+- Consulting lead-notification retries reuse a deterministic provider
+  idempotency key. An ambiguous first handoff may be attempted again, while a
+  conforming adapter/provider produces one logical message.
 - The paid-enrollment handler treats a partial payment event as successfully
   observed but does not grant student or course access; a later fully-paid
   event performs the access saga.

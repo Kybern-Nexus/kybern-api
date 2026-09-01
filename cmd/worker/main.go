@@ -12,6 +12,8 @@ import (
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	"github.com/Kybern-Nexus/kybern-api/internal/consulting"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/consultingnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/installmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/paidenrollment"
@@ -54,12 +56,12 @@ func main() {
 	defer stop()
 
 	registry := platformworker.NewRegistry()
-	if err := registerHandlers(registry, db, nil); err != nil {
+	if err := registerHandlers(registry, db, notificationDependencies{}); err != nil {
 		logger.Error("worker handler registration failed", "error", err)
 		os.Exit(1)
 	}
 	logger.Warn(
-		"enrollment notification delivery disabled",
+		"outbound notification delivery disabled",
 		"reason", "a notification adapter is not configured",
 	)
 
@@ -152,7 +154,7 @@ func runRuntimes(ctx context.Context, runtimes ...backgroundRuntime) error {
 func registerHandlers(
 	registry *platformworker.Registry,
 	db paidenrollment.Database,
-	sender notification.Sender,
+	dependencies notificationDependencies,
 ) error {
 	if registry == nil {
 		return errors.New("worker registry is required")
@@ -176,15 +178,15 @@ func registerHandlers(
 		return fmt.Errorf("create Academy notification projection handler: %w", err)
 	}
 	for _, eventType := range academy.NotificationEventTypes {
-		if eventType == academy.AcademyEnrollmentActivatedEventType && sender == nil {
+		if eventType == academy.AcademyEnrollmentActivatedEventType && dependencies.sender == nil {
 			// One outbox row currently has one completion state. Keep activation
 			// events unclaimed until both the durable inbox projection and the
 			// ENR-006 setup delivery can complete before acknowledgement.
 			continue
 		}
 		var eventHandler platformworker.Handler = projection
-		if eventType == academy.AcademyEnrollmentActivatedEventType && sender != nil {
-			deliveryHandler, deliveryErr := enrollmentnotification.NewPostgreSQLHandler(db, sender)
+		if eventType == academy.AcademyEnrollmentActivatedEventType && dependencies.sender != nil {
+			deliveryHandler, deliveryErr := enrollmentnotification.NewPostgreSQLHandler(db, dependencies.sender)
 			if deliveryErr != nil {
 				return fmt.Errorf("create enrollment notification handler: %w", deliveryErr)
 			}
@@ -194,7 +196,26 @@ func registerHandlers(
 			return fmt.Errorf("register Academy notification handler for %s: %w", eventType, err)
 		}
 	}
+	if dependencies.consultingRecipient != "" {
+		if dependencies.sender == nil {
+			return errors.New("Consulting notification recipient requires a notification sender")
+		}
+		handler, err := consultingnotification.NewPostgreSQLHandler(
+			db, dependencies.sender, dependencies.consultingRecipient,
+		)
+		if err != nil {
+			return fmt.Errorf("create Consulting notification handler: %w", err)
+		}
+		if err := registry.Register(consulting.LeadCreatedEventType, handler); err != nil {
+			return fmt.Errorf("register Consulting notification handler: %w", err)
+		}
+	}
 	return nil
+}
+
+type notificationDependencies struct {
+	sender              notification.Sender
+	consultingRecipient string
 }
 
 type sequentialHandlers []platformworker.Handler

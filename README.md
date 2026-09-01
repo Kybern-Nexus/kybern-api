@@ -208,12 +208,17 @@ by this retention job.
 
 The paid-enrollment consumer is always registered. The later
 `academy.enrollment.activated.v1` notification consumer is registered only when
-a real Platform notification sender is supplied. Until OPS-007 configures that
-provider adapter, activation events remain durable and unclaimed with zero
-attempts; the worker does not discard them or create setup secrets it cannot
-deliver. The ENR-006 integration journey injects a capture sender, forces one
-provider failure, and verifies token revocation, retry delivery, password setup,
-and login against real PostgreSQL.
+a real Platform notification sender is supplied. The
+`consulting.lead.created.v1` consumer additionally requires a valid internal
+Consulting mailbox. Until OPS-007 configures the provider adapter and delivery
+destination, these events remain durable and unclaimed with zero attempts; the
+worker does not discard them or create setup secrets it cannot deliver. The
+ENR-006 integration journey injects a capture sender, forces one provider
+failure, and verifies token revocation, retry delivery, password setup, and
+login against real PostgreSQL. The CON-003 integration journey submits a lead
+through the real HTTP handler, forces an ambiguous provider result, and proves
+that the retry reuses one provider idempotency key and produces one logical
+internal delivery.
 
 With the local Compose PostgreSQL service running, validate registration,
 dispatch, retries, terminal failure, and unregistered-event isolation against a
