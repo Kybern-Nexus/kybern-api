@@ -15,6 +15,8 @@ const (
 	defaultTelemetryService      = "kybern-api-gateway"
 	defaultRateLimitRequests     = 120
 	defaultRateLimitWindow       = time.Minute
+	defaultPublicCacheTTL        = 5 * time.Minute
+	defaultPublicCacheMaxAge     = time.Minute
 	defaultLocalCookieName       = "kybern_local_session"
 	defaultProdCookieName        = "__Host-kybern_session"
 	defaultCookieSameSite        = "Lax"
@@ -34,6 +36,8 @@ type Config struct {
 	TelemetryService                 string
 	RateLimitRequests                int
 	RateLimitWindow                  time.Duration
+	PublicCacheTTL                   time.Duration
+	PublicCacheClientMaxAge          time.Duration
 	SessionCookieName                string
 	SessionCookieSecure              bool
 	SessionCookieSameSite            string
@@ -73,6 +77,20 @@ func Load() (Config, error) {
 	)
 	if err != nil {
 		return Config{}, err
+	}
+	publicCacheTTL, err := durationFromEnv("PUBLIC_CACHE_TTL", defaultPublicCacheTTL)
+	if err != nil {
+		return Config{}, err
+	}
+	publicCacheClientMaxAge, err := durationFromEnv("PUBLIC_CACHE_CLIENT_MAX_AGE", defaultPublicCacheMaxAge)
+	if err != nil {
+		return Config{}, err
+	}
+	if publicCacheClientMaxAge > publicCacheTTL {
+		return Config{}, fmt.Errorf("PUBLIC_CACHE_CLIENT_MAX_AGE must not exceed PUBLIC_CACHE_TTL")
+	}
+	if publicCacheTTL < time.Second || publicCacheClientMaxAge < time.Second {
+		return Config{}, fmt.Errorf("PUBLIC_CACHE_TTL and PUBLIC_CACHE_CLIENT_MAX_AGE must be at least one second")
 	}
 
 	defaultCookieName := defaultLocalCookieName
@@ -140,6 +158,8 @@ func Load() (Config, error) {
 		TelemetryService:                 stringFromEnv("OTEL_SERVICE_NAME", defaultTelemetryService),
 		RateLimitRequests:                rateLimitRequests,
 		RateLimitWindow:                  rateLimitWindow,
+		PublicCacheTTL:                   publicCacheTTL,
+		PublicCacheClientMaxAge:          publicCacheClientMaxAge,
 		SessionCookieName:                sessionCookieName,
 		SessionCookieSecure:              sessionCookieSecure,
 		SessionCookieSameSite:            sessionCookieSameSite,

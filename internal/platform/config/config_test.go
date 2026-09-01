@@ -13,6 +13,8 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("OTEL_SERVICE_NAME", "")
 	t.Setenv("RATE_LIMIT_REQUESTS", "")
 	t.Setenv("RATE_LIMIT_WINDOW", "")
+	t.Setenv("PUBLIC_CACHE_TTL", "")
+	t.Setenv("PUBLIC_CACHE_CLIENT_MAX_AGE", "")
 	t.Setenv("SESSION_COOKIE_NAME", "")
 	t.Setenv("SESSION_COOKIE_SECURE", "")
 	t.Setenv("SESSION_COOKIE_SAME_SITE", "")
@@ -61,6 +63,9 @@ func TestLoadDefaults(t *testing.T) {
 			defaultRateLimitWindow,
 		)
 	}
+	if cfg.PublicCacheTTL != defaultPublicCacheTTL || cfg.PublicCacheClientMaxAge != defaultPublicCacheMaxAge {
+		t.Errorf("public cache defaults = %s/%s", cfg.PublicCacheTTL, cfg.PublicCacheClientMaxAge)
+	}
 	if cfg.SessionCookieName != defaultLocalCookieName || cfg.SessionCookieSecure {
 		t.Errorf(
 			"local session cookie = %q secure=%t",
@@ -91,6 +96,8 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("OTEL_SERVICE_NAME", "kybern-test-gateway")
 	t.Setenv("RATE_LIMIT_REQUESTS", "25")
 	t.Setenv("RATE_LIMIT_WINDOW", "15s")
+	t.Setenv("PUBLIC_CACHE_TTL", "10m")
+	t.Setenv("PUBLIC_CACHE_CLIENT_MAX_AGE", "45s")
 	t.Setenv("SESSION_COOKIE_NAME", "kybern_test_session")
 	t.Setenv("SESSION_COOKIE_SECURE", "true")
 	t.Setenv("SESSION_COOKIE_SAME_SITE", "Strict")
@@ -128,6 +135,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.RateLimitWindow != 15*time.Second {
 		t.Errorf("RateLimitWindow = %s, want 15s", cfg.RateLimitWindow)
+	}
+	if cfg.PublicCacheTTL != 10*time.Minute || cfg.PublicCacheClientMaxAge != 45*time.Second {
+		t.Errorf("public cache overrides = %s/%s", cfg.PublicCacheTTL, cfg.PublicCacheClientMaxAge)
 	}
 	if cfg.SessionCookieName != "kybern_test_session" || !cfg.SessionCookieSecure ||
 		cfg.SessionCookieSameSite != "Strict" {
@@ -185,6 +195,8 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{name: "zero rate limit", key: "RATE_LIMIT_REQUESTS", value: "0"},
 		{name: "invalid rate window", key: "RATE_LIMIT_WINDOW", value: "later"},
 		{name: "negative rate window", key: "RATE_LIMIT_WINDOW", value: "-1s"},
+		{name: "invalid public cache TTL", key: "PUBLIC_CACHE_TTL", value: "later"},
+		{name: "zero public client max age", key: "PUBLIC_CACHE_CLIENT_MAX_AGE", value: "0s"},
 		{name: "invalid cookie secure", key: "SESSION_COOKIE_SECURE", value: "sometimes"},
 		{name: "SameSite None", key: "SESSION_COOKIE_SAME_SITE", value: "None"},
 		{name: "empty trusted origin entry", key: "TRUSTED_FRONTEND_ORIGINS", value: "http://localhost:3000,"},
@@ -200,6 +212,8 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 			t.Setenv("SHUTDOWN_TIMEOUT", "")
 			t.Setenv("RATE_LIMIT_REQUESTS", "")
 			t.Setenv("RATE_LIMIT_WINDOW", "")
+			t.Setenv("PUBLIC_CACHE_TTL", "")
+			t.Setenv("PUBLIC_CACHE_CLIENT_MAX_AGE", "")
 			t.Setenv("SESSION_COOKIE_NAME", "")
 			t.Setenv("SESSION_COOKIE_SECURE", "")
 			t.Setenv("SESSION_COOKIE_SAME_SITE", "")
@@ -214,6 +228,14 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 				t.Fatal("Load() error = nil, want an error")
 			}
 		})
+	}
+}
+
+func TestLoadRejectsPublicCacheClientAgeAboveStorageTTL(t *testing.T) {
+	t.Setenv("PUBLIC_CACHE_TTL", "30s")
+	t.Setenv("PUBLIC_CACHE_CLIENT_MAX_AGE", "31s")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() error = nil, want public cache policy rejection")
 	}
 }
 

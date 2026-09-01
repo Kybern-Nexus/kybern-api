@@ -17,6 +17,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/content"
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/httpapi"
+	"github.com/Kybern-Nexus/kybern-api/internal/gateway/publiccache"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
@@ -194,6 +195,17 @@ func main() {
 	contentAPI, err := httpapi.NewContentAPI(logger, sessionMiddleware, contentService)
 	if err != nil {
 		logger.Error("Content HTTP API startup failed", "error", err)
+		os.Exit(1)
+	}
+	contentCache, err := publiccache.New(logger, publiccache.Config{
+		TTL: cfg.PublicCacheTTL, ClientMaxAge: cfg.PublicCacheClientMaxAge,
+	})
+	if err != nil {
+		logger.Error("Public content cache startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := contentAPI.ConfigurePublicCache(contentCache); err != nil {
+		logger.Error("Public content cache HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
 	serverOptions = append(serverOptions, httpapi.WithContentAPI(contentAPI))
@@ -383,6 +395,15 @@ func main() {
 			Name:    "redis",
 			Checker: redisClient,
 		})
+		cacheStore, err := publiccache.NewRedisStore(redisClient)
+		if err != nil {
+			logger.Error("Public content Redis cache startup failed", "error", err)
+			os.Exit(1)
+		}
+		if err := contentCache.SetStore(cacheStore); err != nil {
+			logger.Error("Public content Redis cache attachment failed", "error", err)
+			os.Exit(1)
+		}
 		serverOptions = append(
 			serverOptions,
 			httpapi.WithRateLimiter(
@@ -397,7 +418,7 @@ func main() {
 		)
 	} else {
 		logger.Warn(
-			"Redis and distributed rate limiting disabled",
+			"Redis distributed caching and rate limiting disabled",
 			"reason", "REDIS_URL is not configured",
 		)
 	}

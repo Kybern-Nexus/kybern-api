@@ -2676,9 +2676,11 @@ paths:
       tags: [Public Content]
       operationId: getPublicContentProfile
       summary: Read the singleton public portfolio profile
-      description: Returns only fields intentionally designated for public display, including the explicitly public contact channels.
+      description: Returns only fields intentionally designated for public display, including the explicitly public contact channels. Successful representations are shared-cacheable and support conditional requests with a strong ETag.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }]
       responses:
-        "200": { description: Public profile and its deterministically ordered sections., content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProfileSuccess" } } } }
+        "200": { description: Public profile and its deterministically ordered sections., headers: { Cache-Control: { $ref: "#/components/headers/PublicCacheControl" }, Cache-Status: { $ref: "#/components/headers/CacheStatus" }, ETag: { $ref: "#/components/headers/ETag" } }, content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProfileSuccess" } } } }
+        "304": { $ref: "#/components/responses/PublicContentNotModified" }
         "404": { $ref: "#/components/responses/ContentNotFound" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/ContentUnavailable" }
@@ -2687,10 +2689,11 @@ paths:
       tags: [Public Content]
       operationId: listPublicContentProjects
       summary: List published portfolio projects
-      description: Draft and unpublished records are never returned.
-      parameters: [{ $ref: "#/components/parameters/PageLimit" }, { $ref: "#/components/parameters/PageOffset" }]
+      description: Draft and unpublished records are never returned. Successful representations are shared-cacheable and support conditional requests with a strong ETag.
+      parameters: [{ $ref: "#/components/parameters/PageLimit" }, { $ref: "#/components/parameters/PageOffset" }, { $ref: "#/components/parameters/IfNoneMatch" }]
       responses:
-        "200": { description: Deterministically ordered published projects., content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProjectListSuccess" } } } }
+        "200": { description: Deterministically ordered published projects., headers: { Cache-Control: { $ref: "#/components/headers/PublicCacheControl" }, Cache-Status: { $ref: "#/components/headers/CacheStatus" }, ETag: { $ref: "#/components/headers/ETag" } }, content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProjectListSuccess" } } } }
+        "304": { $ref: "#/components/responses/PublicContentNotModified" }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/ContentUnavailable" }
@@ -2700,8 +2703,11 @@ paths:
       tags: [Public Content]
       operationId: getPublicContentProject
       summary: Read one published project by stable slug
+      description: Successful representations are shared-cacheable and support conditional requests with a strong ETag.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }]
       responses:
-        "200": { description: Published project metadata., content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProjectSuccess" } } } }
+        "200": { description: Published project metadata., headers: { Cache-Control: { $ref: "#/components/headers/PublicCacheControl" }, Cache-Status: { $ref: "#/components/headers/CacheStatus" }, ETag: { $ref: "#/components/headers/ETag" } }, content: { application/json: { schema: { $ref: "#/components/schemas/PublicContentProjectSuccess" } } } }
+        "304": { $ref: "#/components/responses/PublicContentNotModified" }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "404": { $ref: "#/components/responses/ContentNotFound" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
@@ -3132,6 +3138,13 @@ components:
       description: W3C baggage propagated with the request trace context.
       schema:
         type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: Return HTTP 304 when this validator matches the current public representation.
+      schema:
+        type: string
     CSRFToken:
       name: X-CSRF-Token
       in: header
@@ -3239,6 +3252,18 @@ components:
       required: true
       schema: { type: string, format: uuid }
   headers:
+    PublicCacheControl:
+      description: Shared-cache policy for a public representation. The max-age is deployment-configurable and bounded by the Redis storage TTL.
+      schema:
+        type: string
+    CacheStatus:
+      description: Privacy-safe cache outcome for operational diagnostics; it never includes the request cache key or response body.
+      schema:
+        type: string
+    ETag:
+      description: Strong SHA-256 validator for the exact JSON representation.
+      schema:
+        type: string
     RequestID:
       description: Request correlation identifier generated or preserved by the Gateway.
       schema:
@@ -3273,6 +3298,12 @@ components:
       schema:
         type: string
   responses:
+    PublicContentNotModified:
+      description: The current public representation matches If-None-Match; the response has no body.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/PublicCacheControl" }
+        Cache-Status: { $ref: "#/components/headers/CacheStatus" }
+        ETag: { $ref: "#/components/headers/ETag" }
     NotFound:
       description: The requested resource was not found.
       headers:

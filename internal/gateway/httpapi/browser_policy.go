@@ -322,7 +322,7 @@ func (policy *BrowserPolicy) CORS(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
 		w.Header().Set(
 			"Access-Control-Expose-Headers",
-			"X-Request-ID, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After",
+			"X-Request-ID, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After, ETag, Cache-Status",
 		)
 		if !isCORSPreflight(r) {
 			next.ServeHTTP(w, r)
@@ -341,7 +341,7 @@ func (policy *BrowserPolicy) CORS(next http.Handler) http.Handler {
 		)
 		w.Header().Set(
 			"Access-Control-Allow-Headers",
-			"Content-Type, Idempotency-Key, X-CSRF-Token, X-Request-ID, traceparent, tracestate, baggage",
+			"Content-Type, Idempotency-Key, If-None-Match, X-CSRF-Token, X-Request-ID, traceparent, tracestate, baggage",
 		)
 		w.Header().Set("Access-Control-Max-Age", "600")
 		w.WriteHeader(http.StatusNoContent)
