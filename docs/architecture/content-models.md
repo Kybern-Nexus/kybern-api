@@ -35,7 +35,10 @@ Public reads select only `published` records. Lists are deterministic by
 featured status, display order, publication time, and UUID. Administrative
 lists may filter across all states. Destructive project deletion is rejected by
 PostgreSQL. URLs must be HTTPS and must not contain embedded credentials; tags
-are bounded and case-insensitively unique at the service boundary.
+are bounded and case-insensitively unique at the service boundary. Project
+create, update, publish, and unpublish invalidate the shared project generation
+after the database transaction commits; profile replacement does the same for
+the profile generation.
 
 The publication update and `content.project.published.v1` outbox insert commit
 in one database transaction. The event carries the project ID, slug, version,
@@ -47,8 +50,22 @@ and audit actor data.
 All administration operations require an authenticated Gateway session and the
 `content.manage` Identity permission. Mutations additionally require the
 session-bound CSRF token and an allowed browser origin. Public reads require no
-session and deliberately return `Cache-Control: no-store` until CNT-003 defines
-cache validators, invalidation, and Redis degradation behavior.
+session. Successful profile, project-list, and project-detail reads return a
+strong SHA-256 `ETag`, a bounded public `Cache-Control` policy, and a
+privacy-safe `Cache-Status`; matching `If-None-Match` requests return a bodyless
+HTTP 304. Errors and every administration response remain `no-store`.
+
+Redis stores only the exact successful JSON envelope for those three routes.
+Keys contain a SHA-256 digest of a canonical route key rather than slugs or
+query input. Profile and project generations are shared by all Gateway
+instances: a committed mutation increments its generation, making older values
+unreachable immediately without wildcard scans. A Lua compare before each
+write prevents an in-flight stale read from repopulating an invalidated
+generation, while bounded TTLs remove unreachable entries. PostgreSQL remains
+authoritative. Redis read, write, or invalidation errors fail open and emit only
+the cache group and error; successful database reads and mutations still
+complete. When Redis is disabled, ETags and conditional requests still work,
+but each request resolves through PostgreSQL.
 
 ## Migration and Extraction
 
@@ -73,7 +90,8 @@ sends it through `X-Content-Visitor`. The Gateway parses it and Content stores
 only its SHA-256 digest; the raw value is never persisted, returned, or logged.
 Views are idempotent per post, visitor, and UTC day. Post and comment likes are
 set/clear operations backed by unique receipt rows, so retries cannot inflate
-counters. PostgreSQL is authoritative; Redis caching remains a CNT-003 concern.
+counters. PostgreSQL is authoritative. These visitor-specific metrics are
+deliberately excluded from shared caching.
 
 Comments support guests and authenticated users, but exactly one ownership
 form is stored. Guest ownership is the visitor digest and authenticated
@@ -92,7 +110,9 @@ reads select only the approved revision pointer and exclude hidden rows.
 Guest comment mutations are anonymous only when no session cookie is present.
 If a cookie is present, the Gateway requires a valid session, trusted Origin,
 and session-bound CSRF token; malformed or expired credentials never silently
-downgrade to guest access. All blog responses remain `no-store` until CNT-003.
+downgrade to guest access. All blog responses remain `no-store`: metrics and
+comments contain visitor-specific `liked` state, and the remaining routes are
+mutations or private administration surfaces.
 
 Migration `000027_content_blog_engagement` owns the post manifest, metrics,
 visitor receipts, comments, immutable revisions, immutable moderation records,

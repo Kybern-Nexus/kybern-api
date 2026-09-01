@@ -12,6 +12,7 @@ import (
 
 	"github.com/Kybern-Nexus/kybern-api/internal/content"
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
+	"github.com/Kybern-Nexus/kybern-api/internal/gateway/publiccache"
 )
 
 const maximumContentRequestBytes = 256 * 1024
@@ -32,9 +33,10 @@ type ContentUseCases interface {
 }
 
 type ContentAPI struct {
-	logger   *slog.Logger
-	sessions *SessionMiddleware
-	content  ContentUseCases
+	logger      *slog.Logger
+	sessions    *SessionMiddleware
+	content     ContentUseCases
+	publicCache *publiccache.Cache
 }
 
 func NewContentAPI(logger *slog.Logger, sessions *SessionMiddleware, useCases ContentUseCases) (*ContentAPI, error) {
@@ -44,13 +46,27 @@ func NewContentAPI(logger *slog.Logger, sessions *SessionMiddleware, useCases Co
 	return &ContentAPI{logger: logger, sessions: sessions, content: useCases}, nil
 }
 
+func (api *ContentAPI) ConfigurePublicCache(cache *publiccache.Cache) error {
+	if api == nil || cache == nil {
+		return ErrInvalidContentAPI
+	}
+	api.publicCache = cache
+	return nil
+}
+
 func (api *ContentAPI) Register(mux *http.ServeMux) error {
 	if api == nil || mux == nil {
 		return ErrInvalidContentAPI
 	}
-	api.route(mux, "GET /v1/content/profile", http.HandlerFunc(api.publicProfile))
-	api.route(mux, "GET /v1/content/projects", http.HandlerFunc(api.publicProjects))
-	api.route(mux, "GET /v1/content/projects/{slug}", http.HandlerFunc(api.publicProject))
+	api.publicRoute(mux, "GET /v1/content/profile", publiccache.GroupProfile, func(*http.Request) string {
+		return "profile:v1"
+	}, http.HandlerFunc(api.publicProfile))
+	api.publicRoute(mux, "GET /v1/content/projects", publiccache.GroupProjects, func(r *http.Request) string {
+		return publiccache.CanonicalPageKey("projects:v1", r)
+	}, http.HandlerFunc(api.publicProjects))
+	api.publicRoute(mux, "GET /v1/content/projects/{slug}", publiccache.GroupProjects, func(r *http.Request) string {
+		return "project:v1:" + r.PathValue("slug")
+	}, http.HandlerFunc(api.publicProject))
 	api.route(mux, "GET /v1/admin/content/profile", api.sessions.Require(http.HandlerFunc(api.administrationProfile)))
 	api.route(mux, "PUT /v1/admin/content/profile", api.sessions.RequireMutation(http.HandlerFunc(api.replaceProfile)))
 	api.route(mux, "GET /v1/admin/content/projects", api.sessions.Require(http.HandlerFunc(api.administrationProjects)))
@@ -75,6 +91,14 @@ func (api *ContentAPI) route(mux *http.ServeMux, pattern string, handler http.Ha
 		w.Header().Set("Cache-Control", "no-store")
 		handler.ServeHTTP(w, r)
 	}))
+}
+
+func (api *ContentAPI) publicRoute(mux *http.ServeMux, pattern, group string, key func(*http.Request) string, handler http.Handler) {
+	if api.publicCache == nil {
+		api.route(mux, pattern, handler)
+		return
+	}
+	api.route(mux, pattern, api.publicCache.Handler(group, key, handler))
 }
 
 func (api *ContentAPI) publicProfile(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +142,7 @@ func (api *ContentAPI) replaceProfile(w http.ResponseWriter, r *http.Request) {
 		api.writeError(w, r, "replace_profile", err)
 		return
 	}
+	api.invalidatePublicCache(r, publiccache.GroupProfile, "replace_profile")
 	api.logMutation(r, "replace_profile", actor, "profile_id", value.ID)
 	WriteSuccess(w, http.StatusOK, contentProfileResponse(value, true))
 }
@@ -188,6 +213,7 @@ func (api *ContentAPI) createProject(w http.ResponseWriter, r *http.Request) {
 		api.writeError(w, r, "create_project", err)
 		return
 	}
+	api.invalidatePublicCache(r, publiccache.GroupProjects, "create_project")
 	api.logMutation(r, "create_project", actor, "project_id", value.ID)
 	WriteSuccess(w, http.StatusCreated, projectResponse(value, true))
 }
@@ -206,6 +232,7 @@ func (api *ContentAPI) updateProject(w http.ResponseWriter, r *http.Request) {
 		api.writeError(w, r, "update_project", err)
 		return
 	}
+	api.invalidatePublicCache(r, publiccache.GroupProjects, "update_project")
 	api.logMutation(r, "update_project", actor, "project_id", value.ID)
 	WriteSuccess(w, http.StatusOK, projectResponse(value, true))
 }
@@ -240,8 +267,20 @@ func (api *ContentAPI) projectLifecycle(w http.ResponseWriter, r *http.Request, 
 		api.writeError(w, r, operation, err)
 		return
 	}
+	api.invalidatePublicCache(r, publiccache.GroupProjects, operation)
 	api.logMutation(r, operation, actor, "project_id", value.ID)
 	WriteSuccess(w, http.StatusOK, projectResponse(value, true))
+}
+
+func (api *ContentAPI) invalidatePublicCache(r *http.Request, group, operation string) {
+	if api.publicCache == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Second)
+	defer cancel()
+	if err := api.publicCache.Invalidate(ctx, group); err != nil {
+		api.logger.WarnContext(r.Context(), "Public cache invalidation failed", "cache_group", group, "operation", operation, "error", err)
+	}
 }
 
 type replaceProfileRequest struct {

@@ -73,8 +73,10 @@ never hard-deleted.
 Publication and `content.project.published.v1` commit atomically through the
 shared outbox. Run `make test-content` with Compose PostgreSQL on port `5435` to
 exercise both the service lifecycle and the authenticated HTTP contract against
-fresh fully migrated databases. Redis caching is intentionally deferred to
-CNT-003; current Content responses are marked `no-store`.
+fresh fully migrated databases. Public profile and project reads provide strong
+ETags and use optional Redis storage on port `6380`; committed Content mutations
+invalidate shared generations across Gateway instances. Blog engagement stays
+`no-store` because its public projections contain visitor-specific state.
 
 ## Content Blog Engagement
 
@@ -240,7 +242,17 @@ PostgreSQL is required: its failure returns HTTP 503 with `not_ready`. Redis is
 optional: its failure returns HTTP 200 with `degraded`, keeping the process
 ready while making the outage visible in both the response and structured logs.
 If `REDIS_URL` is empty, Redis is disabled and omitted from the dependency
-report.
+report. Public Content validators still work in that mode, but responses are
+resolved from PostgreSQL on every request.
+
+`PUBLIC_CACHE_TTL` bounds Redis response-envelope storage (default `5m`) and
+`PUBLIC_CACHE_CLIENT_MAX_AGE` controls the advertised shared cache lifetime
+(default `1m`, never greater than the storage TTL). Only successful public
+profile, project-list, and project-detail JSON envelopes are stored. Mutations
+advance small per-resource generations atomically, so invalidation works across
+Gateway instances without Redis scans; old entries expire naturally. Redis
+cache failures fail open and are reported by cache group without logging route
+keys, public contact values, or response bodies.
 
 With the local Compose Redis service running, validate the adapter against the
 real server:

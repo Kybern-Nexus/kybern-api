@@ -206,8 +206,8 @@ Goal: support the separate main website without absorbing independent products.
 | CNT-002 | Blog metrics, comments, likes, and moderation | DONE |
 | CON-001 | Consulting lead capture | DONE |
 | CON-002 | Lead administration workflow | DONE |
-| CON-003 | Contact and notification delivery | IN PROGRESS |
-| CNT-003 | Public API caching and invalidation | TODO |
+| CON-003 | Contact and notification delivery | DONE |
+| CNT-003 | Public API caching and invalidation | IN PROGRESS |
 
 CMP data and Guardrail product logic remain excluded.
 
@@ -294,6 +294,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 5 — Public Website and Consulting Support**
 
-Current task: **CON-003 — Contact and notification delivery**
+Current task: **CNT-003 — Public API caching and invalidation**
 
-Next queued task: **CNT-003 — Public API caching and invalidation**
+Next queued task: **OPS-001 — Terraform environment and remote-state strategy**

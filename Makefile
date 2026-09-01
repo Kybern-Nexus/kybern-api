@@ -27,7 +27,7 @@ test-worker:
 	TEST_DATABASE_URL='$(WORKER_TEST_DATABASE_URL)' go test -count=1 -run 'AgainstPostgreSQL$$' ./internal/platform/worker
 
 test-redis:
-	TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -count=1 -run 'AgainstRedis$$' ./internal/platform/redis ./internal/gateway/ratelimit ./internal/gateway/httpapi
+	TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -count=1 -run 'AgainstRedis$$' ./internal/platform/redis ./internal/gateway/ratelimit ./internal/gateway/publiccache ./internal/gateway/httpapi
 
 test-integration:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -race -count=1 -run 'Against(PostgreSQL|Redis)$$' ./...
@@ -76,6 +76,7 @@ test-academy-reporting:
 test-content:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestContentProfileAndProjectsAgainstPostgreSQL$$' -v ./internal/testsupport/integration
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestContentHTTPAgainstPostgreSQL$$' -v ./internal/gateway/httpapi
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' TEST_REDIS_URL='$(REDIS_TEST_URL)' go test -race -count=1 -run '^TestContentCacheMutationFreshnessAgainstRedis$$' -v ./internal/gateway/httpapi
 
 test-content-blog:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestContentBlogLifecycleAgainstPostgreSQL$$' -v ./internal/testsupport/integration
