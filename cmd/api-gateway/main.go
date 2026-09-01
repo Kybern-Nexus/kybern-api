@@ -218,6 +218,15 @@ func main() {
 		logger.Error("Consulting HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
+	consultingAdministration, err := consulting.NewPostgreSQLAdministrationService(db, gatewayConsultingAuthorizer{authorization: authorization})
+	if err != nil {
+		logger.Error("Consulting administration startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := consultingAPI.ConfigureAdministration(sessionMiddleware, consultingAdministration); err != nil {
+		logger.Error("Consulting administration HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	serverOptions = append(serverOptions, httpapi.WithConsultingAPI(consultingAPI))
 	academyIdentity := gatewayAcademyIdentity{
 		users: identity.NewUserRepository(db), authorization: authorization,
@@ -460,7 +469,15 @@ type gatewayContentAuthorizer struct {
 	authorization *identity.AuthorizationService
 }
 
+type gatewayConsultingAuthorizer struct {
+	authorization *identity.AuthorizationService
+}
+
 func (port gatewayContentAuthorizer) HasPermission(ctx context.Context, userID content.UserID, permission string) (bool, error) {
+	return port.authorization.HasPermission(ctx, identity.UserID(userID), permission)
+}
+
+func (port gatewayConsultingAuthorizer) HasPermission(ctx context.Context, userID consulting.UserID, permission string) (bool, error) {
 	return port.authorization.HasPermission(ctx, identity.UserID(userID), permission)
 }
 

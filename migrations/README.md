@@ -83,6 +83,15 @@ Rules:
 - `000026_content_profile_projects` adds the singleton public profile,
   normalized ordered sections, durable project publication state, and the
   unassigned `content.manage` permission catalogue entry.
+- `000027_content_blog_engagement` registers frontend-owned blog posts and adds
+  privacy-preserving views, likes, threaded comments, revisions, and moderation.
+- `000028_consulting_leads` adds immutable, idempotent public consulting lead
+  capture and atomic lead-created events.
+- `000029_consulting_lead_administration` adds permission-checked lead
+  lifecycle, ownership, immutable notes/history, and terminal disposition
+  metadata without changing immutable intake.
+- `000030_consulting_lead_assignee_list_index` aligns the assignee index with
+  the stable newest-first administration list order.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -300,6 +309,22 @@ email/time indexes support administration and repeat-contact review without
 making email unique. Rolling back removes only the Consulting lead table,
 indexes, trigger, and protection function; the `consulting` schema and shared
 outbox remain intact.
+
+Migration `000029` installs the unassigned `consulting.lead.manage` permission,
+expands the lead lifecycle, adds current assignment and terminal closure fields,
+and stores append-only status, assignment, and note records. User UUIDs are
+cross-module references without Identity foreign keys. Lifecycle and assignment
+checks constrain internally consistent state while the existing intake trigger
+continues to reject PII edits and hard deletes. Rolling back removes only the
+administration records and permission, maps leads back to the original `new`
+state, and preserves every CON-001 intake row. PostgreSQL refuses permission
+removal while an authorization grant still references it, preventing silent
+loss of authorization history.
+
+Migration `000030` replaces the initial assignee/activity index with an index
+whose assignee, submission-time, and UUID ordering matches the bounded
+newest-first lead list. Its rollback restores the exact migration-29 index and
+does not touch lead or activity data.
 
 ## PostgreSQL validation
 

@@ -24,11 +24,12 @@ opaque lead ID, and whether the request was replayed.
 
 ## Persistence and events
 
-`consulting.leads` stores normalized intake, the initial lifecycle status,
+`consulting.leads` stores normalized intake, lifecycle status, current assignee,
 optimistic version, digests, and timestamps. Database checks repeat the
 application bounds, intake fields and digests cannot be edited, and hard delete
-is rejected. CON-002 will add permission-checked status, assignment, notes, and
-retention/disposition policy without rewriting the submitted enquiry.
+is rejected. Assignment and lifecycle mutations increment the lead version so
+two operators cannot silently overwrite one another. Notes are independent
+append-only activity and do not invalidate an otherwise current lead version.
 
 The first insert and `consulting.lead.created.v1` outbox event commit in one
 transaction. Its bounded payload contains only `leadId` and `submittedAt`; a
@@ -39,3 +40,50 @@ enter the outbox.
 Redis is not authoritative for capture or idempotency. The shared Gateway rate
 limit may use Redis to constrain abuse, while PostgreSQL guarantees durable
 receipt, concurrency-safe replay, and atomic event creation.
+
+## Administration and least privilege
+
+All `/v1/admin/consulting/leads` routes require an authenticated browser session
+and the unassigned `consulting.lead.manage` permission. No system role receives
+that permission through the migration. The list accepts bounded pagination plus
+status and assignee filters; the detail view is the only aggregate that returns
+the intake together with status history, assignment history, and internal
+notes. These private responses are `Cache-Control: no-store`.
+
+An assignee must also hold `consulting.lead.manage`; this prevents a private
+enquiry from being assigned to an arbitrary Identity user. Identity remains the
+authority for users and permissions. Consulting stores stable user UUIDs as
+cross-module references without foreign keys into `auth`, preserving the
+modular-monolith extraction boundary.
+
+Assignment changes and lifecycle changes require the lead version last read by
+the client and a bounded single-line reason. Each change appends an immutable
+history row containing opaque actor and owner identifiers. Internal notes are
+bounded, append-only private text and never enter logs or events. HTTP mutation
+logs contain only the operation, actor UUID, lead UUID, and request correlation
+metadata.
+
+## Lifecycle and disposition
+
+The supported forward pipeline is:
+
+`new -> contacted -> qualified -> proposal_sent -> won`
+
+Active leads can be disposed as `lost` or `spam` at the documented transition
+points. A mistaken `lost` lead may be reopened as `contacted`; a mistaken
+`spam` classification may be restored to `new`. `won` is terminal because a
+future Consulting engagement, not the intake record, will own delivery state.
+`closed_at` is present exactly for the terminal dispositions `won`, `lost`, and
+`spam`, and is cleared when a permitted disposition is reopened.
+
+Hard deletion remains blocked and all intake/audit data is retained. This is an
+explicit interim retention policy, not an assertion that indefinite PII
+retention is legally ideal. Kybern must approve a jurisdiction-appropriate
+retention interval and any legal-hold/export requirements before an automated
+redaction or deletion worker is introduced. Encoding an arbitrary interval in
+CON-002 would create a business/legal policy without an owner decision.
+
+Every successful lifecycle transition atomically appends history and enqueues
+`consulting.lead.status_changed.v1`. The event contains only `leadId`, `from`,
+`to`, and `changedAt`; it excludes intake PII and the operator's free-text
+reason. A rejected outbox insert rolls the state and history back together.

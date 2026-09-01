@@ -216,6 +216,12 @@ payload contains only `leadId` and `submittedAt`; names, email, company, role,
 message, idempotency digest, and payload fingerprint remain in Consulting and
 never enter the outbox. The lead insert and event commit atomically.
 
+`consulting.lead.status_changed.v1` also uses the lead UUID as its subject. Its
+payload contains only `leadId`, `from`, `to`, and `changedAt`. The operator UUID,
+private intake, internal notes, and free-text transition reason remain in
+Consulting. The lead update, immutable status-history row, and event commit in
+one transaction; an event failure rolls the other writes back.
+
 ## Content Events
 
 | Event | Purpose |

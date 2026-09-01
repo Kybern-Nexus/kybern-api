@@ -82,8 +82,8 @@ test-content-blog:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestContentBlogHTTPAgainstPostgreSQL$$' -v ./internal/gateway/httpapi
 
 test-consulting:
-	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestConsultingLeadCaptureAgainstPostgreSQL$$' -v ./internal/testsupport/integration
-	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestConsultingLeadHTTPAgainstPostgreSQL$$' -v ./internal/gateway/httpapi
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestConsulting.*AgainstPostgreSQL$$' -v ./internal/testsupport/integration
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestConsulting.*AgainstPostgreSQL$$' -v ./internal/gateway/httpapi
 
 vet:
 	go vet ./...
