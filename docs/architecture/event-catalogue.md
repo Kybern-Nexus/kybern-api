@@ -224,6 +224,14 @@ payload contains `projectId`, `slug`, `version`, and `publishedAt`. The event is
 inserted in the same transaction as the publication transition and contains no
 profile contact fields, project description, repository content, or actor data.
 
+`content.comment.created.v1` uses the comment ID as its subject and carries only
+`operation`, `commentId`, `postId`, nullable `parentId`, and moderation `status`.
+`content.comment.moderated.v1` also uses the comment ID as its subject and
+carries `operation`, `commentId`, `postId`, `revisionId`, `decision`, and the
+resulting `status`. Each event commits with its comment transaction. Neither
+payload includes the comment body, display name, visitor digest, user ID, or
+moderation reason.
+
 ## Delivery Rules
 
 - Business data and outbox records commit in the same PostgreSQL transaction.

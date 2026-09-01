@@ -47,18 +47,27 @@ func NewSessionMiddleware(
 // Require verifies the opaque session cookie and adds the minimal Gateway
 // principal to the request context before the protected handler is called.
 func (middleware *SessionMiddleware) Require(next http.Handler) http.Handler {
-	return middleware.require(next, false)
+	return middleware.require(next, false, false)
 }
 
 // RequireMutation additionally enforces trusted-origin and session-bound CSRF
 // validation before propagating the authenticated principal.
 func (middleware *SessionMiddleware) RequireMutation(next http.Handler) http.Handler {
-	return middleware.require(next, true)
+	return middleware.require(next, true, false)
+}
+
+// OptionalMutation allows an anonymous mutation when no session cookie is
+// present. If a browser presents a cookie, the request must pass the same
+// session, trusted-origin, and CSRF checks as every authenticated mutation;
+// an invalid credential is never silently downgraded to a guest request.
+func (middleware *SessionMiddleware) OptionalMutation(next http.Handler) http.Handler {
+	return middleware.require(next, true, true)
 }
 
 func (middleware *SessionMiddleware) require(
 	next http.Handler,
 	mutation bool,
+	optional bool,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		protectAuthenticatedResponse(w.Header())
@@ -75,6 +84,10 @@ func (middleware *SessionMiddleware) require(
 		rawSessionSecret, err := middleware.policy.ReadSessionSecret(r)
 		switch {
 		case errors.Is(err, ErrMissingSessionCookie):
+			if optional {
+				next.ServeHTTP(w, r)
+				return
+			}
 			middleware.observeSecurity(r, false, "failure", "invalid_session")
 			middleware.reject(w, r, false)
 			return

@@ -51,6 +51,10 @@ tags:
     description: Public portfolio profile and published project metadata.
   - name: Content Administration
     description: Permission-checked profile replacement and durable project lifecycle operations.
+  - name: Public Blog Engagement
+    description: Privacy-preserving views, idempotent likes, and moderated public comment threads for registered MDX posts.
+  - name: Blog Administration
+    description: Registered post lifecycle, comment moderation, and aggregate engagement statistics.
 paths:
   /healthz:
     parameters:
@@ -2703,6 +2707,268 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/content/blog/posts/{slug}/metrics:
+    parameters:
+      - { $ref: "#/components/parameters/BlogSlug" }
+      - { $ref: "#/components/parameters/OptionalContentVisitor" }
+    get:
+      tags: [Public Blog Engagement]
+      operationId: getContentBlogMetrics
+      summary: Read engagement metrics for a registered published post
+      responses:
+        "200": { description: Current counters and optional visitor like state., content: { application/json: { schema: { $ref: "#/components/schemas/BlogMetricsSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/content/blog/posts/{slug}/views:
+    parameters:
+      - { $ref: "#/components/parameters/BlogSlug" }
+      - { $ref: "#/components/parameters/ContentVisitor" }
+    post:
+      tags: [Public Blog Engagement]
+      operationId: trackContentBlogView
+      summary: Count at most one view per visitor, post, and UTC day
+      responses:
+        "200": { description: Updated metrics., content: { application/json: { schema: { $ref: "#/components/schemas/BlogMetricsSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/content/blog/posts/{slug}/like:
+    parameters:
+      - { $ref: "#/components/parameters/BlogSlug" }
+      - { $ref: "#/components/parameters/ContentVisitor" }
+    put:
+      tags: [Public Blog Engagement]
+      operationId: likeContentBlogPost
+      summary: Idempotently set the visitor post-like state
+      responses:
+        "200": { description: Updated metrics., content: { application/json: { schema: { $ref: "#/components/schemas/BlogMetricsSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    delete:
+      tags: [Public Blog Engagement]
+      operationId: unlikeContentBlogPost
+      summary: Idempotently clear the visitor post-like state
+      responses:
+        "200": { description: Updated metrics., content: { application/json: { schema: { $ref: "#/components/schemas/BlogMetricsSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/content/blog/posts/{slug}/comments:
+    parameters: [{ $ref: "#/components/parameters/BlogSlug" }]
+    get:
+      tags: [Public Blog Engagement]
+      operationId: listPublicContentBlogComments
+      summary: List only approved, non-hidden public comment revisions
+      parameters:
+        - { $ref: "#/components/parameters/OptionalContentVisitor" }
+        - { $ref: "#/components/parameters/PageLimit" }
+        - { $ref: "#/components/parameters/PageOffset" }
+      responses:
+        "200": { description: Public comment revisions without user IDs or visitor digests., content: { application/json: { schema: { $ref: "#/components/schemas/PublicBlogCommentListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    post:
+      tags: [Public Blog Engagement]
+      operationId: submitContentBlogComment
+      summary: Submit a guest or authenticated comment for moderation
+      description: Guests must send X-Content-Visitor. A request carrying a session cookie must also send a trusted Origin and its session-bound CSRF token; invalid sessions never downgrade to guest access.
+      security: [{}, { sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/OptionalContentVisitor" }
+        - { $ref: "#/components/parameters/OptionalCSRFToken" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SubmitBlogCommentRequest" } } } }
+      responses:
+        "201": { description: Pending comment and owner-facing moderation metadata., content: { application/json: { schema: { $ref: "#/components/schemas/AdminBlogCommentSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/content/blog/comments/{commentID}:
+    parameters:
+      - { $ref: "#/components/parameters/BlogCommentID" }
+      - { $ref: "#/components/parameters/OptionalContentVisitor" }
+      - { $ref: "#/components/parameters/OptionalCSRFToken" }
+    put:
+      tags: [Public Blog Engagement]
+      operationId: editContentBlogComment
+      summary: Create an immutable pending revision as the comment owner
+      description: The last approved revision remains public until the edit is approved. Guest ownership uses the visitor digest; authenticated ownership uses the session principal.
+      security: [{}, { sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/EditBlogCommentRequest" } } } }
+      responses:
+        "200": { description: Updated owner-facing comment state., content: { application/json: { schema: { $ref: "#/components/schemas/AdminBlogCommentSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/content/blog/comments/{commentID}/like:
+    parameters:
+      - { $ref: "#/components/parameters/BlogCommentID" }
+      - { $ref: "#/components/parameters/ContentVisitor" }
+    put:
+      tags: [Public Blog Engagement]
+      operationId: likeContentBlogComment
+      summary: Idempotently set a like on a public comment
+      responses:
+        "200": { description: Updated comment-like state., content: { application/json: { schema: { $ref: "#/components/schemas/BlogCommentLikeSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+    delete:
+      tags: [Public Blog Engagement]
+      operationId: unlikeContentBlogComment
+      summary: Idempotently clear a like on a public comment
+      responses:
+        "200": { description: Updated comment-like state., content: { application/json: { schema: { $ref: "#/components/schemas/BlogCommentLikeSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/blog/posts:
+    post:
+      tags: [Blog Administration]
+      operationId: createContentBlogPost
+      summary: Register a stable MDX post manifest as a draft
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BlogPostRequest" } } } }
+      responses:
+        "201": { description: Created draft manifest., content: { application/json: { schema: { $ref: "#/components/schemas/BlogPostSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/blog/posts/{postID}:
+    parameters:
+      - { $ref: "#/components/parameters/BlogPostID" }
+      - { $ref: "#/components/parameters/CSRFToken" }
+    put:
+      tags: [Blog Administration]
+      operationId: updateContentBlogPost
+      summary: Update an unpublished MDX post manifest
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateBlogPostRequest" } } } }
+      responses:
+        "200": { description: Updated post manifest., content: { application/json: { schema: { $ref: "#/components/schemas/BlogPostSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/blog/posts/{postID}/publish:
+    parameters:
+      - { $ref: "#/components/parameters/BlogPostID" }
+      - { $ref: "#/components/parameters/CSRFToken" }
+    post:
+      tags: [Blog Administration]
+      operationId: publishContentBlogPost
+      summary: Publish a registered MDX post
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BlogLifecycleRequest" } } } }
+      responses:
+        "200": { description: Published post manifest., content: { application/json: { schema: { $ref: "#/components/schemas/BlogPostSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/blog/posts/{postID}/unpublish:
+    parameters:
+      - { $ref: "#/components/parameters/BlogPostID" }
+      - { $ref: "#/components/parameters/CSRFToken" }
+    post:
+      tags: [Blog Administration]
+      operationId: unpublishContentBlogPost
+      summary: Remove a post and its engagement from public reads without deletion
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BlogLifecycleRequest" } } } }
+      responses:
+        "200": { description: Unpublished post manifest., content: { application/json: { schema: { $ref: "#/components/schemas/BlogPostSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/blog/comments:
+    get:
+      tags: [Blog Administration]
+      operationId: listContentBlogModerationQueue
+      summary: List current comment revisions for moderation
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: status, in: query, required: false, schema: { $ref: "#/components/schemas/BlogCommentStatus" } }
+        - { $ref: "#/components/parameters/PageLimit" }
+        - { $ref: "#/components/parameters/PageOffset" }
+      responses:
+        "200": { description: Moderation queue., content: { application/json: { schema: { $ref: "#/components/schemas/AdminBlogCommentListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/blog/comments/{commentID}/moderation:
+    parameters:
+      - { $ref: "#/components/parameters/BlogCommentID" }
+      - { $ref: "#/components/parameters/CSRFToken" }
+    post:
+      tags: [Blog Administration]
+      operationId: moderateContentBlogComment
+      summary: Approve, reject, hide, or restore a comment with immutable evidence
+      security: [{ sessionCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ModerateBlogCommentRequest" } } } }
+      responses:
+        "200": { description: Updated moderation projection., content: { application/json: { schema: { $ref: "#/components/schemas/AdminBlogCommentSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409": { $ref: "#/components/responses/ContentConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/content/blog/stats:
+    get:
+      tags: [Blog Administration]
+      operationId: getContentBlogStats
+      summary: Read post-level engagement and moderation aggregates
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/PageLimit" }, { $ref: "#/components/parameters/PageOffset" }]
+      responses:
+        "200": { description: Blog statistics., content: { application/json: { schema: { $ref: "#/components/schemas/BlogStatsListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ContentUnavailable" }
 components:
   securitySchemes:
     sessionCookie:
@@ -2749,6 +3015,39 @@ components:
       description: Session-bound 256-bit base64url synchronizer token.
       schema:
         $ref: "#/components/schemas/OpaqueSecret"
+    OptionalCSRFToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      description: Required only when the request carries a session cookie.
+      schema: { $ref: "#/components/schemas/OpaqueSecret" }
+    ContentVisitor:
+      name: X-Content-Visitor
+      in: header
+      required: true
+      description: Canonical 32-byte base64url visitor credential. The server persists only its SHA-256 digest.
+      schema: { type: string, minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" }
+    OptionalContentVisitor:
+      name: X-Content-Visitor
+      in: header
+      required: false
+      description: Optional visitor credential used to project the caller's like state; required for guest comment ownership.
+      schema: { type: string, minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" }
+    BlogSlug:
+      name: slug
+      in: path
+      required: true
+      schema: { type: string, minLength: 2, maxLength: 180, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+    BlogPostID:
+      name: postID
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/UUID" }
+    BlogCommentID:
+      name: commentID
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/UUID" }
     PageLimit:
       name: limit
       in: query
@@ -3219,6 +3518,172 @@ components:
       required: [data, meta]
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/AdminContentProject" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    BlogPostStatus:
+      type: string
+      enum: [draft, published, unpublished]
+    BlogCommentStatus:
+      type: string
+      enum: [pending, approved, rejected]
+    BlogPostRequest:
+      type: object
+      additionalProperties: false
+      required: [slug, title]
+      properties:
+        slug: { type: string, minLength: 2, maxLength: 180, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+        title: { type: string, minLength: 1, maxLength: 240 }
+    UpdateBlogPostRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, post]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        post: { $ref: "#/components/schemas/BlogPostRequest" }
+    BlogLifecycleRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties: { expectedVersion: { type: integer, format: int64, minimum: 1 } }
+    BlogPost:
+      type: object
+      additionalProperties: false
+      required: [id, slug, title, status, version, publishedAt, unpublishedAt, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        slug: { type: string }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/BlogPostStatus" }
+        version: { type: integer, format: int64, minimum: 1 }
+        publishedAt: { type: [string, "null"], format: date-time }
+        unpublishedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BlogMetrics:
+      type: object
+      additionalProperties: false
+      required: [postId, slug, views, likes, liked, updatedAt]
+      properties:
+        postId: { $ref: "#/components/schemas/UUID" }
+        slug: { type: string }
+        views: { type: integer, format: int64, minimum: 0 }
+        likes: { type: integer, format: int64, minimum: 0 }
+        liked: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    SubmitBlogCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [parentId, displayName, body]
+      properties:
+        parentId: { oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }] }
+        displayName: { type: string, minLength: 1, maxLength: 100 }
+        body: { type: string, minLength: 1, maxLength: 5000 }
+    EditBlogCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, body]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        body: { type: string, minLength: 1, maxLength: 5000 }
+    ModerateBlogCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, decision, reason]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        decision: { type: string, enum: [approve, reject, hide, restore] }
+        reason: { type: string, maxLength: 1000 }
+    PublicBlogComment:
+      type: object
+      additionalProperties: false
+      required: [id, postId, slug, parentId, rootId, depth, displayName, body, likes, liked, version, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        postId: { $ref: "#/components/schemas/UUID" }
+        slug: { type: string }
+        parentId: { oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }] }
+        rootId: { $ref: "#/components/schemas/UUID" }
+        depth: { type: integer, minimum: 0, maximum: 3 }
+        displayName: { type: string }
+        body: { type: string }
+        likes: { type: integer, format: int64, minimum: 0 }
+        liked: { type: boolean }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AdminBlogComment:
+      allOf:
+        - { $ref: "#/components/schemas/PublicBlogComment" }
+        - type: object
+          required: [authorUserId, currentRevisionId, publicRevisionId, revisionNumber, status, hiddenAt, hiddenByUserId]
+          properties:
+            authorUserId: { oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }] }
+            currentRevisionId: { $ref: "#/components/schemas/UUID" }
+            publicRevisionId: { oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }] }
+            revisionNumber: { type: integer, minimum: 1 }
+            status: { $ref: "#/components/schemas/BlogCommentStatus" }
+            hiddenAt: { type: [string, "null"], format: date-time }
+            hiddenByUserId: { oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }] }
+      unevaluatedProperties: false
+    BlogCommentLike:
+      type: object
+      additionalProperties: false
+      required: [commentId, likes, liked]
+      properties:
+        commentId: { $ref: "#/components/schemas/UUID" }
+        likes: { type: integer, format: int64, minimum: 0 }
+        liked: { type: boolean }
+    BlogPostStat:
+      type: object
+      additionalProperties: false
+      required: [post, views, likes, pendingComments, publicComments, hiddenComments, rejectedComments]
+      properties:
+        post: { $ref: "#/components/schemas/BlogPost" }
+        views: { type: integer, format: int64, minimum: 0 }
+        likes: { type: integer, format: int64, minimum: 0 }
+        pendingComments: { type: integer, format: int64, minimum: 0 }
+        publicComments: { type: integer, format: int64, minimum: 0 }
+        hiddenComments: { type: integer, format: int64, minimum: 0 }
+        rejectedComments: { type: integer, format: int64, minimum: 0 }
+    BlogPostSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/BlogPost" } }
+    BlogMetricsSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/BlogMetrics" } }
+    PublicBlogCommentListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/PublicBlogComment" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    AdminBlogCommentSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/AdminBlogComment" } }
+    AdminBlogCommentListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AdminBlogComment" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    BlogCommentLikeSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/BlogCommentLike" } }
+    BlogStatsListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/BlogPostStat" } }
         meta: { $ref: "#/components/schemas/PageMeta" }
     Cohort:
       type: object

@@ -196,6 +196,17 @@ func main() {
 		os.Exit(1)
 	}
 	serverOptions = append(serverOptions, httpapi.WithContentAPI(contentAPI))
+	blogService, err := content.NewPostgreSQLBlogService(db, gatewayContentAuthorizer{authorization: authorization})
+	if err != nil {
+		logger.Error("Content blog service startup failed", "error", err)
+		os.Exit(1)
+	}
+	blogAPI, err := httpapi.NewBlogAPI(logger, sessionMiddleware, blogService)
+	if err != nil {
+		logger.Error("Content blog HTTP API startup failed", "error", err)
+		os.Exit(1)
+	}
+	serverOptions = append(serverOptions, httpapi.WithBlogAPI(blogAPI))
 	academyIdentity := gatewayAcademyIdentity{
 		users: identity.NewUserRepository(db), authorization: authorization,
 	}

@@ -76,6 +76,26 @@ exercise both the service lifecycle and the authenticated HTTP contract against
 fresh fully migrated databases. Redis caching is intentionally deferred to
 CNT-003; current Content responses are marked `no-store`.
 
+## Content Blog Engagement
+
+`internal/content` also owns a durable manifest for frontend MDX posts plus
+privacy-preserving metrics, idempotent post/comment likes, guest or
+authenticated comments, immutable edit revisions, and auditable moderation.
+Only registered published slugs accept public engagement. The frontend sends a
+32-byte base64url `X-Content-Visitor` value and the API persists only its
+SHA-256 digest; views count once per UTC day and retrying a like does not change
+the counter twice.
+
+Public comment reads expose only the approved, non-hidden revision and never
+return user IDs or visitor digests. Editing an approved comment leaves its last
+approved body public while the new revision is reviewed. Administration uses
+`content.manage` for the post manifest and the separately granted
+`content.comment.moderate` permission for moderation and statistics.
+
+Run `make test-content-blog` with Compose PostgreSQL on port `5435` for the real
+repository/service and Gateway lifecycles. The Swagger contract exposes these
+routes under **Public Blog Engagement** and **Blog Administration**.
+
 ## Identity Repositories
 
 `internal/identity` provides PostgreSQL repositories for users and password

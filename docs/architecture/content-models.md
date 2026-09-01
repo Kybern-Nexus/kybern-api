@@ -59,3 +59,42 @@ If a role still holds that permission, its Identity foreign key deliberately
 blocks rollback until the grant is handled explicitly.
 Content repositories depend on the shared database transaction port and outbox
 port, preserving a future service-extraction seam without cross-schema joins.
+
+## Blog Engagement
+
+The frontend remains the source of MDX bodies. Content registers only a stable
+post UUID, slug, title, and `draft`/`published`/`unpublished` lifecycle in
+`content.blog_posts`. Metrics, comments, and likes resolve that manifest first,
+so an arbitrary URL slug cannot create database state. Unpublishing a post
+hides all of its engagement endpoints without deleting history.
+
+The browser generates a canonical 32-byte base64url visitor credential and
+sends it through `X-Content-Visitor`. The Gateway parses it and Content stores
+only its SHA-256 digest; the raw value is never persisted, returned, or logged.
+Views are idempotent per post, visitor, and UTC day. Post and comment likes are
+set/clear operations backed by unique receipt rows, so retries cannot inflate
+counters. PostgreSQL is authoritative; Redis caching remains a CNT-003 concern.
+
+Comments support guests and authenticated users, but exactly one ownership
+form is stored. Guest ownership is the visitor digest and authenticated
+ownership is the stable user UUID. Replies must reference a public comment on
+the same post and are bounded to depth three. Public projections expose neither
+ownership form.
+
+Every edit creates an immutable revision and returns the current comment to
+`pending`. If an older revision was approved, it remains the public projection
+until the new revision is approved. Moderators with the dedicated
+`content.comment.moderate` permission may approve or reject the current
+revision and hide or restore an approved public projection. Every decision is
+immutable, records the actor and reason, and uses optimistic versions. Public
+reads select only the approved revision pointer and exclude hidden rows.
+
+Guest comment mutations are anonymous only when no session cookie is present.
+If a cookie is present, the Gateway requires a valid session, trusted Origin,
+and session-bound CSRF token; malformed or expired credentials never silently
+downgrade to guest access. All blog responses remain `no-store` until CNT-003.
+
+Migration `000027_content_blog_engagement` owns the post manifest, metrics,
+visitor receipts, comments, immutable revisions, immutable moderation records,
+likes, indexes, triggers, and the unassigned moderation permission. It adds no
+foreign key from Content to Identity and rolls back only CNT-002 state.
