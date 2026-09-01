@@ -6,6 +6,8 @@ info:
     Authoritative HTTP contract for the Kybern Platform V2 API Gateway.
     JSON responses use the standard success and error envelopes.
 servers:
+  - url: /
+    description: Current API Gateway origin
   - url: http://localhost:8080
     description: Local development
 tags:
@@ -51,6 +53,8 @@ tags:
     description: Public portfolio profile and published project metadata.
   - name: Content Administration
     description: Permission-checked profile replacement and durable project lifecycle operations.
+  - name: Consulting
+    description: Public, idempotent consulting enquiry capture without browser authentication.
   - name: Public Blog Engagement
     description: Privacy-preserving views, idempotent likes, and moderated public comment threads for registered MDX posts.
   - name: Blog Administration
@@ -2547,6 +2551,31 @@ paths:
         "404": { $ref: "#/components/responses/AcademyNotFound" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/consulting/leads:
+    post:
+      tags: [Consulting]
+      operationId: submitConsultingLead
+      summary: Submit a consulting enquiry
+      description: >-
+        Captures one durable lead and atomically enqueues consulting.lead.created.v1.
+        Generate one 32-byte random base64url idempotency key per form submission and
+        retain it until a terminal response. Replaying the same normalized request
+        returns the original opaque lead reference without creating another row or event.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmitConsultingLeadRequest" }
+      responses:
+        "201": { description: A new consulting lead was durably captured., content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadCaptureSuccess" } } } }
+        "200": { description: The identical submission was replayed and the original reference returned., content: { application/json: { schema: { $ref: "#/components/schemas/ConsultingLeadCaptureSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/ConsultingUnavailable" }
   /v1/content/profile:
     get:
       tags: [Public Content]
@@ -3027,6 +3056,12 @@ components:
       required: true
       description: Canonical 32-byte base64url visitor credential. The server persists only its SHA-256 digest.
       schema: { type: string, minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Canonical 32-byte base64url submission credential. Only its SHA-256 digest is stored.
+      schema: { type: string, minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" }
     OptionalContentVisitor:
       name: X-Content-Visitor
       in: header
@@ -3240,6 +3275,18 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
           example: { error: { code: CONTENT_UNAVAILABLE, message: Content is temporarily unavailable. } }
+    IdempotencyConflict:
+      description: The idempotency key was already bound to different normalized request data.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: IDEMPOTENCY_CONFLICT, message: The idempotency key was already used for a different request. } }
+    ConsultingUnavailable:
+      description: Consulting lead storage or a required dependency is temporarily unavailable.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: CONSULTING_UNAVAILABLE, message: Consulting is temporarily unavailable. } }
     UnsupportedMediaType:
       description: The request body is not JSON.
       content:
@@ -3348,6 +3395,32 @@ components:
         total: { type: integer, minimum: 0 }
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0 }
+    SubmitConsultingLeadRequest:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, email, message]
+      properties:
+        firstName: { type: string, minLength: 1, maxLength: 100 }
+        lastName: { type: string, minLength: 1, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 254 }
+        company: { type: string, maxLength: 200, default: "" }
+        role: { type: string, maxLength: 160, default: "" }
+        message: { type: string, minLength: 20, maxLength: 5000 }
+    ConsultingLeadCapture:
+      type: object
+      additionalProperties: false
+      required: [id, status, submittedAt, replayed]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, const: new }
+        submittedAt: { type: string, format: date-time }
+        replayed: { type: boolean }
+    ConsultingLeadCaptureSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/ConsultingLeadCapture" }
     ContentExperience:
       type: object
       additionalProperties: false

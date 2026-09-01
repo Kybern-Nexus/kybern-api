@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 27})
+	}), migration.State{Version: 28})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -87,42 +87,17 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyReportingViews(t, ctx, database, true)
 	assertContentStorage(t, ctx, database, true)
 	assertContentBlogStorage(t, ctx, database, true)
+	assertConsultingLeadStorage(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 27})
+	}), migration.State{Version: 28})
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
 		Steps:     1,
-	}), migration.State{Version: 26})
-	assertAcademyApplicationUniqueness(t, ctx, database, true)
-	assertAcademySelfServiceEnrollment(t, ctx, database, true)
-	assertBillingStorage(t, ctx, database)
-	assertPaystackInitializationStorage(t, ctx, database, true)
-	assertPaystackWebhookStorage(t, ctx, database, true)
-	assertIdentityStudentRole(t, ctx, database, true)
-	assertAcademyCourseTuition(t, ctx, database, true)
-	assertIdentityApplicantSessions(t, ctx, database, true)
-	assertIdentityPasswordSetup(t, ctx, database, true)
-	assertAcademyCurriculumContent(t, ctx, database, true)
-	assertAcademyClassSessions(t, ctx, database, true)
-	assertAcademyAttendance(t, ctx, database, true)
-	assertAcademyAssignments(t, ctx, database, true)
-	assertAcademyLabs(t, ctx, database, true)
-	assertAcademyDiscussions(t, ctx, database, true)
-	assertAcademyNotifications(t, ctx, database, true)
-	assertInstallmentBilling(t, ctx, database, true)
-	assertAcademyDiscipline(t, ctx, database, true)
-	assertAcademyCapstones(t, ctx, database, true)
-	assertAcademyReportingViews(t, ctx, database, true)
-	assertContentStorage(t, ctx, database, true)
-	assertContentBlogStorage(t, ctx, database, false)
-
-	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp,
-		Steps:     1,
 	}), migration.State{Version: 27})
+	assertConsultingLeadStorage(t, ctx, database, false)
 	assertAcademyApplicationUniqueness(t, ctx, database, true)
 	assertAcademySelfServiceEnrollment(t, ctx, database, true)
 	assertBillingStorage(t, ctx, database)
@@ -147,8 +122,36 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertContentBlogStorage(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionUp,
+		Steps:     1,
+	}), migration.State{Version: 28})
+	assertAcademyApplicationUniqueness(t, ctx, database, true)
+	assertAcademySelfServiceEnrollment(t, ctx, database, true)
+	assertBillingStorage(t, ctx, database)
+	assertPaystackInitializationStorage(t, ctx, database, true)
+	assertPaystackWebhookStorage(t, ctx, database, true)
+	assertIdentityStudentRole(t, ctx, database, true)
+	assertAcademyCourseTuition(t, ctx, database, true)
+	assertIdentityApplicantSessions(t, ctx, database, true)
+	assertIdentityPasswordSetup(t, ctx, database, true)
+	assertAcademyCurriculumContent(t, ctx, database, true)
+	assertAcademyClassSessions(t, ctx, database, true)
+	assertAcademyAttendance(t, ctx, database, true)
+	assertAcademyAssignments(t, ctx, database, true)
+	assertAcademyLabs(t, ctx, database, true)
+	assertAcademyDiscussions(t, ctx, database, true)
+	assertAcademyNotifications(t, ctx, database, true)
+	assertInstallmentBilling(t, ctx, database, true)
+	assertAcademyDiscipline(t, ctx, database, true)
+	assertAcademyCapstones(t, ctx, database, true)
+	assertAcademyReportingViews(t, ctx, database, true)
+	assertContentStorage(t, ctx, database, true)
+	assertContentBlogStorage(t, ctx, database, true)
+	assertConsultingLeadStorage(t, ctx, database, true)
+
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     23,
+		Steps:     24,
 	}), migration.State{Version: 4})
 	assertAcademyRolledBack(t, ctx, database)
 	assertSchemas(t, ctx, database)
@@ -170,11 +173,12 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyReportingViews(t, ctx, database, false)
 	assertContentStorage(t, ctx, database, false)
 	assertContentBlogStorage(t, ctx, database, false)
+	assertConsultingLeadStorage(t, ctx, database, false)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-		Steps:     23,
-	}), migration.State{Version: 27})
+		Steps:     24,
+	}), migration.State{Version: 28})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -203,16 +207,17 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyReportingViews(t, ctx, database, true)
 	assertContentStorage(t, ctx, database, true)
 	assertContentBlogStorage(t, ctx, database, true)
+	assertConsultingLeadStorage(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown,
-		Steps:     27,
+		Steps:     28,
 	}), migration.State{Empty: true})
 	assertRolledBack(t, ctx, database)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 27})
+	}), migration.State{Version: 28})
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
 	assertIdentityTables(t, ctx, database)
@@ -221,6 +226,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyStorage(t, ctx, database)
 	assertContentStorage(t, ctx, database, true)
 	assertContentBlogStorage(t, ctx, database, true)
+	assertConsultingLeadStorage(t, ctx, database, true)
 	assertAcademyApplicationUniqueness(t, ctx, database, true)
 	assertAcademySelfServiceEnrollment(t, ctx, database, true)
 	assertBillingStorage(t, ctx, database)

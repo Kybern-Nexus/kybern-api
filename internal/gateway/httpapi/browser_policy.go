@@ -341,7 +341,7 @@ func (policy *BrowserPolicy) CORS(next http.Handler) http.Handler {
 		)
 		w.Header().Set(
 			"Access-Control-Allow-Headers",
-			"Content-Type, X-CSRF-Token, X-Request-ID, traceparent, tracestate, baggage",
+			"Content-Type, Idempotency-Key, X-CSRF-Token, X-Request-ID, traceparent, tracestate, baggage",
 		)
 		w.Header().Set("Access-Control-Max-Age", "600")
 		w.WriteHeader(http.StatusNoContent)
@@ -504,12 +504,13 @@ func allowedCORSHeaders(value string) bool {
 		return true
 	}
 	allowed := map[string]struct{}{
-		"content-type": {},
-		"x-csrf-token": {},
-		"x-request-id": {},
-		"traceparent":  {},
-		"tracestate":   {},
-		"baggage":      {},
+		"content-type":    {},
+		"idempotency-key": {},
+		"x-csrf-token":    {},
+		"x-request-id":    {},
+		"traceparent":     {},
+		"tracestate":      {},
+		"baggage":         {},
 	}
 	for _, header := range strings.Split(value, ",") {
 		if _, ok := allowed[strings.ToLower(strings.TrimSpace(header))]; !ok {

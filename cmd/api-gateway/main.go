@@ -13,6 +13,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing/paystack"
+	"github.com/Kybern-Nexus/kybern-api/internal/consulting"
 	"github.com/Kybern-Nexus/kybern-api/internal/content"
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/httpapi"
@@ -207,6 +208,17 @@ func main() {
 		os.Exit(1)
 	}
 	serverOptions = append(serverOptions, httpapi.WithBlogAPI(blogAPI))
+	consultingLeads, err := consulting.NewPostgreSQLLeadService(db)
+	if err != nil {
+		logger.Error("Consulting lead service startup failed", "error", err)
+		os.Exit(1)
+	}
+	consultingAPI, err := httpapi.NewConsultingAPI(logger, consultingLeads)
+	if err != nil {
+		logger.Error("Consulting HTTP API startup failed", "error", err)
+		os.Exit(1)
+	}
+	serverOptions = append(serverOptions, httpapi.WithConsultingAPI(consultingAPI))
 	academyIdentity := gatewayAcademyIdentity{
 		users: identity.NewUserRepository(db), authorization: authorization,
 	}

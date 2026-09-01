@@ -203,6 +203,10 @@ Owns:
 - Service enquiries
 - Future proposal and engagement workflows
 
+Lead intake and its privacy/idempotency rules are detailed in
+[`consulting-models.md`](consulting-models.md). Public capture does not create an
+Identity account, and lead email is not treated as a uniqueness constraint.
+
 Does not own:
 
 - CMP organizations, cloud environments, telemetry, or provisioning
