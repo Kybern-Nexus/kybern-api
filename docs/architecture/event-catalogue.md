@@ -51,6 +51,26 @@ issue/accept/revoke. Invitation acceptance also publishes
 the first-login, recovered-password, and completed first-password-setup flows
 publish `identity.password.changed.v1`.
 
+## Workforce Events
+
+| Event | Purpose |
+|---|---|
+| `workforce.member.created.v1` | A pending Kybern working relationship was created |
+| `workforce.member.status_changed.v1` | A member was activated, suspended, reactivated, or ended |
+| `workforce.arm_membership.created.v1` | A member was attached to a Kybern business arm |
+| `workforce.arm_membership.ended.v1` | An arm membership was explicitly ended |
+
+These event types are model contracts reserved by WFM-002 and are implemented
+in WFM-007. Their payloads contain only stable member, Identity user,
+arm-membership, actor, and causation identifiers; bounded relationship, arm,
+and status values; and effective timestamps. They exclude names, email
+addresses, invitation tokens, credential or session data, contract documents,
+compensation, client records, project assignments, and free-form reasons.
+
+Identity authorization changes continue to use
+`identity.user.role_changed.v1`. Workforce lifecycle events do not grant
+product or resource authority by themselves.
+
 ## Academy Events
 
 | Event | Purpose |

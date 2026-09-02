@@ -174,7 +174,8 @@ uses Identity through narrow application ports; it never queries `auth` tables.
 An active Workforce relationship is necessary but not sufficient for access to
 an internal independent product. Identity holds the explicit coarse product
 grant, while that product enforces its own client and project scope. See
-[ADR-0008](../adr/0008-workforce-and-independent-product-access.md).
+[ADR-0008](../adr/0008-workforce-and-independent-product-access.md) and the
+executable [Workforce models](workforce-models.md).
 
 ## Academy
 

@@ -20,6 +20,7 @@ var businessModules = map[string]struct{}{
 	"consulting": {},
 	"content":    {},
 	"identity":   {},
+	"workforce":  {},
 }
 
 func TestBusinessModulesDoNotImportEachOther(t *testing.T) {

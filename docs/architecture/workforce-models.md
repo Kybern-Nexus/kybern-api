@@ -1,0 +1,148 @@
+# Workforce Domain Models
+
+## Purpose
+
+Workforce records whether a stable Identity user currently works for Kybern
+and which Kybern business arms they participate in. It supplies a durable
+staff-lifecycle boundary for Academy, Consulting, Contracting, Staffing, and
+future independently deployed internal products without becoming a second
+Identity system or a general-purpose HR platform.
+
+The Go types in `internal/workforce` are the persistence-neutral contract that
+WFM-003 must preserve in the `workforce` schema.
+
+## Ownership and relationships
+
+```text
+Identity User
+    |
+    | stable user ID only
+    v
+Workforce Member
+    |-- Academy arm membership
+    |-- Consulting arm membership
+    |-- Contracting arm membership
+    `-- Staffing arm membership
+
+Workforce Member + explicit Identity permission
+    -> eligible to enter a staff-only application
+    -> owning application still authorizes its own resources
+```
+
+Workforce stores no email address, name, password, credential, session, role,
+student record, instructor profile, contract document, salary, client, or
+project assignment. The Identity user ID is a cross-module reference, not
+permission to query `auth` tables.
+
+## Workforce member
+
+One `Member` represents one working relationship between a stable Identity
+user and Kybern. The initial relationship kinds are `employee` and
+`contractor`; these describe how the person works with Kybern, not which
+business arm or product they can access.
+
+The lifecycle is:
+
+```text
+pending ──> active ──> suspended ──> active
+   |           |            |
+   `-----------+------------+──> ended
+```
+
+- `pending` represents invited or otherwise prepared onboarding that has not
+  become an active working relationship.
+- `active` is the only state eligible for staff-only application access.
+- `suspended` temporarily denies that eligibility without ending the member or
+  their arm history.
+- `ended` is terminal. It may close a cancelled pending onboarding or a
+  previously active relationship.
+
+The first activation time is retained across suspension and reactivation.
+Current suspension is cleared on reactivation; immutable lifecycle events and
+the later audit records retain historical changes. Status changes use
+optimistic versions and server-controlled timestamps.
+
+Ending or suspending a member does not deactivate their Identity user. The
+same human may still be a student, alumnus, instructor, client contact, or
+another permitted product user.
+
+## Business-arm membership
+
+An `ArmMembership` places one Workforce member in Academy, Consulting,
+Contracting, or Staffing. Memberships are independent records, so one member
+may belong to several arms concurrently and ending one cannot end another.
+
+Every membership has an inclusive `starts_at` and optional exclusive
+`scheduled_ends_at`. It can be explicitly ended before that planned boundary;
+the explicit `ended_at` is also exclusive. This permits future-dated
+membership and cancellation before it begins without inventing another
+Identity or member status.
+
+Effectiveness at time `t` is therefore:
+
+```text
+starts_at <= t
+AND (scheduled_ends_at is absent OR t < scheduled_ends_at)
+AND (ended_at is absent OR t < ended_at)
+```
+
+WFM-003 must prevent overlapping unended intervals for the same member and arm
+while permitting simultaneous intervals in different arms. Historical rows
+are retained rather than overwritten or deleted.
+
+An arm membership is not an Academy instructor assignment, a Consulting lead
+assignment, a CMP project assignment, or proof of resource access. Each owning
+product keeps those records and applies its own rules.
+
+## Staff-only application entry
+
+`ApplicationAccessRequirement` represents a stable namespaced permission that
+Identity owns and evaluates. It is a policy value, not a Workforce grant or
+database row. Staff-only entry is permitted only when both are true:
+
+1. the Workforce member is valid and currently `active`; and
+2. Identity reports the required namespaced permission as granted.
+
+Staff status alone never grants entry. A permission alone also cannot bypass a
+suspended or ended Workforce relationship. The independent product performs a
+third, separate decision for the requested client, project, environment, or
+operation.
+
+No `cmp.access` catalogue entry is installed in V2. CMP will choose and publish
+its stable permission and federation contract when its integration begins.
+
+## Planned lifecycle events
+
+WFM-007 will publish the following versioned event families through the
+transactional outbox:
+
+| Event | Purpose |
+|---|---|
+| `workforce.member.created.v1` | A pending Kybern working relationship was created |
+| `workforce.member.status_changed.v1` | A member was activated, suspended, reactivated, or ended |
+| `workforce.arm_membership.created.v1` | A member was attached to a Kybern business arm |
+| `workforce.arm_membership.ended.v1` | An arm membership was explicitly ended |
+
+Payloads contain only member, Identity user, arm-membership, actor, and
+causation identifiers; bounded relationship, arm, previous/new status; and
+effective timestamps. They never contain email addresses, names, invitation
+tokens, credential or session data, contract documents, compensation, client
+records, project assignments, or free-form reasons.
+
+An Identity role or permission change continues to use
+`identity.user.role_changed.v1`. Workforce does not claim ownership of that
+authorization state. Cross-module onboarding and offboarding converge through
+idempotent orchestration rather than one transaction that writes both schemas.
+
+## Persistence requirements for WFM-003
+
+- one current Workforce member per stable Identity user;
+- canonical UUID identifiers and bounded enum values;
+- optimistic positive versions;
+- lifecycle timestamps consistent with the member state;
+- active, future, ended, and historical arm-membership indexes;
+- exclusion or equivalent transactional protection against overlapping
+  membership intervals for the same member and arm;
+- no cascading deletion of Identity, member, or historical membership state;
+  and
+- fully reversible schema changes validated against real PostgreSQL.
