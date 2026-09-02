@@ -105,6 +105,10 @@ func TestMemberValidationRejectsInvalidState(t *testing.T) {
 		{"invalid status", func(member *Member) { member.Status = "deleted" }},
 		{"zero version", func(member *Member) { member.Version = 0 }},
 		{"pending activation", func(member *Member) { member.ActivatedAt = timePointer(createdAt) }},
+		{"pending status mismatch", func(member *Member) {
+			member.StatusChangedAt = createdAt.Add(time.Second)
+			member.UpdatedAt = createdAt.Add(time.Second)
+		}},
 		{"status time before creation", func(member *Member) { member.StatusChangedAt = createdAt.Add(-time.Second) }},
 	}
 	for _, test := range tests {

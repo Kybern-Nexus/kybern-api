@@ -92,6 +92,8 @@ Rules:
   metadata without changing immutable intake.
 - `000030_consulting_lead_assignee_list_index` aligns the assignee index with
   the stable newest-first administration list order.
+- `000031_workforce_models` creates Workforce members and independent,
+  time-bounded Kybern business-arm memberships with protected history.
 
 The Identity migration stores password hashes as protected text and opaque
 session, CSRF, and one-time-secret digests as fixed 32-byte `BYTEA` values. Its
@@ -325,6 +327,23 @@ Migration `000030` replaces the initial assignee/activity index with an index
 whose assignee, submission-time, and UUID ordering matches the bounded
 newest-first lead list. Its rollback restores the exact migration-29 index and
 does not touch lead or activity data.
+
+Migration `000031` creates the independently owned `workforce` schema. Members
+reference stable Identity user UUIDs without a cross-schema foreign key or
+duplicated Identity profile data. A partial unique index permits only one
+pending, active, or suspended working relationship per Identity user while
+retaining ended history and allowing a later relationship.
+
+Business-arm memberships use inclusive starts and exclusive scheduled or
+explicit ends. A constraint trigger serializes same-member changes by locking
+the Workforce parent and rejects overlapping effective intervals for the same
+arm, including concurrent inserts, without requiring a cluster extension.
+Different-arm intervals may overlap. Future memberships may be ended before
+they begin, producing an empty effective interval. State and timeline checks
+mirror the executable Workforce model, and delete guards preserve member and
+membership history. Rolling back `000031` removes only Workforce-owned tables,
+functions, triggers, indexes, and schema; all Identity and existing product
+data remains unchanged.
 
 ## PostgreSQL validation
 
