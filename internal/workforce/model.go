@@ -171,6 +171,9 @@ func (member Member) Validate() error {
 		if member.ActivatedAt != nil || member.SuspendedAt != nil || member.EndedAt != nil {
 			return invalidField("status", "pending member has lifecycle timestamps")
 		}
+		if !member.StatusChangedAt.Equal(member.CreatedAt) {
+			return invalidField("status_changed_at", "must equal created_at while pending")
+		}
 	case MemberStatusActive:
 		if member.ActivatedAt == nil {
 			return invalidField("activated_at", "is required for active member")
@@ -185,9 +188,15 @@ func (member Member) Validate() error {
 		if member.EndedAt != nil {
 			return invalidField("ended_at", "must be empty before the relationship ends")
 		}
+		if !member.StatusChangedAt.Equal(*member.SuspendedAt) {
+			return invalidField("status_changed_at", "must equal suspended_at")
+		}
 	case MemberStatusEnded:
 		if member.EndedAt == nil {
 			return invalidField("ended_at", "is required for ended member")
+		}
+		if !member.StatusChangedAt.Equal(*member.EndedAt) {
+			return invalidField("status_changed_at", "must equal ended_at")
 		}
 	}
 	return nil

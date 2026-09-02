@@ -146,3 +146,9 @@ idempotent orchestration rather than one transaction that writes both schemas.
 - no cascading deletion of Identity, member, or historical membership state;
   and
 - fully reversible schema changes validated against real PostgreSQL.
+
+WFM-003 implements the overlap rule with a deferred-capable constraint trigger
+that locks the owning member before checking existing intervals. This
+serializes concurrent same-member inserts without requiring `btree_gist` or
+another cluster extension. Stable Identity user UUIDs deliberately have no
+cross-schema database foreign key.

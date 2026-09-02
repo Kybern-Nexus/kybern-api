@@ -223,8 +223,8 @@ their users, resources, or infrastructure into V2.
 | ID | Task | Status | Depends on |
 |---|---|---|---|
 | WFM-001 | Record Workforce and independent-product access ADR | DONE | Milestone 5 |
-| WFM-002 | Define Workforce member, arm-membership, lifecycle, and product-access models | IN PROGRESS | WFM-001 |
-| WFM-003 | Create reversible `workforce` schema migrations | TODO | WFM-002, FND-003 |
+| WFM-002 | Define Workforce member, arm-membership, lifecycle, and product-access models | DONE | WFM-001 |
+| WFM-003 | Create reversible `workforce` schema migrations | IN PROGRESS | WFM-002, FND-003 |
 | WFM-004 | Implement Workforce repositories and lifecycle use cases | TODO | WFM-003 |
 | WFM-005 | Implement staff invitations and auditable application-access administration | TODO | WFM-004, IDN-009, IDN-010 |
 | WFM-006 | Publish Workforce administration Gateway and OpenAPI contracts | TODO | WFM-005, FND-012 |
@@ -328,6 +328,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 5A — Workforce and Independent Product Access**
 
-Current task: **WFM-002 — Define Workforce models**
+Current task: **WFM-003 — Create reversible `workforce` schema migrations**
 
-Next queued task: **WFM-003 — Create reversible `workforce` schema migrations**
+Next queued task: **WFM-004 — Implement Workforce repositories and lifecycle use cases**
