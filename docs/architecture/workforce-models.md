@@ -8,8 +8,8 @@ staff-lifecycle boundary for Academy, Consulting, Contracting, Staffing, and
 future independently deployed internal products without becoming a second
 Identity system or a general-purpose HR platform.
 
-The Go types in `internal/workforce` are the persistence-neutral contract that
-WFM-003 must preserve in the `workforce` schema.
+The Go types in `internal/workforce` are the persistence-neutral contract
+preserved by the `workforce` schema and its application-owned repository port.
 
 ## Ownership and relationships
 
@@ -152,3 +152,39 @@ that locks the owning member before checking existing intervals. This
 serializes concurrent same-member inserts without requiring `btree_gist` or
 another cluster extension. Stable Identity user UUIDs deliberately have no
 cross-schema database foreign key.
+
+## Repository and lifecycle boundary
+
+WFM-004 implements the `Store` application port and PostgreSQL adapter entirely
+inside Workforce. The adapter never imports an Identity adapter or queries an
+`auth` table. It only persists the stable Identity user UUID carried by the
+domain model.
+
+Lifecycle writes use both row locks and optimistic versions. The member row is
+always locked before its arm-membership rows, including when an individual arm
+membership ends. This consistent lock order prevents an arm change racing an
+offboarding operation from deadlocking or leaving an active membership behind.
+Only one of two commands based on the same version may change the record.
+
+The following operations have bounded replay behavior:
+
+- onboarding the same current Identity user with the same relationship returns
+  the current member instead of creating a duplicate;
+- assigning the exact same active arm and effective window returns the existing
+  membership, while a different overlapping window is a conflict; and
+- repeating the immediately preceding lifecycle or membership-end command
+  returns the stored result, while an older stale version is rejected.
+
+Offboarding ends every current arm membership in the same Workforce database
+transaction as the terminal member transition. Suspension retains arm history
+but makes the member ineligible for staff entry. Both operations return
+`StaffAccessRevocationDue=true`; this is the explicit application-layer signal
+that WFM-005 will use to remove staff-only Identity authority. The repository
+does not itself write authorization state, so cross-module convergence remains
+an orchestration responsibility.
+
+Expected domain conflicts, missing records, invalid transitions, and stale
+versions are represented by stable typed errors. Unexpected PostgreSQL details
+are mapped to `ErrUnavailable` before they cross the Workforce boundary. Logs,
+metrics, and versioned outbox events are intentionally completed in WFM-007,
+when actor and causation context are available.

@@ -64,6 +64,46 @@ func TestBusinessModulesDoNotImportEachOther(t *testing.T) {
 	}
 }
 
+func TestWorkforceDoesNotQueryIdentityOwnedTables(t *testing.T) {
+	workforceRoot := filepath.Join("..", "workforce")
+	err := fs.WalkDir(
+		osDirFS(workforceRoot),
+		".",
+		func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			file, err := parser.ParseFile(
+				token.NewFileSet(),
+				filepath.Join(workforceRoot, path),
+				nil,
+				0,
+			)
+			if err != nil {
+				return err
+			}
+			ast.Inspect(file, func(node ast.Node) bool {
+				literal, ok := node.(*ast.BasicLit)
+				if !ok || literal.Kind != token.STRING {
+					return true
+				}
+				value, unquoteErr := strconv.Unquote(literal.Value)
+				if unquoteErr == nil && strings.Contains(strings.ToLower(value), "auth.") {
+					t.Errorf("Workforce production code %s contains an auth-schema query", path)
+				}
+				return true
+			})
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("walk Workforce package: %v", err)
+	}
+}
+
 func assertAllowedImport(
 	t *testing.T,
 	sourceModule string,
