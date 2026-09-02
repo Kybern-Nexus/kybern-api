@@ -18,6 +18,7 @@ the behavioural and migration source.
 - Kybern public website and consulting lead generation
 - Kybern Academy
 - Kybern administration
+- Kybern workforce lifecycle and internal-product access foundation
 
 ## Products Out of Scope
 
@@ -43,6 +44,7 @@ Go modular monolith modules
         +-- Billing
         +-- Consulting
         +-- Content
+        +-- Workforce
         +-- Admin
         |
         +-- Application orchestration (module ports only)
@@ -86,6 +88,22 @@ outbox.
     ownership provides a concrete reason to separate them.
 11. Frontend applications never address business modules or future extracted
     services directly; public traffic enters through the API Gateway.
+12. A human Identity, a Workforce relationship, coarse product entry, and
+    resource-specific authorization are distinct facts with separate owners.
+
+## Independent product access
+
+CMP and Guardrail remain outside this repository and deployment. Kybern staff
+may eventually authenticate to those products through a versioned federation
+contract backed by Kybern Identity and explicit namespaced permissions. The
+independent product owns every client, project, environment, and
+resource-specific authorization decision and never reads Kybern API tables or
+reuses its opaque browser sessions.
+
+External client access, organization membership, and client credentials are
+owned by the independent product unless a later architecture decision broadens
+the shared Identity boundary. See
+[ADR-0008](../adr/0008-workforce-and-independent-product-access.md).
 
 ## Observability Foundation
 

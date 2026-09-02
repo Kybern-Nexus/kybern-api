@@ -45,6 +45,7 @@ A task is `DONE` only when:
 - Operational logs and metrics are considered.
 - Architecture documentation is updated when boundaries change.
 - No unrelated repository is modified.
+- Verified work is committed and published to GitHub for review.
 
 ---
 
@@ -207,9 +208,42 @@ Goal: support the separate main website without absorbing independent products.
 | CON-001 | Consulting lead capture | DONE |
 | CON-002 | Lead administration workflow | DONE |
 | CON-003 | Contact and notification delivery | DONE |
-| CNT-003 | Public API caching and invalidation | IN PROGRESS |
+| CNT-003 | Public API caching and invalidation | DONE |
 
 CMP data and Guardrail product logic remain excluded.
+
+---
+
+# Milestone 5A — Workforce and Independent Product Access
+
+Goal: model Kybern's workforce lifecycle and the secure access boundary that
+future independently deployed internal products can consume without absorbing
+their users, resources, or infrastructure into V2.
+
+| ID | Task | Status | Depends on |
+|---|---|---|---|
+| WFM-001 | Record Workforce and independent-product access ADR | IN PROGRESS | Milestone 5 |
+| WFM-002 | Define Workforce member, arm-membership, lifecycle, and product-access models | TODO | WFM-001 |
+| WFM-003 | Create reversible `workforce` schema migrations | TODO | WFM-002, FND-003 |
+| WFM-004 | Implement Workforce repositories and lifecycle use cases | TODO | WFM-003 |
+| WFM-005 | Implement staff invitations and auditable application-access administration | TODO | WFM-004, IDN-009, IDN-010 |
+| WFM-006 | Publish Workforce administration Gateway and OpenAPI contracts | TODO | WFM-005, FND-012 |
+| WFM-007 | Add Workforce events, telemetry, integration, and end-to-end tests | TODO | WFM-006, FND-005 |
+
+Exit criteria:
+
+- A stable Identity user may hold multiple time-bounded Kybern arm
+  memberships through one active Workforce relationship.
+- Staff onboarding does not create a second credential system or expose
+  Identity tables to Workforce.
+- Internal-product entry requires both active Workforce state and an explicit
+  namespaced Identity grant.
+- Offboarding revokes staff-only authority without deleting unrelated student,
+  instructor, alumni, or other product records.
+- Client organizations, client credentials, and client/project assignments
+  remain owned by CMP or another independent product.
+- No independent product reads the Kybern API database or reuses its opaque
+  browser sessions; concrete federation remains a future versioned contract.
 
 ---
 
@@ -292,8 +326,8 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Current milestone: **Milestone 5 — Public Website and Consulting Support**
+Current milestone: **Milestone 5A — Workforce and Independent Product Access**
 
-Current task: **CNT-003 — Public API caching and invalidation**
+Current task: **WFM-001 — Record Workforce and independent-product access ADR**
 
-Next queued task: **OPS-001 — Terraform environment and remote-state strategy**
+Next queued task: **WFM-002 — Define Workforce models**

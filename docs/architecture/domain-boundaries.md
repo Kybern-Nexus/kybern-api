@@ -131,11 +131,50 @@ Does not own:
 - Academy enrollment
 - Student progress
 - Payment status
+- Kybern employment or contractor lifecycle
+- Membership in Kybern business arms
+- Independent-product client or project assignments
 - Enterprise cloud accounts
 
 Identity recognizes product roles without importing product domain models.
 The executable model and persistence requirements are documented in
 [`identity-models.md`](identity-models.md) and follow ADR-0007.
+
+Identity's namespaced roles and permissions may provide a coarse entry grant
+for an independently deployed Kybern product. The product still owns its
+resource-specific authorization. Federation must use a versioned protocol
+contract and must not expose Identity tables or first-party browser sessions.
+
+## Workforce
+
+Schema: `workforce`
+
+Owns:
+
+- The relationship between a stable Identity user and Kybern as a worker
+- Employee and contractor lifecycle state
+- Time-bounded membership in Academy, Consulting, Contracting, and Staffing
+- Workforce onboarding and offboarding orchestration
+- Evidence used to grant or revoke staff-only application access
+
+Does not own:
+
+- Users, credentials, sessions, roles, or permissions
+- Student, instructor, or alumni product profiles
+- Payroll, benefits, performance management, or applicant tracking
+- Consulting leads, contracts, proposals, or financial terms
+- CMP organizations, client projects, environments, or project assignments
+- External client identities or organization credentials
+
+One worker may belong to several Kybern arms concurrently. Ending an arm
+membership, a client assignment, or the complete Workforce relationship are
+separate operations. Workforce references the Identity user by stable ID and
+uses Identity through narrow application ports; it never queries `auth` tables.
+
+An active Workforce relationship is necessary but not sufficient for access to
+an internal independent product. Identity holds the explicit coarse product
+grant, while that product enforces its own client and project scope. See
+[ADR-0008](../adr/0008-workforce-and-independent-product-access.md).
 
 ## Academy
 

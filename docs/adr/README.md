@@ -9,6 +9,7 @@
 | [0005](0005-independent-products.md) | CMP and Guardrail remain independent | Accepted |
 | [0006](0006-api-gateway.md) | All public backend traffic enters through an API Gateway | Accepted |
 | [0007](0007-authentication-and-sessions.md) | Identity-owned password authentication and opaque sessions | Accepted |
+| [0008](0008-workforce-and-independent-product-access.md) | Separate workforce relationships and independent-product access | Accepted |
 
 ADRs are immutable after acceptance. A superseding decision receives a new ADR
 and links to the decision it replaces.
