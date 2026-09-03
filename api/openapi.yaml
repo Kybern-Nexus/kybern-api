@@ -19,6 +19,10 @@ tags:
     description: Browser login, durable session, and credential operations.
   - name: Invitations
     description: Privileged administrator and instructor invitation workflows.
+  - name: Workforce Invitations
+    description: Kybern staff invitation acceptance and permission-checked issuance.
+  - name: Workforce Administration
+    description: Permission-checked staff lifecycle, business-arm membership, and coarse application-entry grants.
   - name: Recovery
     description: Non-enumerating password reset and email verification workflows.
   - name: Billing Webhooks
@@ -3099,6 +3103,165 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/ContentUnavailable" }
+  /v1/admin/workforce/invitations:
+    post:
+      tags: [Workforce Invitations]
+      operationId: inviteWorkforceMember
+      summary: Invite a Kybern workforce member
+      description: Requires `workforce.member.invite`. Delivery must accept the one-time secret before the operation succeeds; the response never contains that secret or the invitee email.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceInviteRequest" } } } }
+      responses:
+        "201": { description: The invitation was durably created and accepted by the delivery adapter., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceInvitationSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/WorkforceForbidden" }
+        "409": { $ref: "#/components/responses/WorkforceConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/WorkforceUnavailable" }
+  /v1/workforce/invitations/accept:
+    post:
+      tags: [Workforce Invitations]
+      operationId: acceptWorkforceInvitation
+      summary: Accept a Kybern workforce invitation
+      description: Activates the pending Workforce relationship and its stable Identity user. This route accepts only Workforce-targeted one-time invitations.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceAcceptInvitationRequest" } } } }
+      responses:
+        "200": { description: The Identity user and Workforce relationship are active., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceAcceptedInvitationSuccess" } } } }
+        "400": { $ref: "#/components/responses/WorkforceInvalidInvitation" }
+        "403": { $ref: "#/components/responses/BrowserOriginDenied" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/WorkforceUnavailable" }
+  /v1/admin/workforce/members:
+    get:
+      tags: [Workforce Administration]
+      operationId: listWorkforceMembers
+      summary: List Workforce members
+      description: Requires `workforce.member.read`. Results are newest-first, bounded to 100, and contain stable Identity IDs rather than private Identity data.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/PageLimit" }
+        - { $ref: "#/components/parameters/PageOffset" }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/WorkforceMemberStatus" } }
+        - { name: relationship, in: query, schema: { $ref: "#/components/schemas/WorkforceRelationship" } }
+      responses:
+        "200": { description: Bounded Workforce member page., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceMemberListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/WorkforceForbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/WorkforceUnavailable" }
+  /v1/admin/workforce/members/{memberID}:
+    parameters: [{ $ref: "#/components/parameters/WorkforceMemberID" }]
+    get:
+      tags: [Workforce Administration]
+      operationId: getWorkforceMember
+      summary: Read one Workforce member
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Workforce member lifecycle state., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceMemberSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/WorkforceForbidden" }
+        "404": { $ref: "#/components/responses/WorkforceNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/WorkforceUnavailable" }
+  /v1/admin/workforce/members/{memberID}/suspend:
+    parameters: [{ $ref: "#/components/parameters/WorkforceMemberID" }]
+    post:
+      tags: [Workforce Administration]
+      operationId: suspendWorkforceMember
+      summary: Suspend a Workforce member and revoke staff-only application access
+      description: Requires `workforce.member.manage`; fails closed as soon as Workforce becomes inactive.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceVersionRequest" } } } }
+      responses: { "200": { description: Suspended Workforce member., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceMemberSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "409": { $ref: "#/components/responses/WorkforceLifecycleConflict" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+  /v1/admin/workforce/members/{memberID}/reactivate:
+    parameters: [{ $ref: "#/components/parameters/WorkforceMemberID" }]
+    post:
+      tags: [Workforce Administration]
+      operationId: reactivateWorkforceMember
+      summary: Reactivate a suspended Workforce member
+      description: Requires `workforce.member.manage`. An ended relationship is terminal and returns `WORKFORCE_INVALID_TRANSITION`.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceVersionRequest" } } } }
+      responses: { "200": { description: Active Workforce member., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceMemberSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "409": { $ref: "#/components/responses/WorkforceLifecycleConflict" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+  /v1/admin/workforce/members/{memberID}/offboard:
+    parameters: [{ $ref: "#/components/parameters/WorkforceMemberID" }]
+    post:
+      tags: [Workforce Administration]
+      operationId: offboardWorkforceMember
+      summary: End a Workforce relationship and revoke staff-only application access
+      description: Requires `workforce.member.manage`. Ending the Workforce relationship is terminal but does not delete the Identity user or unrelated roles.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceVersionRequest" } } } }
+      responses: { "200": { description: Ended Workforce member., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceMemberSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "409": { $ref: "#/components/responses/WorkforceLifecycleConflict" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+  /v1/admin/workforce/members/{memberID}/arm-memberships:
+    parameters: [{ $ref: "#/components/parameters/WorkforceMemberID" }]
+    get:
+      tags: [Workforce Administration]
+      operationId: listWorkforceArmMemberships
+      summary: List a member's business-arm history
+      security: [{ sessionCookie: [] }]
+      responses: { "200": { description: Deterministically ordered arm membership history., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceArmMembershipListSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+    post:
+      tags: [Workforce Administration]
+      operationId: assignWorkforceArm
+      summary: Assign a Workforce member to a business arm
+      description: Requires `workforce.arm_membership.manage`; overlapping membership in the same arm is rejected.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceAssignArmRequest" } } } }
+      responses: { "201": { description: Arm membership created., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceArmMutationSuccess" } } } }, "200": { description: The equivalent command was replayed., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceArmMutationSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "409": { $ref: "#/components/responses/WorkforceConflict" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+  /v1/admin/workforce/arm-memberships/{membershipID}/end:
+    parameters: [{ $ref: "#/components/parameters/WorkforceArmMembershipID" }]
+    post:
+      tags: [Workforce Administration]
+      operationId: endWorkforceArmMembership
+      summary: End one business-arm membership
+      description: Does not end the overall Workforce relationship or memberships in other arms.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceVersionRequest" } } } }
+      responses: { "200": { description: Ended arm membership., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceArmMutationSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "409": { $ref: "#/components/responses/WorkforceLifecycleConflict" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+  /v1/admin/workforce/members/{memberID}/application-access-grants:
+    parameters: [{ $ref: "#/components/parameters/WorkforceMemberID" }]
+    get:
+      tags: [Workforce Administration]
+      operationId: listWorkforceApplicationAccess
+      summary: List coarse staff application-entry grants
+      description: Requires `workforce.application_access.manage`. These namespaced grants do not confer CMP organization, client, project, environment, or other resource authority.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/PageLimit" }
+        - { $ref: "#/components/parameters/PageOffset" }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/WorkforceApplicationAccessStatus" } }
+      responses: { "200": { description: Bounded grant history page., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceApplicationAccessListSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+    post:
+      tags: [Workforce Administration]
+      operationId: grantWorkforceApplicationAccess
+      summary: Grant coarse application-entry permission to active staff
+      description: Requires `workforce.application_access.manage`. The selected namespaced role must contain the selected namespaced permission; resource-specific authorization stays in the independent application.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceGrantApplicationAccessRequest" } } } }
+      responses: { "201": { description: Coarse application grant created., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceApplicationAccessMutationSuccess" } } } }, "200": { description: The equivalent active grant was replayed., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceApplicationAccessMutationSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "409": { $ref: "#/components/responses/WorkforceConflict" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+  /v1/admin/workforce/application-access-grants/{grantID}/revoke:
+    parameters: [{ $ref: "#/components/parameters/WorkforceApplicationAccessGrantID" }]
+    post:
+      tags: [Workforce Administration]
+      operationId: revokeWorkforceApplicationAccess
+      summary: Revoke one coarse staff application-entry grant
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceVersionRequest" } } } }
+      responses: { "200": { description: Revoked coarse application grant., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceApplicationAccessMutationSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "409": { $ref: "#/components/responses/WorkforceConflict" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
 components:
   securitySchemes:
     sessionCookie:
@@ -3251,6 +3414,21 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    WorkforceMemberID:
+      name: memberID
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/UUID" }
+    WorkforceArmMembershipID:
+      name: membershipID
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/UUID" }
+    WorkforceApplicationAccessGrantID:
+      name: grantID
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/UUID" }
   headers:
     PublicCacheControl:
       description: Shared-cache policy for a public representation. The max-age is deployment-configurable and bounded by the Redis storage TTL.
@@ -3425,6 +3603,46 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
           example: { error: { code: CONSULTING_CONFLICT, message: Consulting lead state changed or conflicts with this request. } }
+    WorkforceInvalidInvitation:
+      description: The one-time token is invalid, expired, consumed outside a retry-safe replay, or not a Workforce invitation.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: INVALID_WORKFORCE_INVITATION, message: The Workforce invitation is invalid or expired. } }
+    WorkforceForbidden:
+      description: The authenticated member lacks the required permission, or Gateway browser-mutation policy rejected the request.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          examples:
+            permission: { value: { error: { code: WORKFORCE_FORBIDDEN, message: You are not permitted to perform this Workforce operation. } } }
+            csrf: { value: { error: { code: CSRF_VALIDATION_FAILED, message: CSRF validation failed. } } }
+    WorkforceNotFound:
+      description: The requested Workforce member, arm membership, or application grant was not found.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: WORKFORCE_NOT_FOUND, message: The requested Workforce resource was not found. } }
+    WorkforceConflict:
+      description: The supplied optimistic version, uniqueness constraint, or current state conflicts with the request.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: WORKFORCE_CONFLICT, message: Workforce state changed or conflicts with this request. } }
+    WorkforceLifecycleConflict:
+      description: The supplied optimistic version conflicts or the requested lifecycle transition is invalid.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          examples:
+            staleVersion: { value: { error: { code: WORKFORCE_CONFLICT, message: Workforce state changed or conflicts with this request. } } }
+            invalidTransition: { value: { error: { code: WORKFORCE_INVALID_TRANSITION, message: The requested Workforce lifecycle transition is invalid. } } }
+    WorkforceUnavailable:
+      description: Workforce, Identity orchestration, invitation delivery, or a required dependency is temporarily unavailable.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example: { error: { code: WORKFORCE_UNAVAILABLE, message: Workforce is temporarily unavailable. } }
     UnsupportedMediaType:
       description: The request body is not JSON.
       content:
@@ -3533,6 +3751,212 @@ components:
         total: { type: integer, minimum: 0 }
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0 }
+    WorkforceRelationship:
+      type: string
+      enum: [employee, contractor]
+    WorkforceMemberStatus:
+      type: string
+      enum: [pending, active, suspended, ended]
+    WorkforceBusinessArm:
+      type: string
+      enum: [academy, consulting, contracting, staffing]
+    WorkforceArmMembershipStatus:
+      type: string
+      enum: [active, ended]
+    WorkforceApplicationAccessStatus:
+      type: string
+      enum: [active, revoked]
+    WorkforceMember:
+      type: object
+      additionalProperties: false
+      required: [id, identityUserId, relationship, status, statusChangedAt, activatedAt, suspendedAt, endedAt, version, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        identityUserId: { $ref: "#/components/schemas/UUID" }
+        relationship: { $ref: "#/components/schemas/WorkforceRelationship" }
+        status: { $ref: "#/components/schemas/WorkforceMemberStatus" }
+        statusChangedAt: { type: string, format: date-time }
+        activatedAt: { type: [string, "null"], format: date-time }
+        suspendedAt: { type: [string, "null"], format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      example:
+        id: 61000000-0000-4000-8000-000000000001
+        identityUserId: 61000000-0000-4000-8000-000000000002
+        relationship: employee
+        status: active
+        statusChangedAt: "2026-09-03T10:00:00Z"
+        activatedAt: "2026-09-03T10:00:00Z"
+        suspendedAt: null
+        endedAt: null
+        version: 2
+        createdAt: "2026-09-03T09:00:00Z"
+        updatedAt: "2026-09-03T10:00:00Z"
+    WorkforceArmMembership:
+      type: object
+      additionalProperties: false
+      required: [id, memberId, arm, status, startsAt, scheduledEndsAt, endedAt, version, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        memberId: { $ref: "#/components/schemas/UUID" }
+        arm: { $ref: "#/components/schemas/WorkforceBusinessArm" }
+        status: { $ref: "#/components/schemas/WorkforceArmMembershipStatus" }
+        startsAt: { type: string, format: date-time }
+        scheduledEndsAt: { type: [string, "null"], format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      example:
+        id: 62000000-0000-4000-8000-000000000001
+        memberId: 61000000-0000-4000-8000-000000000001
+        arm: consulting
+        status: active
+        startsAt: "2026-09-04T08:00:00Z"
+        scheduledEndsAt: null
+        endedAt: null
+        version: 1
+        createdAt: "2026-09-03T10:15:00Z"
+        updatedAt: "2026-09-03T10:15:00Z"
+    WorkforceApplicationAccess:
+      type: object
+      additionalProperties: false
+      required: [id, identityUserId, status, grantedByUserId, revokedByUserId, grantedAt, revokedAt, version]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        identityUserId: { $ref: "#/components/schemas/UUID" }
+        roleKey: { type: string, minLength: 1, maxLength: 128, description: Namespaced coarse application role; absent only from a direct revoke response. }
+        permissionKey: { type: string, minLength: 1, maxLength: 128, description: Namespaced coarse application-entry permission; never a client or project scope. }
+        status: { $ref: "#/components/schemas/WorkforceApplicationAccessStatus" }
+        grantedByUserId: { $ref: "#/components/schemas/UUID" }
+        revokedByUserId:
+          oneOf: [{ $ref: "#/components/schemas/UUID" }, { type: "null" }]
+        grantedAt: { type: string, format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time }
+        version: { type: integer, format: int64, minimum: 1 }
+      example:
+        id: 63000000-0000-4000-8000-000000000001
+        identityUserId: 61000000-0000-4000-8000-000000000002
+        roleKey: ops.dashboard.operator
+        permissionKey: ops.dashboard.access
+        status: active
+        grantedByUserId: 61000000-0000-4000-8000-000000000003
+        revokedByUserId: null
+        grantedAt: "2026-09-03T10:30:00Z"
+        revokedAt: null
+        version: 1
+    WorkforceInviteRequest:
+      type: object
+      additionalProperties: false
+      required: [email, relationship]
+      properties:
+        email: { type: string, format: email, maxLength: 254, writeOnly: true }
+        relationship: { $ref: "#/components/schemas/WorkforceRelationship" }
+    WorkforceAcceptInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token: { $ref: "#/components/schemas/OpaqueSecret" }
+        password: { $ref: "#/components/schemas/Password" }
+    WorkforceVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties: { expectedVersion: { type: integer, format: int64, minimum: 1 } }
+    WorkforceAssignArmRequest:
+      type: object
+      additionalProperties: false
+      required: [arm, startsAt]
+      properties:
+        arm: { $ref: "#/components/schemas/WorkforceBusinessArm" }
+        startsAt: { type: string, format: date-time }
+        scheduledEndsAt: { type: [string, "null"], format: date-time }
+    WorkforceGrantApplicationAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [roleKey, permissionKey]
+      properties:
+        roleKey: { type: string, minLength: 1, maxLength: 128, example: ops.dashboard.operator }
+        permissionKey: { type: string, minLength: 1, maxLength: 128, example: ops.dashboard.access }
+    WorkforceInvitationData:
+      type: object
+      additionalProperties: false
+      required: [invitationId, identityUserId, expiresAt, member]
+      properties:
+        invitationId: { $ref: "#/components/schemas/UUID" }
+        identityUserId: { $ref: "#/components/schemas/UUID" }
+        expiresAt: { type: string, format: date-time }
+        member: { $ref: "#/components/schemas/WorkforceMember" }
+    WorkforceAcceptedInvitationData:
+      type: object
+      additionalProperties: false
+      required: [identityUserId, member, mustChangePassword, replayed]
+      properties:
+        identityUserId: { $ref: "#/components/schemas/UUID" }
+        member: { $ref: "#/components/schemas/WorkforceMember" }
+        mustChangePassword: { type: boolean, const: true }
+        replayed: { type: boolean }
+    WorkforceArmMutationData:
+      type: object
+      additionalProperties: false
+      required: [armMembership, replayed]
+      properties:
+        armMembership: { $ref: "#/components/schemas/WorkforceArmMembership" }
+        replayed: { type: boolean }
+    WorkforceApplicationAccessMutationData:
+      type: object
+      additionalProperties: false
+      required: [grant, replayed]
+      properties:
+        grant: { $ref: "#/components/schemas/WorkforceApplicationAccess" }
+        replayed: { type: boolean }
+    WorkforceInvitationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/WorkforceInvitationData" } }
+    WorkforceAcceptedInvitationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/WorkforceAcceptedInvitationData" } }
+    WorkforceMemberSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/WorkforceMember" } }
+    WorkforceMemberListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/WorkforceMember" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    WorkforceArmMembershipListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { type: array, items: { $ref: "#/components/schemas/WorkforceArmMembership" } } }
+    WorkforceArmMutationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/WorkforceArmMutationData" } }
+    WorkforceApplicationAccessListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/WorkforceApplicationAccess" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
+    WorkforceApplicationAccessMutationSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/WorkforceApplicationAccessMutationData" } }
     SubmitConsultingLeadRequest:
       type: object
       additionalProperties: false

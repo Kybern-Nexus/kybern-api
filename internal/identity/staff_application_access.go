@@ -89,6 +89,19 @@ type StaffApplicationAccessResult struct {
 	Replayed bool
 }
 
+type StaffApplicationAccessView struct {
+	Grant         StaffApplicationAccessGrant
+	RoleKey       string
+	PermissionKey string
+}
+
+type StaffApplicationAccessPage struct {
+	Items  []StaffApplicationAccessView
+	Total  int
+	Limit  int
+	Offset int
+}
+
 type StaffApplicationAccessStore interface {
 	GrantStaffApplicationAccess(
 		context.Context,
@@ -110,6 +123,13 @@ type StaffApplicationAccessStore interface {
 		UserID,
 		time.Time,
 	) ([]StaffApplicationAccessGrant, error)
+	ListStaffApplicationAccess(
+		context.Context,
+		UserID,
+		*StaffApplicationAccessStatus,
+		int,
+		int,
+	) (StaffApplicationAccessPage, error)
 }
 
 type GrantStaffApplicationAccessInput struct {
@@ -128,6 +148,14 @@ type RevokeStaffApplicationAccessInput struct {
 type RevokeAllStaffApplicationAccessInput struct {
 	ActorID UserID
 	UserID  UserID
+}
+
+type ListStaffApplicationAccessInput struct {
+	ActorID UserID
+	UserID  UserID
+	Status  *StaffApplicationAccessStatus
+	Limit   int
+	Offset  int
 }
 
 type StaffApplicationAccessService struct {
@@ -254,6 +282,35 @@ func (service *StaffApplicationAccessService) RevokeAll(
 		return nil, service.failure("revoke all staff application access", err)
 	}
 	return grants, nil
+}
+
+func (service *StaffApplicationAccessService) List(
+	ctx context.Context,
+	input ListStaffApplicationAccessInput,
+) (StaffApplicationAccessPage, error) {
+	if err := service.validateActor(ctx, input.ActorID); err != nil {
+		return StaffApplicationAccessPage{}, err
+	}
+	if err := validateUserID(input.UserID); err != nil {
+		return StaffApplicationAccessPage{}, err
+	}
+	if input.Status != nil && *input.Status != StaffApplicationAccessActive &&
+		*input.Status != StaffApplicationAccessRevoked {
+		return StaffApplicationAccessPage{}, invalidField("status", "is unsupported")
+	}
+	if input.Limit < 1 || input.Limit > 100 {
+		return StaffApplicationAccessPage{}, invalidField("limit", "must be between 1 and 100")
+	}
+	if input.Offset < 0 {
+		return StaffApplicationAccessPage{}, invalidField("offset", "must not be negative")
+	}
+	page, err := service.store.ListStaffApplicationAccess(
+		ctx, input.UserID, input.Status, input.Limit, input.Offset,
+	)
+	if err != nil {
+		return StaffApplicationAccessPage{}, service.failure("list staff application access", err)
+	}
+	return page, nil
 }
 
 func (service *StaffApplicationAccessService) validateActor(ctx context.Context, actor UserID) error {

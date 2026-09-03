@@ -234,6 +234,16 @@ func TestStaffInvitationAcceptanceConstrainsTargetAndReplaysConsumedToken(t *tes
 	if !errors.Is(err, ErrInvalidInvitation) {
 		t.Fatalf("cross-flow invitation error = %v", err)
 	}
+
+	role.Key = PrivilegedRoleWorkforceMember
+	store.pending = PendingInvitation{Role: role}
+	_, err = service.Accept(context.Background(), AcceptInvitationInput{
+		Token: token.Encoded(), Password: []byte("violet-harbor-planet-92"),
+		ExcludedTarget: InvitationTargetWorkforceMember,
+	})
+	if !errors.Is(err, ErrInvalidInvitation) {
+		t.Fatalf("excluded Workforce invitation error = %v", err)
+	}
 }
 
 func TestInvitationRevocationRequiresTargetPermission(t *testing.T) {

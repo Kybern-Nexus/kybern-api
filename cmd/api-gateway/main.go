@@ -22,6 +22,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
@@ -240,6 +241,18 @@ func main() {
 		os.Exit(1)
 	}
 	serverOptions = append(serverOptions, httpapi.WithConsultingAPI(consultingAPI))
+	workforceAccess, err := workforceaccess.NewPostgreSQLService(db)
+	if err != nil {
+		logger.Error("Workforce access startup failed", "error", err)
+		os.Exit(1)
+	}
+	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, nil)
+	if err != nil {
+		logger.Error("Workforce HTTP API startup failed", "error", err)
+		os.Exit(1)
+	}
+	logger.Warn("Workforce invitation delivery disabled", "reason", "a notification adapter is not configured")
+	serverOptions = append(serverOptions, httpapi.WithWorkforceAPI(workforceAPI))
 	academyIdentity := gatewayAcademyIdentity{
 		users: identity.NewUserRepository(db), authorization: authorization,
 	}

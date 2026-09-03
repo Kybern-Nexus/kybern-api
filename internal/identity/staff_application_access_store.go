@@ -15,6 +15,10 @@ const staffApplicationAccessProjection = `id::text,user_id::text,role_id::text,
     permission_id::text,role_assignment_id::text,status,granted_by::text,
     revoked_by::text,granted_at,revoked_at,version,created_at,updated_at`
 
+const staffApplicationAccessAliasedProjection = `access.id::text,access.user_id::text,access.role_id::text,
+    access.permission_id::text,access.role_assignment_id::text,access.status,access.granted_by::text,
+    access.revoked_by::text,access.granted_at,access.revoked_at,access.version,access.created_at,access.updated_at`
+
 type PostgreSQLStaffApplicationAccessStore struct{ db SessionDatabase }
 
 func NewPostgreSQLStaffApplicationAccessStore(db SessionDatabase) *PostgreSQLStaffApplicationAccessStore {
@@ -250,6 +254,54 @@ func (store *PostgreSQLStaffApplicationAccessStore) RevokeAllStaffApplicationAcc
 	return result, nil
 }
 
+func (store *PostgreSQLStaffApplicationAccessStore) ListStaffApplicationAccess(
+	ctx context.Context,
+	userID UserID,
+	status *StaffApplicationAccessStatus,
+	limit int,
+	offset int,
+) (StaffApplicationAccessPage, error) {
+	if store == nil || store.db == nil {
+		return StaffApplicationAccessPage{}, ErrRepositoryUnavailable
+	}
+	statusValue := ""
+	if status != nil {
+		statusValue = string(*status)
+	}
+	page := StaffApplicationAccessPage{
+		Items: make([]StaffApplicationAccessView, 0), Limit: limit, Offset: offset,
+	}
+	if err := store.db.QueryRow(ctx, `SELECT COUNT(*)
+		FROM auth.staff_application_access_grants
+		WHERE user_id=$1::uuid AND ($2='' OR status=$2)`, userID, statusValue,
+	).Scan(&page.Total); err != nil {
+		return StaffApplicationAccessPage{}, mapStaffApplicationAccessError("count staff application access", err)
+	}
+	rows, err := store.db.Query(ctx, `SELECT `+staffApplicationAccessAliasedProjection+`,r.role_key,p.permission_key
+		FROM auth.staff_application_access_grants AS access
+		JOIN auth.roles AS r ON r.id=access.role_id
+		JOIN auth.permissions AS p ON p.id=access.permission_id
+		WHERE access.user_id=$1::uuid AND ($2='' OR access.status=$2)
+		ORDER BY access.granted_at DESC,access.id LIMIT $3 OFFSET $4`,
+		userID, statusValue, limit, offset,
+	)
+	if err != nil {
+		return StaffApplicationAccessPage{}, mapStaffApplicationAccessError("list staff application access", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		view, scanErr := scanStaffApplicationAccessView(rows)
+		if scanErr != nil {
+			return StaffApplicationAccessPage{}, mapStaffApplicationAccessError("list staff application access", scanErr)
+		}
+		page.Items = append(page.Items, view)
+	}
+	if err := rows.Err(); err != nil {
+		return StaffApplicationAccessPage{}, mapStaffApplicationAccessError("list staff application access", err)
+	}
+	return page, nil
+}
+
 func revokeStaffAccessGrantInTransaction(
 	ctx context.Context,
 	tx database.Transaction,
@@ -351,6 +403,30 @@ func scanStaffApplicationAccessGrant(row pgx.Row) (StaffApplicationAccessGrant, 
 		return StaffApplicationAccessGrant{}, err
 	}
 	return grant, nil
+}
+
+func scanStaffApplicationAccessView(row pgx.Row) (StaffApplicationAccessView, error) {
+	var view StaffApplicationAccessView
+	err := row.Scan(
+		&view.Grant.ID, &view.Grant.UserID, &view.Grant.RoleID, &view.Grant.PermissionID,
+		&view.Grant.RoleAssignmentID, &view.Grant.Status, &view.Grant.GrantedBy,
+		&view.Grant.RevokedBy, &view.Grant.GrantedAt, &view.Grant.RevokedAt,
+		&view.Grant.Version, &view.Grant.CreatedAt, &view.Grant.UpdatedAt,
+		&view.RoleKey, &view.PermissionKey,
+	)
+	if err != nil {
+		return StaffApplicationAccessView{}, err
+	}
+	if err := view.Grant.Validate(); err != nil {
+		return StaffApplicationAccessView{}, err
+	}
+	if err := validateKey("role_key", view.RoleKey); err != nil {
+		return StaffApplicationAccessView{}, err
+	}
+	if err := validateKey("permission_key", view.PermissionKey); err != nil {
+		return StaffApplicationAccessView{}, err
+	}
+	return view, nil
 }
 
 func mapStaffApplicationAccessError(operation string, err error) error {

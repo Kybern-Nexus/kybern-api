@@ -49,6 +49,29 @@ func assertWorkforceStaffAccessStorage(
 	}
 }
 
+func assertWorkforceGatewayPermissions(t *testing.T, ctx context.Context, database *pgx.Conn, want bool) {
+	t.Helper()
+	var permissionsTable bool
+	if err := database.QueryRow(ctx, `SELECT to_regclass('auth.permissions') IS NOT NULL`).Scan(&permissionsTable); err != nil {
+		t.Fatalf("query Identity permission table presence: %v", err)
+	}
+	var count int
+	if permissionsTable {
+		if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM auth.permissions WHERE permission_key IN (
+			'workforce.member.read','workforce.member.manage','workforce.arm_membership.manage'
+		)`).Scan(&count); err != nil {
+			t.Fatalf("query Workforce Gateway permissions: %v", err)
+		}
+	}
+	wantCount := 0
+	if want {
+		wantCount = 3
+	}
+	if count != wantCount {
+		t.Fatalf("Workforce Gateway permission count = %d, want %d", count, wantCount)
+	}
+}
+
 func seedWorkforceStaffAccessRollbackData(t *testing.T, ctx context.Context, database *pgx.Conn) {
 	t.Helper()
 	if _, err := database.Exec(ctx, `

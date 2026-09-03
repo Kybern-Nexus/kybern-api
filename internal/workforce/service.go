@@ -114,6 +114,29 @@ func (service *Service) CurrentMemberByUser(ctx context.Context, userID UserID) 
 	return value, nil
 }
 
+func (service *Service) ListMembers(ctx context.Context, filters MemberFilters) (MemberPage, error) {
+	if service == nil {
+		return MemberPage{}, ErrUnavailable
+	}
+	if filters.Status != nil && !filters.Status.Valid() {
+		return MemberPage{}, invalidField("status", "is unsupported")
+	}
+	if filters.Relationship != nil && !filters.Relationship.Valid() {
+		return MemberPage{}, invalidField("relationship", "is unsupported")
+	}
+	if filters.Limit < 1 || filters.Limit > 100 {
+		return MemberPage{}, invalidField("limit", "must be between 1 and 100")
+	}
+	if filters.Offset < 0 {
+		return MemberPage{}, invalidField("offset", "must not be negative")
+	}
+	page, err := service.store.ListMembers(ctx, filters)
+	if err != nil {
+		return MemberPage{}, service.failure("list members", err)
+	}
+	return page, nil
+}
+
 func (service *Service) Activate(ctx context.Context, input ChangeMemberStatusInput) (MemberTransitionResult, error) {
 	return service.transition(ctx, input, MemberStatusActive)
 }

@@ -135,6 +135,8 @@ type staffApplicationAccessStoreStub struct {
 	allAt         time.Time
 	all           []StaffApplicationAccessGrant
 	allErr        error
+	listPage      StaffApplicationAccessPage
+	listErr       error
 }
 
 func (store *staffApplicationAccessStoreStub) GrantStaffApplicationAccess(
@@ -182,4 +184,14 @@ func (store *staffApplicationAccessStoreStub) RevokeAllStaffApplicationAccess(
 	store.allActor = actor
 	store.allAt = at
 	return store.all, store.allErr
+}
+
+func (store *staffApplicationAccessStoreStub) ListStaffApplicationAccess(
+	context.Context,
+	UserID,
+	*StaffApplicationAccessStatus,
+	int,
+	int,
+) (StaffApplicationAccessPage, error) {
+	return store.listPage, store.listErr
 }

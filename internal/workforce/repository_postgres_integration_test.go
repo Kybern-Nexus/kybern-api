@@ -55,9 +55,26 @@ func TestWorkforceLifecycleAgainstPostgreSQL(t *testing.T) {
 	member = assertPostgreSQLActivationAndArms(t, ctx, service, member, base)
 	assertPostgreSQLSuspensionReactivationAndOffboarding(t, ctx, service, member)
 	assertPostgreSQLConcurrentLifecycle(t, ctx, service, store, base)
+	assertPostgreSQLMemberListing(t, ctx, service)
 
 	if _, err := store.Member(ctx, postgresMissingMemberID); !errors.Is(err, workforce.ErrMemberNotFound) {
 		t.Fatalf("missing member error = %v", err)
+	}
+}
+
+func assertPostgreSQLMemberListing(t *testing.T, ctx context.Context, service *workforce.Service) {
+	t.Helper()
+	page, err := service.ListMembers(ctx, workforce.MemberFilters{Limit: 1, Offset: 0})
+	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.Limit != 1 {
+		t.Fatalf("bounded member page/error = %+v/%v", page, err)
+	}
+	relationship := workforce.RelationshipContractor
+	page, err = service.ListMembers(ctx, workforce.MemberFilters{
+		Relationship: &relationship, Limit: 20, Offset: 0,
+	})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 ||
+		page.Items[0].UserID != postgresConcurrentUserID {
+		t.Fatalf("filtered member page/error = %+v/%v", page, err)
 	}
 }
 
