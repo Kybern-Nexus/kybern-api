@@ -227,8 +227,8 @@ their users, resources, or infrastructure into V2.
 | WFM-003 | Create reversible `workforce` schema migrations | DONE | WFM-002, FND-003 |
 | WFM-004 | Implement Workforce repositories and lifecycle use cases | DONE | WFM-003 |
 | WFM-005 | Implement staff invitations and auditable application-access administration | DONE | WFM-004, IDN-009, IDN-010 |
-| WFM-006 | Publish Workforce administration Gateway and OpenAPI contracts | IN PROGRESS | WFM-005, FND-012 |
-| WFM-007 | Add Workforce events, telemetry, integration, and end-to-end tests | TODO | WFM-006, FND-005 |
+| WFM-006 | Publish Workforce administration Gateway and OpenAPI contracts | DONE | WFM-005, FND-012 |
+| WFM-007 | Add Workforce events, telemetry, integration, and end-to-end tests | IN PROGRESS | WFM-006, FND-005 |
 
 Exit criteria:
 
@@ -328,6 +328,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 5A — Workforce and Independent Product Access**
 
-Current task: **WFM-006 — Publish Workforce administration Gateway and OpenAPI contracts**
+Current task: **WFM-007 — Add Workforce events, telemetry, integration, and end-to-end tests**
 
-Next queued task: **WFM-007 — Add Workforce events, telemetry, integration, and end-to-end tests**
+Next queued task: **MIG-001 — Complete field-level V1-to-V2 mappings**

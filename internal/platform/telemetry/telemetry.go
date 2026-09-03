@@ -38,6 +38,7 @@ type Runtime struct {
 	metricsHandler             http.Handler
 	identitySecurityOperations otelmetric.Int64Counter
 	billingWebhookOperations   otelmetric.Int64Counter
+	workforceOperations        otelmetric.Int64Counter
 }
 
 func New(ctx context.Context, config Config) (*Runtime, error) {
@@ -112,6 +113,15 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create Billing webhook operation counter: %w", err)
 	}
+	workforceOperations, err := meterProvider.Meter(
+		"github.com/Kybern-Nexus/kybern-api/internal/workforce",
+	).Int64Counter(
+		"kybern.workforce.operations",
+		otelmetric.WithDescription("Workforce operations by bounded outcome and reason"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create Workforce operation counter: %w", err)
+	}
 
 	return &Runtime{
 		serviceName: serviceName,
@@ -131,7 +141,53 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 		),
 		identitySecurityOperations: identitySecurityOperations,
 		billingWebhookOperations:   billingWebhookOperations,
+		workforceOperations:        workforceOperations,
 	}, nil
+}
+
+func (runtime *Runtime) RecordWorkforceOperation(
+	ctx context.Context,
+	operation string,
+	outcome string,
+	reason string,
+) {
+	if runtime == nil || runtime.workforceOperations == nil ||
+		!validWorkforceOperation(operation) || !validWorkforceOutcome(outcome) ||
+		!validWorkforceReason(reason) {
+		return
+	}
+	runtime.workforceOperations.Add(ctx, 1, otelmetric.WithAttributes(
+		attribute.String("workforce.operation", operation),
+		attribute.String("workforce.outcome", outcome),
+		attribute.String("workforce.reason", reason),
+	))
+}
+
+func validWorkforceOperation(value string) bool {
+	switch value {
+	case "invite_staff", "accept_staff_invitation", "list_members", "read_member",
+		"suspend_member", "reactivate_member", "offboard_member", "list_arm_memberships",
+		"assign_arm", "end_arm", "list_application_access", "grant_application_access",
+		"revoke_application_access", "deliver_staff_invitation", "invitation_delivery_ready":
+		return true
+	default:
+		return false
+	}
+}
+
+func validWorkforceOutcome(value string) bool {
+	return value == "success" || value == "denied" || value == "conflict" || value == "unavailable"
+}
+
+func validWorkforceReason(value string) bool {
+	switch value {
+	case "completed", "replayed", "forbidden", "inactive_member", "state_conflict",
+		"invalid_transition", "not_found", "validation", "invalid_invitation",
+		"dependency_unavailable", "delivery_unavailable":
+		return true
+	default:
+		return false
+	}
 }
 
 func (runtime *Runtime) RecordBillingWebhook(ctx context.Context, outcome string, reason string) {

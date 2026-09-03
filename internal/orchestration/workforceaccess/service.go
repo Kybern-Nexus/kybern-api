@@ -191,7 +191,8 @@ func (service *Service) InviteStaff(ctx context.Context, input InviteStaffInput)
 		return StaffInvitation{}, service.mapIdentityError(err)
 	}
 	member, err := service.workforce.Onboard(ctx, workforce.OnboardMemberInput{
-		UserID: workforce.UserID(created.User.ID), Relationship: input.Relationship,
+		ActorID: workforce.UserID(input.ActorID), UserID: workforce.UserID(created.User.ID),
+		Relationship: input.Relationship,
 	})
 	if err != nil {
 		compensationErr := service.invitations.Revoke(ctx, identity.RevokeInvitationInput{
@@ -227,7 +228,7 @@ func (service *Service) AcceptStaffInvitation(
 	switch member.Status {
 	case workforce.MemberStatusPending:
 		activated, activateErr := service.workforce.Activate(ctx, workforce.ChangeMemberStatusInput{
-			MemberID: member.ID, ExpectedVersion: member.Version,
+			ActorID: workforce.UserID(user.ID), MemberID: member.ID, ExpectedVersion: member.Version,
 		})
 		if activateErr != nil {
 			return AcceptedStaffInvitation{}, service.mapWorkforceError(activateErr)
@@ -292,6 +293,7 @@ func (service *Service) AssignArm(ctx context.Context, input AssignArmInput) (wo
 	if err := service.requirePermission(ctx, input.ActorID, PermissionManageArmMemberships); err != nil {
 		return workforce.ArmMembershipMutationResult{}, err
 	}
+	input.Input.ActorID = workforce.UserID(input.ActorID)
 	result, err := service.workforce.AssignArm(ctx, input.Input)
 	if err != nil {
 		return workforce.ArmMembershipMutationResult{}, service.mapWorkforceError(err)
@@ -306,6 +308,7 @@ func (service *Service) EndArm(ctx context.Context, input EndArmInput) (workforc
 	if err := service.requirePermission(ctx, input.ActorID, PermissionManageArmMemberships); err != nil {
 		return workforce.ArmMembershipMutationResult{}, err
 	}
+	input.Input.ActorID = workforce.UserID(input.ActorID)
 	result, err := service.workforce.EndArm(ctx, input.Input)
 	if err != nil {
 		return workforce.ArmMembershipMutationResult{}, service.mapWorkforceError(err)
@@ -324,7 +327,8 @@ func (service *Service) ReactivateMember(
 		return workforce.MemberTransitionResult{}, err
 	}
 	result, err := service.workforce.Reactivate(ctx, workforce.ChangeMemberStatusInput{
-		MemberID: input.MemberID, ExpectedVersion: input.ExpectedVersion,
+		ActorID: workforce.UserID(input.ActorID), MemberID: input.MemberID,
+		ExpectedVersion: input.ExpectedVersion,
 	})
 	if err != nil {
 		return workforce.MemberTransitionResult{}, service.mapWorkforceError(err)
@@ -462,7 +466,8 @@ func (service *Service) changeMemberAuthority(
 		return MemberAuthorityChange{}, err
 	}
 	change := workforce.ChangeMemberStatusInput{
-		MemberID: input.MemberID, ExpectedVersion: input.ExpectedVersion,
+		ActorID: workforce.UserID(input.ActorID), MemberID: input.MemberID,
+		ExpectedVersion: input.ExpectedVersion,
 	}
 	var transition workforce.MemberTransitionResult
 	var err error

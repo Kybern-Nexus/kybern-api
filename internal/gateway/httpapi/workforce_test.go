@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,7 +16,17 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
 	"github.com/Kybern-Nexus/kybern-api/internal/workforce"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
+
+type workforceMetric struct{ operation, outcome, reason string }
+
+type workforceTelemetryStub struct{ records []workforceMetric }
+
+func (stub *workforceTelemetryStub) RecordWorkforceOperation(_ context.Context, operation, outcome, reason string) {
+	stub.records = append(stub.records, workforceMetric{operation: operation, outcome: outcome, reason: reason})
+}
 
 const (
 	workforceHTTPActorID  identity.UserID    = "c1000000-0000-4000-8000-000000000001"
@@ -123,6 +134,83 @@ func TestWorkforceErrorEnvelopesDistinguishAuthorizationConflictAndTransition(t 
 	}
 }
 
+func TestWorkforceOperationsEmitBoundedOutcomeTelemetryWithoutLeakingErrors(t *testing.T) {
+	telemetry := &workforceTelemetryStub{}
+	logs := &bytes.Buffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	sessions := newTestSessionMiddleware(t, &bytes.Buffer{}, &sessionVerifierStub{principal: gatewayauth.Principal{
+		UserID: string(workforceHTTPActorID), SessionID: sessionMiddlewareSessionID,
+	}})
+	stub := &workforceUseCasesStub{memberErr: errors.New("postgres password=secret host=private")}
+	api, err := NewWorkforceAPI(logger, sessions, stub, nil, telemetry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	if err := api.Register(mux); err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: DefaultLocalSessionCookieName, Value: testSessionSecret}
+	response := serveContentRequest(mux, http.MethodGet, "/v1/admin/workforce/members/"+string(workforceHTTPMemberID), "", cookie, "")
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unavailable response = %d %s", response.Code, response.Body.String())
+	}
+	if len(telemetry.records) != 1 || telemetry.records[0] != (workforceMetric{
+		operation: "read_member", outcome: "unavailable", reason: "dependency_unavailable",
+	}) {
+		t.Fatalf("unavailable telemetry = %+v", telemetry.records)
+	}
+	if strings.Contains(logs.String(), "secret") || strings.Contains(logs.String(), "private") {
+		t.Fatalf("Workforce logs contain dependency details: %s", logs.String())
+	}
+
+	stub.memberErr = workforceaccess.ErrForbidden
+	response = serveContentRequest(mux, http.MethodGet, "/v1/admin/workforce/members/"+string(workforceHTTPMemberID), "", cookie, "")
+	if response.Code != http.StatusForbidden || telemetry.records[1].outcome != "denied" || telemetry.records[1].reason != "forbidden" {
+		t.Fatalf("denied response/telemetry = %d %+v", response.Code, telemetry.records)
+	}
+	stub.memberErr = workforceaccess.ErrConflict
+	response = serveContentRequest(mux, http.MethodGet, "/v1/admin/workforce/members/"+string(workforceHTTPMemberID), "", cookie, "")
+	if response.Code != http.StatusConflict || telemetry.records[2].outcome != "conflict" || telemetry.records[2].reason != "state_conflict" {
+		t.Fatalf("conflict response/telemetry = %d %+v", response.Code, telemetry.records)
+	}
+	stub.memberErr = nil
+	response = serveContentRequest(mux, http.MethodGet, "/v1/admin/workforce/members/"+string(workforceHTTPMemberID), "", cookie, "")
+	if response.Code != http.StatusOK || telemetry.records[3].outcome != "success" || telemetry.records[3].reason != "completed" {
+		t.Fatalf("success response/telemetry = %d %+v", response.Code, telemetry.records)
+	}
+}
+
+func TestWorkforceOutcomeAnnotatesActiveTrace(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	defer func() { _ = provider.Shutdown(context.Background()) }()
+	ctx, span := provider.Tracer("workforce-test").Start(context.Background(), "request")
+	api := &WorkforceAPI{telemetry: &workforceTelemetryStub{}}
+	api.recordOutcome(ctx, "suspend_member", "conflict", "state_conflict")
+	span.End()
+	spans := recorder.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("ended spans = %d", len(spans))
+	}
+	want := map[string]string{
+		"workforce.operation": "suspend_member",
+		"workforce.outcome":   "conflict",
+		"workforce.reason":    "state_conflict",
+	}
+	for _, value := range spans[0].Attributes() {
+		if expected, ok := want[string(value.Key)]; ok {
+			if value.Value.AsString() != expected {
+				t.Fatalf("trace attribute %s = %q, want %q", value.Key, value.Value.AsString(), expected)
+			}
+			delete(want, string(value.Key))
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing Workforce trace attributes: %v", want)
+	}
+}
+
 func newWorkforceTestMux(t *testing.T, useCases WorkforceUseCases, delivery WorkforceInvitationDelivery) (http.Handler, *bytes.Buffer) {
 	t.Helper()
 	logs := &bytes.Buffer{}
@@ -130,7 +218,7 @@ func newWorkforceTestMux(t *testing.T, useCases WorkforceUseCases, delivery Work
 	sessions := newTestSessionMiddleware(t, logs, &sessionVerifierStub{principal: gatewayauth.Principal{
 		UserID: string(workforceHTTPActorID), SessionID: sessionMiddlewareSessionID,
 	}})
-	api, err := NewWorkforceAPI(logger, sessions, useCases, delivery)
+	api, err := NewWorkforceAPI(logger, sessions, useCases, delivery, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

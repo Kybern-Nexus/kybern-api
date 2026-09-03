@@ -53,7 +53,7 @@ func TestWorkforceHTTPAgainstPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	delivery := &capturingWorkforceDelivery{}
-	api, err := NewWorkforceAPI(slog.New(slog.NewTextHandler(io.Discard, nil)), sessions, service, delivery)
+	api, err := NewWorkforceAPI(slog.New(slog.NewTextHandler(io.Discard, nil)), sessions, service, delivery, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestWorkforceHTTPAgainstPostgreSQL(t *testing.T) {
 
 	assertWorkforceCORS(t, handler)
 	memberID := inviteAndAcceptWorkforceHTTPMember(t, handler, cookie, delivery)
-	assertWorkforceHTTPReadsAndAuthorization(t, handler, cookie, verifier, memberID)
+	assertWorkforceHTTPReadsAndAuthorization(t, ctx, pool, handler, cookie, verifier, memberID)
 	assertWorkforceHTTPArmLifecycle(t, handler, cookie, memberID)
 	assertWorkforceHTTPAccessAndMemberLifecycle(t, handler, cookie, memberID)
 }
@@ -92,10 +92,10 @@ func setupWorkforceHTTPAdministrator(t *testing.T, ctx context.Context, pool ide
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateMember(ctx, member); err != nil {
+	if _, err := store.CreateMember(ctx, member, workforce.UserID(user.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.TransitionMember(ctx, member.ID, member.Version, workforce.MemberStatusActive, activeAt); err != nil {
+	if _, err := store.TransitionMember(ctx, member.ID, member.Version, workforce.MemberStatusActive, activeAt, workforce.UserID(user.ID)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -196,6 +196,8 @@ func inviteAndAcceptWorkforceHTTPMember(
 
 func assertWorkforceHTTPReadsAndAuthorization(
 	t *testing.T,
+	ctx context.Context,
+	pool identity.SessionDatabase,
 	handler http.Handler,
 	cookie *http.Cookie,
 	verifier *sessionVerifierStub,
@@ -222,6 +224,28 @@ func assertWorkforceHTTPReadsAndAuthorization(
 	if forbidden.Code != http.StatusForbidden || !strings.Contains(forbidden.Body.String(), "WORKFORCE_FORBIDDEN") {
 		t.Fatalf("unauthorized Workforce read = %d %s", forbidden.Code, forbidden.Body.String())
 	}
+
+	lifecycle, err := workforce.NewPostgreSQLService(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suspended, err := lifecycle.Suspend(ctx, workforce.ChangeMemberStatusInput{
+		MemberID: workforceHTTPAdminMemberID, ExpectedVersion: 2,
+		ActorID: workforce.UserID(workforceHTTPAdminUserID),
+	})
+	if err != nil {
+		t.Fatalf("suspend permission-bearing administrator: %v", err)
+	}
+	inactive := serveWorkforceRequest(handler, http.MethodGet, "/v1/admin/workforce/members", "", cookie, false)
+	if inactive.Code != http.StatusForbidden || !strings.Contains(inactive.Body.String(), "WORKFORCE_FORBIDDEN") {
+		t.Fatalf("inactive permission-bearing Workforce actor = %d %s", inactive.Code, inactive.Body.String())
+	}
+	if _, err := lifecycle.Reactivate(ctx, workforce.ChangeMemberStatusInput{
+		MemberID: workforceHTTPAdminMemberID, ExpectedVersion: suspended.Member.Version,
+		ActorID: workforce.UserID(workforceHTTPAdminUserID),
+	}); err != nil {
+		t.Fatalf("restore Workforce administrator: %v", err)
+	}
 }
 
 func assertWorkforceHTTPArmLifecycle(t *testing.T, handler http.Handler, cookie *http.Cookie, memberID workforce.MemberID) {
@@ -234,8 +258,15 @@ func assertWorkforceHTTPArmLifecycle(t *testing.T, handler http.Handler, cookie 
 		t.Fatalf("assign Workforce arm = %d %s", assigned.Code, assigned.Body.String())
 	}
 	membershipID := workforceJSONPathString(t, assigned.Body.Bytes(), "data", "armMembership", "id")
+	academyBody := fmt.Sprintf(`{"arm":"academy","startsAt":%q,"scheduledEndsAt":%q}`, starts.Format(time.RFC3339), ends.Format(time.RFC3339))
+	academy := serveWorkforceRequest(handler, http.MethodPost, "/v1/admin/workforce/members/"+string(memberID)+"/arm-memberships", academyBody, cookie, true)
+	if academy.Code != http.StatusCreated || !strings.Contains(academy.Body.String(), `"arm":"academy"`) {
+		t.Fatalf("assign simultaneous Academy arm = %d %s", academy.Code, academy.Body.String())
+	}
+	academyMembershipID := workforceJSONPathString(t, academy.Body.Bytes(), "data", "armMembership", "id")
 	listed := serveWorkforceRequest(handler, http.MethodGet, "/v1/admin/workforce/members/"+string(memberID)+"/arm-memberships", "", cookie, false)
-	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), membershipID) {
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), membershipID) ||
+		!strings.Contains(listed.Body.String(), academyMembershipID) {
 		t.Fatalf("list Workforce arms = %d %s", listed.Code, listed.Body.String())
 	}
 	overlapBody := fmt.Sprintf(`{"arm":"consulting","startsAt":%q,"scheduledEndsAt":%q}`, starts.Add(time.Hour).Format(time.RFC3339), ends.Format(time.RFC3339))

@@ -9,6 +9,7 @@ code is written.
 | V1 capability | V2 owner | Migration note |
 |---|---|---|
 | Admin users and invitations | Identity | Convert integer IDs to UUIDs and retain a legacy mapping |
+| Kybern staff relationships and business-arm participation | Workforce | Do not infer employment from a V1 admin or instructor role. Import only from a reviewed workforce roster that maps each retained Identity UUID to an explicit employee/contractor relationship, lifecycle status, business arm, and trustworthy effective dates; record unresolved people for manual decision instead of guessing |
 | Students and student login | Identity + Academy | Create one identity and one Academy enrollment/profile |
 | Admin/student refresh tokens | Identity | Do not migrate active sessions; require V2 sign-in |
 | Password hashes | Identity | Accept bcrypt temporarily and rehash to Argon2id after login |
@@ -48,6 +49,9 @@ code is written.
 - Row-count and relationship validation
 - Financial reconciliation reports
 - Media manifest validation
+- A reviewed Workforce roster with source evidence, explicit relationship and
+  arm mappings, effective dates, and reconciliation against retained Identity
+  UUIDs; no role-name inference
 - Explicit cutover and rollback runbooks
 - At least two full migration rehearsals
 

@@ -116,6 +116,9 @@ cross-product decision explicitly broadens it.
   identities, and data stores for independent products.
 - Implementing federation, CMP permissions, or external client authentication
   requires a consumer-specific architecture and threat review.
+- Deployment, revocation, privacy, and incident controls for that future
+  contract are maintained in the
+  [independent-product trust-boundary runbook](../operations/independent-product-trust-boundary.md).
 
 ## Rejected alternatives
 
@@ -158,4 +161,3 @@ consume.
   and end-to-end onboarding and offboarding tests.
 - A future CMP-owned decision defines the concrete federation and external
   organization authentication contracts before either product implements them.
-

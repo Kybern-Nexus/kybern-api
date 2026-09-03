@@ -315,6 +315,17 @@ make test-enrollment-e2e
 The test creates and force-drops its own temporary database; it does not add
 users, sessions, tokens, or outbox events to the main `kybern_v2` database.
 
+The Workforce integration suite exercises invitation-to-active onboarding,
+simultaneous business arms, suspension/reactivation/offboarding, coarse access
+grant and revocation, concurrent command convergence, and the real Gateway
+authorization intersection. It also forces an outbox insert failure to prove
+that Workforce state rolls back with its identifier-only event. Run it against
+Compose PostgreSQL on port `5435` with:
+
+```sh
+make test-workforce
+```
+
 GitHub Actions runs three independent CI jobs on pull requests and pushes to
 `main`:
 
@@ -342,11 +353,14 @@ The Gateway exposes Prometheus-compatible metrics at `/metrics`, including Go
 runtime, process, and standard OpenTelemetry HTTP server metrics such as request
 duration and active requests. Identity security outcomes are exposed as
 `kybern_identity_security_operations_total`, labelled only by bounded operation,
-outcome, and safe reason code; identifiers, IP addresses, user agents, emails,
-and secrets never become metric labels. Health, readiness, and metrics routes are exempt
-from public rate limiting so platform probes and scrapes cannot consume a user
-quota. `OTEL_SERVICE_NAME` configures the telemetry resource name and defaults
-to `kybern-api-gateway`; `APP_ENV` supplies the deployment environment.
+outcome, and safe reason code; Workforce outcomes use
+`kybern_workforce_operations_total` with the same bounded-label rule. The
+Workforce request span carries the matching operation, outcome, and reason.
+Identifiers, IP addresses, user agents, emails, and secrets never become metric
+labels. Health, readiness, and metrics routes are exempt from public rate
+limiting so platform probes and scrapes cannot consume a user quota.
+`OTEL_SERVICE_NAME` configures the telemetry resource name and defaults to
+`kybern-api-gateway`; `APP_ENV` supplies the deployment environment.
 
 The OpenTelemetry SDK honors its standard `OTEL_TRACES_SAMPLER` and
 `OTEL_TRACES_SAMPLER_ARG` environment variables. FND-015 intentionally does not

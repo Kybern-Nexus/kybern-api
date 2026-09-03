@@ -13,16 +13,19 @@ type IDGenerator interface{ NewID() string }
 type Clock interface{ Now() time.Time }
 
 type OnboardMemberInput struct {
+	ActorID      UserID
 	UserID       UserID
 	Relationship RelationshipKind
 }
 
 type ChangeMemberStatusInput struct {
+	ActorID         UserID
 	MemberID        MemberID
 	ExpectedVersion int64
 }
 
 type AssignArmInput struct {
+	ActorID         UserID
 	MemberID        MemberID
 	Arm             BusinessArm
 	StartsAt        time.Time
@@ -30,6 +33,7 @@ type AssignArmInput struct {
 }
 
 type EndArmInput struct {
+	ActorID         UserID
 	MembershipID    ArmMembershipID
 	ExpectedVersion int64
 }
@@ -64,6 +68,9 @@ func (service *Service) Onboard(ctx context.Context, input OnboardMemberInput) (
 	if err := validateUUID("user_id", string(input.UserID)); err != nil {
 		return MemberMutationResult{}, err
 	}
+	if err := validateUUID("actor_id", string(input.ActorID)); err != nil {
+		return MemberMutationResult{}, err
+	}
 	if !input.Relationship.Valid() {
 		return MemberMutationResult{}, invalidField("relationship", "is unsupported")
 	}
@@ -79,7 +86,7 @@ func (service *Service) Onboard(ctx context.Context, input OnboardMemberInput) (
 	if err != nil {
 		return MemberMutationResult{}, err
 	}
-	result, err := service.store.CreateMember(ctx, member)
+	result, err := service.store.CreateMember(ctx, member, input.ActorID)
 	if err != nil {
 		return MemberMutationResult{}, service.failure("onboard member", err)
 	}
@@ -160,6 +167,9 @@ func (service *Service) AssignArm(ctx context.Context, input AssignArmInput) (Ar
 	if err := validateUUID("member_id", string(input.MemberID)); err != nil {
 		return ArmMembershipMutationResult{}, err
 	}
+	if err := validateUUID("actor_id", string(input.ActorID)); err != nil {
+		return ArmMembershipMutationResult{}, err
+	}
 	if !input.Arm.Valid() {
 		return ArmMembershipMutationResult{}, invalidField("arm", "is unsupported")
 	}
@@ -178,7 +188,7 @@ func (service *Service) AssignArm(ctx context.Context, input AssignArmInput) (Ar
 	if err != nil {
 		return ArmMembershipMutationResult{}, err
 	}
-	result, err := service.store.CreateArmMembership(ctx, membership)
+	result, err := service.store.CreateArmMembership(ctx, membership, input.ActorID)
 	if err != nil {
 		return ArmMembershipMutationResult{}, service.failure("assign arm membership", err)
 	}
@@ -220,6 +230,9 @@ func (service *Service) EndArm(ctx context.Context, input EndArmInput) (ArmMembe
 	if err := validateUUID("arm_membership_id", string(input.MembershipID)); err != nil {
 		return ArmMembershipMutationResult{}, err
 	}
+	if err := validateUUID("actor_id", string(input.ActorID)); err != nil {
+		return ArmMembershipMutationResult{}, err
+	}
 	if input.ExpectedVersion < 1 {
 		return ArmMembershipMutationResult{}, invalidField("expected_version", "must be greater than zero")
 	}
@@ -227,7 +240,7 @@ func (service *Service) EndArm(ctx context.Context, input EndArmInput) (ArmMembe
 	if err != nil {
 		return ArmMembershipMutationResult{}, err
 	}
-	result, err := service.store.EndArmMembership(ctx, input.MembershipID, input.ExpectedVersion, now)
+	result, err := service.store.EndArmMembership(ctx, input.MembershipID, input.ExpectedVersion, now, input.ActorID)
 	if err != nil {
 		return ArmMembershipMutationResult{}, service.failure("end arm membership", err)
 	}
@@ -245,6 +258,9 @@ func (service *Service) transition(
 	if err := validateUUID("member_id", string(input.MemberID)); err != nil {
 		return MemberTransitionResult{}, err
 	}
+	if err := validateUUID("actor_id", string(input.ActorID)); err != nil {
+		return MemberTransitionResult{}, err
+	}
 	if input.ExpectedVersion < 1 {
 		return MemberTransitionResult{}, invalidField("expected_version", "must be greater than zero")
 	}
@@ -252,7 +268,7 @@ func (service *Service) transition(
 	if err != nil {
 		return MemberTransitionResult{}, err
 	}
-	result, err := service.store.TransitionMember(ctx, input.MemberID, input.ExpectedVersion, next, now)
+	result, err := service.store.TransitionMember(ctx, input.MemberID, input.ExpectedVersion, next, now, input.ActorID)
 	if err != nil {
 		return MemberTransitionResult{}, service.failure("change member lifecycle", err)
 	}
