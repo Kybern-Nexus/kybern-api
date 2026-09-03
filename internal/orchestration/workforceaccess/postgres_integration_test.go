@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,11 +78,11 @@ func setupStaffAccessAdministrator(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := workforceStore.CreateMember(ctx, member); err != nil {
+	if _, err := workforceStore.CreateMember(ctx, member, workforce.UserID(staffAdminUserID)); err != nil {
 		t.Fatalf("create administrator Workforce member: %v", err)
 	}
 	if _, err := workforceStore.TransitionMember(
-		ctx, member.ID, member.Version, workforce.MemberStatusActive, activatedAt,
+		ctx, member.ID, member.Version, workforce.MemberStatusActive, activatedAt, workforce.UserID(staffAdminUserID),
 	); err != nil {
 		t.Fatalf("activate administrator Workforce member: %v", err)
 	}
@@ -226,13 +227,45 @@ func assertProductAccessLifecycle(
 		ActorID: staffAdminUserID, MemberID: accepted.Member.ID,
 		RoleKey: "ops.console.operator", PermissionKey: "ops.console.access",
 	}
-	grant, err := service.GrantApplicationAccess(ctx, grantInput)
-	if err != nil || grant.Replayed {
-		t.Fatalf("grant application access/error = %+v/%v", grant, err)
+	start := make(chan struct{})
+	results := make(chan identity.StaffApplicationAccessResult, 4)
+	errorsFound := make(chan error, 4)
+	var workers sync.WaitGroup
+	for range 4 {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			<-start
+			result, grantErr := service.GrantApplicationAccess(ctx, grantInput)
+			results <- result
+			errorsFound <- grantErr
+		}()
 	}
-	replayed, err := service.GrantApplicationAccess(ctx, grantInput)
-	if err != nil || !replayed.Replayed || replayed.Grant.ID != grant.Grant.ID {
-		t.Fatalf("replay application grant/error = %+v/%v", replayed, err)
+	close(start)
+	workers.Wait()
+	close(results)
+	close(errorsFound)
+	for grantErr := range errorsFound {
+		if grantErr != nil {
+			t.Fatalf("concurrent application grant: %v", grantErr)
+		}
+	}
+	var grantID identity.StaffApplicationAccessGrantID
+	var createdCount, replayedCount int
+	for result := range results {
+		if grantID == "" {
+			grantID = result.Grant.ID
+		} else if result.Grant.ID != grantID {
+			t.Fatalf("concurrent grant returned duplicate IDs: %s and %s", grantID, result.Grant.ID)
+		}
+		if result.Replayed {
+			replayedCount++
+		} else {
+			createdCount++
+		}
+	}
+	if createdCount != 1 || replayedCount != 3 {
+		t.Fatalf("concurrent grant outcomes = created:%d replayed:%d", createdCount, replayedCount)
 	}
 	activeStatus := identity.StaffApplicationAccessActive
 	page, err := service.ListApplicationAccess(ctx, workforceaccess.ListApplicationAccessInput{
@@ -296,6 +329,7 @@ func assertProductAccessLifecycle(
 	}
 	reactivated, err := lifecycle.Reactivate(ctx, workforce.ChangeMemberStatusInput{
 		MemberID: accepted.Member.ID, ExpectedVersion: suspended.Transition.Member.Version,
+		ActorID: workforce.UserID(staffAdminUserID),
 	})
 	if err != nil {
 		t.Fatalf("reactivate Workforce member: %v", err)
@@ -379,6 +413,33 @@ func assertStaffAccessAuditEvidence(t *testing.T, ctx context.Context, pool *dat
 	}
 	if count < 8 {
 		t.Fatalf("staff-access audit event count = %d, want at least 8", count)
+	}
+	rows, err = pool.Query(ctx, `SELECT payload::text FROM shared.outbox_events
+		WHERE event_type='identity.user.role_changed.v1'
+		AND payload->>'roleId'=$1`, staffProductRoleID)
+	if err != nil {
+		t.Fatalf("query staff product-access events: %v", err)
+	}
+	defer rows.Close()
+	accessEventCount := 0
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			t.Fatal(err)
+		}
+		accessEventCount++
+		lower := strings.ToLower(payload)
+		for _, forbidden := range []string{"email", "password", "credential", "session", "token", "secret"} {
+			if strings.Contains(lower, forbidden) {
+				t.Fatalf("staff product-access event contains forbidden field %q: %s", forbidden, payload)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if accessEventCount != 4 {
+		t.Fatalf("staff product-access role-change event count = %d, want 4", accessEventCount)
 	}
 	var cmpCatalogueEntries int
 	if err := pool.QueryRow(ctx, `SELECT

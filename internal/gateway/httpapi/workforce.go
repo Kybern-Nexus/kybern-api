@@ -11,6 +11,8 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
 	"github.com/Kybern-Nexus/kybern-api/internal/workforce"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const maximumWorkforceRequestBytes = 16 << 10
@@ -37,11 +39,16 @@ type WorkforceInvitationDelivery interface {
 	DeliverInvitation(context.Context, identity.CreatedInvitation) error
 }
 
+type WorkforceTelemetry interface {
+	RecordWorkforceOperation(context.Context, string, string, string)
+}
+
 type WorkforceAPI struct {
-	logger   *slog.Logger
-	sessions *SessionMiddleware
-	useCases WorkforceUseCases
-	delivery WorkforceInvitationDelivery
+	logger    *slog.Logger
+	sessions  *SessionMiddleware
+	useCases  WorkforceUseCases
+	delivery  WorkforceInvitationDelivery
+	telemetry WorkforceTelemetry
 }
 
 func NewWorkforceAPI(
@@ -49,11 +56,15 @@ func NewWorkforceAPI(
 	sessions *SessionMiddleware,
 	useCases WorkforceUseCases,
 	delivery WorkforceInvitationDelivery,
+	telemetry WorkforceTelemetry,
 ) (*WorkforceAPI, error) {
 	if logger == nil || sessions == nil || useCases == nil {
 		return nil, ErrInvalidWorkforceAPI
 	}
-	return &WorkforceAPI{logger: logger, sessions: sessions, useCases: useCases, delivery: delivery}, nil
+	return &WorkforceAPI{
+		logger: logger, sessions: sessions, useCases: useCases,
+		delivery: delivery, telemetry: telemetry,
+	}, nil
 }
 
 func (api *WorkforceAPI) Register(mux *http.ServeMux) error {
@@ -125,6 +136,7 @@ func (api *WorkforceAPI) inviteStaff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.logMutation(r, "invite_staff", actor, "member_id", created.Member.ID)
+	api.recordOutcome(r.Context(), "invite_staff", "success", "completed")
 	WriteSuccess(w, http.StatusCreated, map[string]any{
 		"invitationId":   created.Identity.Secret.ID,
 		"identityUserId": created.Identity.User.ID,
@@ -155,6 +167,11 @@ func (api *WorkforceAPI) acceptStaffInvitation(w http.ResponseWriter, r *http.Re
 		api.writeError(w, r, "accept_staff_invitation", err)
 		return
 	}
+	reason := "completed"
+	if accepted.Replayed {
+		reason = "replayed"
+	}
+	api.recordOutcome(r.Context(), "accept_staff_invitation", "success", reason)
 	WriteSuccess(w, http.StatusOK, map[string]any{
 		"identityUserId":     accepted.User.ID,
 		"member":             workforceMemberResponse(accepted.Member),
@@ -190,6 +207,7 @@ func (api *WorkforceAPI) listMembers(w http.ResponseWriter, r *http.Request) {
 	for _, item := range page.Items {
 		items = append(items, workforceMemberResponse(item))
 	}
+	api.recordOutcome(r.Context(), "list_members", "success", "completed")
 	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
 }
 
@@ -205,6 +223,7 @@ func (api *WorkforceAPI) member(w http.ResponseWriter, r *http.Request) {
 		api.writeError(w, r, "read_member", err)
 		return
 	}
+	api.recordOutcome(r.Context(), "read_member", "success", "completed")
 	WriteSuccess(w, http.StatusOK, workforceMemberResponse(value))
 }
 
@@ -265,6 +284,7 @@ func (api *WorkforceAPI) changeMember(w http.ResponseWriter, r *http.Request, op
 		return
 	}
 	api.logMutation(r, operation, actor, "member_id", member.ID)
+	api.recordOutcome(r.Context(), operation, "success", "completed")
 	WriteSuccess(w, http.StatusOK, workforceMemberResponse(member))
 }
 
@@ -284,6 +304,7 @@ func (api *WorkforceAPI) listArmMemberships(w http.ResponseWriter, r *http.Reque
 	for _, item := range values {
 		items = append(items, workforceArmMembershipResponse(item))
 	}
+	api.recordOutcome(r.Context(), "list_arm_memberships", "success", "completed")
 	WriteSuccess(w, http.StatusOK, items)
 }
 
@@ -318,6 +339,11 @@ func (api *WorkforceAPI) assignArm(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusOK
 	}
 	api.logMutation(r, "assign_arm", actor, "arm_membership_id", result.Membership.ID)
+	reason := "completed"
+	if result.Replayed {
+		reason = "replayed"
+	}
+	api.recordOutcome(r.Context(), "assign_arm", "success", reason)
 	WriteSuccess(w, status, map[string]any{
 		"armMembership": workforceArmMembershipResponse(result.Membership), "replayed": result.Replayed,
 	})
@@ -344,6 +370,11 @@ func (api *WorkforceAPI) endArm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.logMutation(r, "end_arm", actor, "arm_membership_id", result.Membership.ID)
+	reason := "completed"
+	if result.Replayed {
+		reason = "replayed"
+	}
+	api.recordOutcome(r.Context(), "end_arm", "success", reason)
 	WriteSuccess(w, http.StatusOK, map[string]any{
 		"armMembership": workforceArmMembershipResponse(result.Membership), "replayed": result.Replayed,
 	})
@@ -375,6 +406,7 @@ func (api *WorkforceAPI) listApplicationAccess(w http.ResponseWriter, r *http.Re
 	for _, item := range page.Items {
 		items = append(items, workforceApplicationAccessViewResponse(item))
 	}
+	api.recordOutcome(r.Context(), "list_application_access", "success", "completed")
 	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
 }
 
@@ -405,6 +437,11 @@ func (api *WorkforceAPI) grantApplicationAccess(w http.ResponseWriter, r *http.R
 		status = http.StatusOK
 	}
 	api.logMutation(r, "grant_application_access", actor, "access_grant_id", result.Grant.ID)
+	reason := "completed"
+	if result.Replayed {
+		reason = "replayed"
+	}
+	api.recordOutcome(r.Context(), "grant_application_access", "success", reason)
 	WriteSuccess(w, status, map[string]any{
 		"grant":    workforceApplicationAccessResponse(result.Grant, request.RoleKey, request.PermissionKey),
 		"replayed": result.Replayed,
@@ -429,6 +466,11 @@ func (api *WorkforceAPI) revokeApplicationAccess(w http.ResponseWriter, r *http.
 		return
 	}
 	api.logMutation(r, "revoke_application_access", actor, "access_grant_id", result.Grant.ID)
+	reason := "completed"
+	if result.Replayed {
+		reason = "replayed"
+	}
+	api.recordOutcome(r.Context(), "revoke_application_access", "success", reason)
 	WriteSuccess(w, http.StatusOK, map[string]any{
 		"grant": workforceApplicationAccessResponse(result.Grant, "", ""), "replayed": result.Replayed,
 	})
@@ -454,29 +496,62 @@ func workforcePrincipal(w http.ResponseWriter, r *http.Request) (identity.UserID
 func (api *WorkforceAPI) writeError(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	switch {
 	case errors.Is(err, workforce.ErrInvalidModel), errors.Is(err, identity.ErrInvalidModel):
+		api.recordFailure(r, operation, "denied", "validation")
 		writeValidation(w)
 	case errors.Is(err, workforceaccess.ErrInvalidInvitation):
+		api.recordFailure(r, operation, "denied", "invalid_invitation")
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_WORKFORCE_INVITATION", Message: "The Workforce invitation is invalid or expired."})
 	case errors.Is(err, workforceaccess.ErrForbidden):
+		api.recordFailure(r, operation, "denied", "forbidden")
 		WriteError(w, http.StatusForbidden, APIError{Code: "WORKFORCE_FORBIDDEN", Message: "You are not permitted to perform this Workforce operation."})
 	case errors.Is(err, workforceaccess.ErrNotFound):
+		api.recordFailure(r, operation, "denied", "not_found")
 		WriteError(w, http.StatusNotFound, APIError{Code: "WORKFORCE_NOT_FOUND", Message: "The requested Workforce resource was not found."})
 	case errors.Is(err, workforceaccess.ErrInvalidTransition):
+		api.recordFailure(r, operation, "conflict", "invalid_transition")
 		WriteError(w, http.StatusConflict, APIError{Code: "WORKFORCE_INVALID_TRANSITION", Message: "The requested Workforce lifecycle transition is invalid."})
-	case errors.Is(err, workforceaccess.ErrConflict), errors.Is(err, workforceaccess.ErrInactiveMember):
+	case errors.Is(err, workforceaccess.ErrInactiveMember):
+		api.recordFailure(r, operation, "conflict", "inactive_member")
+		WriteError(w, http.StatusConflict, APIError{Code: "WORKFORCE_CONFLICT", Message: "Workforce state changed or conflicts with this request."})
+	case errors.Is(err, workforceaccess.ErrConflict):
+		api.recordFailure(r, operation, "conflict", "state_conflict")
 		WriteError(w, http.StatusConflict, APIError{Code: "WORKFORCE_CONFLICT", Message: "Workforce state changed or conflicts with this request."})
 	default:
 		api.writeUnavailable(w, r, operation, err)
 	}
 }
 
-func (api *WorkforceAPI) writeUnavailable(w http.ResponseWriter, r *http.Request, operation string, err error) {
-	api.logger.Error("Workforce HTTP operation unavailable", append(requestLogAttributes(r), "operation", operation, "error", err)...)
+func (api *WorkforceAPI) writeUnavailable(w http.ResponseWriter, r *http.Request, operation string, _ error) {
+	reason := "dependency_unavailable"
+	if operation == "deliver_staff_invitation" || operation == "invitation_delivery_ready" {
+		reason = "delivery_unavailable"
+	}
+	api.recordOutcome(r.Context(), operation, "unavailable", reason)
+	api.logger.Error("Workforce HTTP operation unavailable", append(requestLogAttributes(r),
+		"operation", operation, "outcome", "unavailable", "reason", reason)...)
 	WriteError(w, http.StatusServiceUnavailable, APIError{Code: "WORKFORCE_UNAVAILABLE", Message: "Workforce is temporarily unavailable."})
 }
 
+func (api *WorkforceAPI) recordFailure(r *http.Request, operation, outcome, reason string) {
+	api.recordOutcome(r.Context(), operation, outcome, reason)
+	api.logger.Warn("Workforce HTTP operation rejected", append(requestLogAttributes(r),
+		"operation", operation, "outcome", outcome, "reason", reason)...)
+}
+
+func (api *WorkforceAPI) recordOutcome(ctx context.Context, operation, outcome, reason string) {
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.String("workforce.operation", operation),
+		attribute.String("workforce.outcome", outcome),
+		attribute.String("workforce.reason", reason),
+	)
+	if api.telemetry != nil {
+		api.telemetry.RecordWorkforceOperation(ctx, operation, outcome, reason)
+	}
+}
+
 func (api *WorkforceAPI) logMutation(r *http.Request, operation string, actor identity.UserID, key string, value any) {
-	api.logger.Info("Workforce HTTP mutation", append(requestLogAttributes(r), "operation", operation, "actor_id", actor, key, value)...)
+	api.logger.Info("Workforce HTTP mutation", append(requestLogAttributes(r), "operation", operation,
+		"outcome", "success", "reason", "completed", "actor_id", actor, key, value)...)
 }
 
 func workforceMemberResponse(value workforce.Member) map[string]any {

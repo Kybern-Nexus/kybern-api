@@ -58,14 +58,23 @@ publish `identity.password.changed.v1`.
 | `workforce.member.created.v1` | A pending Kybern working relationship was created |
 | `workforce.member.status_changed.v1` | A member was activated, suspended, reactivated, or ended |
 | `workforce.arm_membership.created.v1` | A member was attached to a Kybern business arm |
-| `workforce.arm_membership.ended.v1` | An arm membership was explicitly ended |
+| `workforce.arm_membership.ended.v1` | An arm membership was explicitly ended or closed by member offboarding |
 
-These event types are model contracts reserved by WFM-002 and are implemented
-in WFM-007. Their payloads contain only stable member, Identity user,
-arm-membership, actor, and causation identifiers; bounded relationship, arm,
-and status values; and effective timestamps. They exclude names, email
+These event types are model contracts reserved by WFM-002 and implemented by
+WFM-007. Their envelope source is `kybern-api/workforce`, their version is `1`,
+and their subject is the affected member or arm-membership UUID. Their payloads
+contain only stable member, Identity-user, arm-membership, and actor UUIDs;
+bounded relationship, arm, status, and end-trigger values; and effective
+timestamps. They exclude names, email
 addresses, invitation tokens, credential or session data, contract documents,
 compensation, client records, project assignments, and free-form reasons.
+
+Lifecycle state and event insertion share one PostgreSQL transaction. A failed
+event insert rolls the state mutation back, while a command replay returns the
+stored result without publishing a duplicate. Offboarding publishes one member
+status change plus an `arm_membership.ended` event with trigger
+`member_offboarded` for every arm it closes atomically; a direct end uses the
+bounded trigger `explicit`.
 
 Identity authorization changes continue to use
 `identity.user.role_changed.v1`. Workforce lifecycle events do not grant

@@ -246,7 +246,7 @@ func main() {
 		logger.Error("Workforce access startup failed", "error", err)
 		os.Exit(1)
 	}
-	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, nil)
+	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, nil, telemetryRuntime)
 	if err != nil {
 		logger.Error("Workforce HTTP API startup failed", "error", err)
 		os.Exit(1)

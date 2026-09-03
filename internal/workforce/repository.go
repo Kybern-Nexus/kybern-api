@@ -60,15 +60,15 @@ type ArmMembershipMutationResult struct {
 
 // Store is the Workforce-owned application port used by lifecycle use cases.
 type Store interface {
-	CreateMember(context.Context, Member) (MemberMutationResult, error)
+	CreateMember(context.Context, Member, UserID) (MemberMutationResult, error)
 	Member(context.Context, MemberID) (Member, error)
 	CurrentMemberByUser(context.Context, UserID) (Member, error)
 	ListMembers(context.Context, MemberFilters) (MemberPage, error)
-	TransitionMember(context.Context, MemberID, int64, MemberStatus, time.Time) (MemberTransitionResult, error)
-	CreateArmMembership(context.Context, ArmMembership) (ArmMembershipMutationResult, error)
+	TransitionMember(context.Context, MemberID, int64, MemberStatus, time.Time, UserID) (MemberTransitionResult, error)
+	CreateArmMembership(context.Context, ArmMembership, UserID) (ArmMembershipMutationResult, error)
 	ArmMembership(context.Context, ArmMembershipID) (ArmMembership, error)
 	ListArmMemberships(context.Context, MemberID) ([]ArmMembership, error)
-	EndArmMembership(context.Context, ArmMembershipID, int64, time.Time) (ArmMembershipMutationResult, error)
+	EndArmMembership(context.Context, ArmMembershipID, int64, time.Time, UserID) (ArmMembershipMutationResult, error)
 }
 
 type PostgreSQLStore struct{ db Database }
@@ -81,11 +81,14 @@ const memberProjection = `id::text,identity_user_id::text,relationship_kind,stat
 const armMembershipProjection = `id::text,member_id::text,arm,status,starts_at,scheduled_ends_at,
     ended_at,version,created_at,updated_at`
 
-func (store *PostgreSQLStore) CreateMember(ctx context.Context, candidate Member) (MemberMutationResult, error) {
+func (store *PostgreSQLStore) CreateMember(ctx context.Context, candidate Member, actorID UserID) (MemberMutationResult, error) {
 	if store == nil || store.db == nil {
 		return MemberMutationResult{}, ErrUnavailable
 	}
 	if err := candidate.Validate(); err != nil {
+		return MemberMutationResult{}, err
+	}
+	if err := validateUUID("actor_id", string(actorID)); err != nil {
 		return MemberMutationResult{}, err
 	}
 	if candidate.Status != MemberStatusPending || candidate.Version != 1 {
@@ -104,6 +107,12 @@ func (store *PostgreSQLStore) CreateMember(ctx context.Context, candidate Member
 			candidate.EndedAt, candidate.Version, candidate.CreatedAt, candidate.UpdatedAt))
 		if err == nil {
 			result = MemberMutationResult{Member: stored}
+			if err := enqueueWorkforceEvent(ctx, tx, MemberCreatedEventType, string(stored.ID), MemberCreatedEventPayload{
+				MemberID: stored.ID, IdentityUserID: stored.UserID, ActorUserID: actorID,
+				Relationship: stored.Relationship, Status: stored.Status, CreatedAt: stored.CreatedAt,
+			}, stored.CreatedAt); err != nil {
+				return err
+			}
 			return nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -215,11 +224,15 @@ func (store *PostgreSQLStore) TransitionMember(
 	expectedVersion int64,
 	next MemberStatus,
 	at time.Time,
+	actorID UserID,
 ) (MemberTransitionResult, error) {
 	if store == nil || store.db == nil {
 		return MemberTransitionResult{}, ErrUnavailable
 	}
 	if err := validateUUID("member_id", string(id)); err != nil {
+		return MemberTransitionResult{}, err
+	}
+	if err := validateUUID("actor_id", string(actorID)); err != nil {
 		return MemberTransitionResult{}, err
 	}
 	if expectedVersion < 1 {
@@ -279,6 +292,21 @@ func (store *PostgreSQLStore) TransitionMember(
 		}
 		result.Member = stored
 		result.StaffAccessRevocationDue = next == MemberStatusSuspended || next == MemberStatusEnded
+		if err := enqueueWorkforceEvent(ctx, tx, MemberStatusChangedEventType, string(stored.ID), MemberStatusChangedEventPayload{
+			MemberID: stored.ID, IdentityUserID: stored.UserID, ActorUserID: actorID,
+			From: current.Status, To: stored.Status, ChangedAt: stored.StatusChangedAt,
+		}, stored.StatusChangedAt); err != nil {
+			return err
+		}
+		for _, membership := range result.EndedArmMemberships {
+			if err := enqueueWorkforceEvent(ctx, tx, ArmMembershipEndedEventType, string(membership.ID), ArmMembershipEndedEventPayload{
+				ArmMembershipID: membership.ID, MemberID: membership.MemberID,
+				IdentityUserID: stored.UserID, ActorUserID: actorID, Arm: membership.Arm,
+				Status: membership.Status, Trigger: ArmMembershipEndByOffboarding, EndedAt: *membership.EndedAt,
+			}, *membership.EndedAt); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -290,11 +318,15 @@ func (store *PostgreSQLStore) TransitionMember(
 func (store *PostgreSQLStore) CreateArmMembership(
 	ctx context.Context,
 	candidate ArmMembership,
+	actorID UserID,
 ) (ArmMembershipMutationResult, error) {
 	if store == nil || store.db == nil {
 		return ArmMembershipMutationResult{}, ErrUnavailable
 	}
 	if err := candidate.Validate(); err != nil {
+		return ArmMembershipMutationResult{}, err
+	}
+	if err := validateUUID("actor_id", string(actorID)); err != nil {
 		return ArmMembershipMutationResult{}, err
 	}
 	if candidate.Status != ArmMembershipStatusActive || candidate.Version != 1 {
@@ -333,6 +365,14 @@ func (store *PostgreSQLStore) CreateArmMembership(
 			return err
 		}
 		result = ArmMembershipMutationResult{Membership: stored}
+		if err := enqueueWorkforceEvent(ctx, tx, ArmMembershipCreatedEventType, string(stored.ID), ArmMembershipCreatedEventPayload{
+			ArmMembershipID: stored.ID, MemberID: stored.MemberID,
+			IdentityUserID: member.UserID, ActorUserID: actorID, Arm: stored.Arm,
+			Status: stored.Status, StartsAt: stored.StartsAt,
+			ScheduledEndsAt: stored.ScheduledEndsAt, CreatedAt: stored.CreatedAt,
+		}, stored.CreatedAt); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -391,11 +431,15 @@ func (store *PostgreSQLStore) EndArmMembership(
 	id ArmMembershipID,
 	expectedVersion int64,
 	at time.Time,
+	actorID UserID,
 ) (ArmMembershipMutationResult, error) {
 	if store == nil || store.db == nil {
 		return ArmMembershipMutationResult{}, ErrUnavailable
 	}
 	if err := validateUUID("arm_membership_id", string(id)); err != nil {
+		return ArmMembershipMutationResult{}, err
+	}
+	if err := validateUUID("actor_id", string(actorID)); err != nil {
 		return ArmMembershipMutationResult{}, err
 	}
 	if expectedVersion < 1 {
@@ -414,7 +458,8 @@ func (store *PostgreSQLStore) EndArmMembership(
 			}
 			return err
 		}
-		if _, err := findMember(ctx, tx, `id=$1::uuid`, memberID, true); err != nil {
+		member, err := findMember(ctx, tx, `id=$1::uuid`, memberID, true)
+		if err != nil {
 			return err
 		}
 		current, err := findArmMembership(ctx, tx, `id=$1::uuid`, []any{id}, true)
@@ -447,6 +492,13 @@ func (store *PostgreSQLStore) EndArmMembership(
 			return err
 		}
 		result = ArmMembershipMutationResult{Membership: stored}
+		if err := enqueueWorkforceEvent(ctx, tx, ArmMembershipEndedEventType, string(stored.ID), ArmMembershipEndedEventPayload{
+			ArmMembershipID: stored.ID, MemberID: stored.MemberID,
+			IdentityUserID: member.UserID, ActorUserID: actorID, Arm: stored.Arm,
+			Status: stored.Status, Trigger: ArmMembershipEndExplicit, EndedAt: *stored.EndedAt,
+		}, *stored.EndedAt); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -552,6 +604,9 @@ func scanArmMembership(row pgx.Row) (ArmMembership, error) {
 }
 
 func repositoryError(operation string, err error) error {
+	if errors.Is(err, errEventPublication) {
+		return fmt.Errorf("%w: %s", ErrUnavailable, operation)
+	}
 	for _, known := range []error{
 		ErrMemberNotFound, ErrArmMembershipNotFound, ErrConflict,
 		ErrConcurrentUpdate, ErrInvalidModel, ErrInvalidTransition,

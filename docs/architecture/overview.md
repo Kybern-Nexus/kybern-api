@@ -104,6 +104,8 @@ External client access, organization membership, and client credentials are
 owned by the independent product unless a later architecture decision broadens
 the shared Identity boundary. See
 [ADR-0008](../adr/0008-workforce-and-independent-product-access.md).
+The required deployment and incident controls are recorded in the
+[independent-product trust-boundary runbook](../operations/independent-product-trust-boundary.md).
 
 ## Observability Foundation
 

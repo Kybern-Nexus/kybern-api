@@ -111,9 +111,9 @@ operation.
 No `cmp.access` catalogue entry is installed in V2. CMP will choose and publish
 its stable permission and federation contract when its integration begins.
 
-## Planned lifecycle events
+## Lifecycle events
 
-WFM-007 will publish the following versioned event families through the
+WFM-007 publishes the following versioned event families through the
 transactional outbox:
 
 | Event | Purpose |
@@ -121,13 +121,23 @@ transactional outbox:
 | `workforce.member.created.v1` | A pending Kybern working relationship was created |
 | `workforce.member.status_changed.v1` | A member was activated, suspended, reactivated, or ended |
 | `workforce.arm_membership.created.v1` | A member was attached to a Kybern business arm |
-| `workforce.arm_membership.ended.v1` | An arm membership was explicitly ended |
+| `workforce.arm_membership.ended.v1` | An arm membership was explicitly ended or closed by offboarding |
 
-Payloads contain only member, Identity user, arm-membership, actor, and
-causation identifiers; bounded relationship, arm, previous/new status; and
-effective timestamps. They never contain email addresses, names, invitation
-tokens, credential or session data, contract documents, compensation, client
-records, project assignments, or free-form reasons.
+The envelope uses source `kybern-api/workforce`, version `1`, and the affected
+member or arm-membership UUID as its subject. Payloads contain only member,
+Identity-user, arm-membership, and actor UUIDs; bounded relationship, arm,
+previous/new status and end-trigger values; and effective timestamps. They
+never contain email addresses, names, invitation tokens, credential or session
+data, contract documents, compensation, client records, project assignments,
+or free-form reasons.
+
+Every new lifecycle state and its event are inserted in one PostgreSQL
+transaction through the shared outbox. A failed event insert rolls back the
+state change. An idempotent command replay returns the existing result without
+publishing another event. Offboarding publishes the member transition and one
+`arm_membership.ended` event for each automatically closed active arm in that
+same transaction. The bounded `trigger` distinguishes `explicit` from
+`member_offboarded` without carrying a free-form explanation.
 
 An Identity role or permission change continues to use
 `identity.user.role_changed.v1`. Workforce does not claim ownership of that
@@ -185,9 +195,11 @@ an orchestration responsibility.
 
 Expected domain conflicts, missing records, invalid transitions, and stale
 versions are represented by stable typed errors. Unexpected PostgreSQL details
-are mapped to `ErrUnavailable` before they cross the Workforce boundary. Logs,
-metrics, and versioned outbox events are intentionally completed in WFM-007,
-when actor and causation context are available.
+are mapped to `ErrUnavailable` before they cross the Workforce boundary.
+Gateway logs and the `kybern.workforce.operations` counter use allow-listed
+operation, outcome, and reason values. They distinguish success, denial,
+conflict, and dependency unavailability, inherit the request trace context,
+and never record submitted secrets or raw dependency errors.
 
 ## Staff invitation and application-access boundary
 
