@@ -156,7 +156,7 @@ func (store *PostgreSQLInvitationStore) FindPendingInvitation(
 		  AND ots.created_at <= $2
 		  AND ots.expires_at > $2
 		  AND u.status = 'pending'
-		  AND r.role_key IN ('platform.admin', 'academy.instructor')`,
+		  AND r.role_key IN ('platform.admin', 'academy.instructor', 'workforce.member')`,
 		digestBytes, at,
 	).Scan(&secretID, &userID, &roleID, &roleKey, &invitedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -184,6 +184,193 @@ func (store *PostgreSQLInvitationStore) FindPendingInvitation(
 	return PendingInvitation{
 		Secret: secret, Role: role, InvitedBy: UserID(invitedBy),
 	}, nil
+}
+
+func (store *PostgreSQLInvitationStore) CreateOrReplaceStaffInvitation(
+	ctx context.Context,
+	candidate User,
+	secret OneTimeSecret,
+	invitation Invitation,
+) (CreatedInvitation, error) {
+	if err := store.available(); err != nil {
+		return CreatedInvitation{}, err
+	}
+	if err := candidate.Validate(); err != nil {
+		return CreatedInvitation{}, err
+	}
+	if candidate.Status != UserStatusPending || secret.Purpose != OneTimeSecretPurposeInvitation {
+		return CreatedInvitation{}, invalidField("staff_invitation", "must begin with pending invitation state")
+	}
+	if err := secret.Validate(); err != nil {
+		return CreatedInvitation{}, err
+	}
+	if err := invitation.Validate(); err != nil {
+		return CreatedInvitation{}, err
+	}
+	if secret.UserID != candidate.ID || invitation.OneTimeSecretID != secret.ID ||
+		!invitation.CreatedAt.Equal(secret.CreatedAt) {
+		return CreatedInvitation{}, invalidField("staff_invitation", "contains inconsistent state")
+	}
+
+	var result CreatedInvitation
+	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
+		if _, lockErr := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, candidate.NormalizedEmail); lockErr != nil {
+			return lockErr
+		}
+
+		stored, findErr := scanUser(tx.QueryRow(ctx, `
+			SELECT `+userProjection+`
+			FROM auth.users
+			WHERE normalized_email = $1
+			FOR UPDATE`, candidate.NormalizedEmail))
+		if errors.Is(findErr, pgx.ErrNoRows) {
+			stored, findErr = NewUserRepository(tx).Create(ctx, candidate)
+			if findErr != nil {
+				return findErr
+			}
+		} else if findErr != nil {
+			return findErr
+		} else {
+			if stored.Status != UserStatusPending {
+				return ErrEmailAlreadyExists
+			}
+			var invitationCount, staffInvitationCount int
+			if countErr := tx.QueryRow(ctx, `
+				SELECT COUNT(*), COUNT(*) FILTER (WHERE r.role_key = $2)
+				FROM auth.invitations AS i
+				JOIN auth.one_time_secrets AS ots ON ots.id = i.one_time_secret_id
+				JOIN auth.roles AS r ON r.id = i.role_id
+				WHERE ots.user_id = $1::uuid`, stored.ID, PrivilegedRoleWorkforceMember).Scan(
+				&invitationCount, &staffInvitationCount,
+			); countErr != nil {
+				return countErr
+			}
+			if invitationCount == 0 || invitationCount != staffInvitationCount {
+				return ErrInvitationConflict
+			}
+		}
+
+		role, findErr := NewAuthorizationRepository(tx).FindRoleByID(ctx, invitation.RoleID)
+		if findErr != nil {
+			return findErr
+		}
+		if role.Key != PrivilegedRoleWorkforceMember {
+			return ErrInvitationConflict
+		}
+
+		rows, queryErr := tx.Query(ctx, `
+			SELECT ots.id::text
+			FROM auth.one_time_secrets AS ots
+			JOIN auth.invitations AS i ON i.one_time_secret_id = ots.id
+			JOIN auth.roles AS r ON r.id = i.role_id
+			WHERE ots.user_id = $1::uuid
+			  AND ots.status = 'active'
+			  AND r.role_key = $2
+			ORDER BY ots.created_at, ots.id
+			FOR UPDATE OF ots`, stored.ID, PrivilegedRoleWorkforceMember)
+		if queryErr != nil {
+			return queryErr
+		}
+		activeInvitationIDs := make([]OneTimeSecretID, 0)
+		for rows.Next() {
+			var id OneTimeSecretID
+			if scanErr := rows.Scan(&id); scanErr != nil {
+				rows.Close()
+				return scanErr
+			}
+			activeInvitationIDs = append(activeInvitationIDs, id)
+		}
+		if rowsErr := rows.Err(); rowsErr != nil {
+			rows.Close()
+			return rowsErr
+		}
+		rows.Close()
+		for _, activeID := range activeInvitationIDs {
+			revoked, revokeErr := NewOneTimeSecretRepository(tx).Revoke(
+				ctx, activeID, OneTimeSecretPurposeInvitation,
+				invitation.CreatedAt, "invitation_reissued",
+			)
+			if revokeErr != nil {
+				return revokeErr
+			}
+			if auditErr := enqueueSecurityAudit(ctx, tx, SecurityAuditRecord{
+				Operation: SecurityOperationInvitationRevoke, Outcome: SecurityOutcomeSuccess,
+				Reason: SecurityReasonInvitationRevoked, ActorID: &invitation.InvitedBy,
+				UserID: &stored.ID, InvitationID: &revoked.ID, OccurredAt: invitation.CreatedAt,
+			}); auditErr != nil {
+				return auditErr
+			}
+		}
+
+		secret.UserID = stored.ID
+		if _, createErr := NewOneTimeSecretRepository(tx).Create(ctx, secret); createErr != nil {
+			return createErr
+		}
+		if _, createErr := tx.Exec(ctx, `
+			INSERT INTO auth.invitations (
+				one_time_secret_id, one_time_secret_purpose, role_id, invited_by, created_at
+			) VALUES ($1::uuid, 'invitation', $2::uuid, $3::uuid, $4)`,
+			invitation.OneTimeSecretID, invitation.RoleID,
+			invitation.InvitedBy, invitation.CreatedAt,
+		); createErr != nil {
+			return mapInvitationWriteError("create staff invitation binding", createErr)
+		}
+		if auditErr := enqueueSecurityAudit(ctx, tx, SecurityAuditRecord{
+			Operation: SecurityOperationInvitationIssue, Outcome: SecurityOutcomeSuccess,
+			Reason: SecurityReasonInvitationIssued, ActorID: &invitation.InvitedBy,
+			UserID: &stored.ID, InvitationID: &secret.ID,
+			RoleID: &role.ID, OccurredAt: invitation.CreatedAt,
+		}); auditErr != nil {
+			return auditErr
+		}
+		result = CreatedInvitation{
+			User: stored, Role: role, Secret: secret, Invitation: invitation,
+		}
+		return nil
+	})
+	if err != nil {
+		return CreatedInvitation{}, err
+	}
+	return result, nil
+}
+
+func (store *PostgreSQLInvitationStore) FindAcceptedStaffInvitation(
+	ctx context.Context,
+	digest SecretDigest,
+) (User, error) {
+	if err := store.available(); err != nil {
+		return User{}, err
+	}
+	if digest.empty() {
+		return User{}, invalidField("secret_digest", "is required")
+	}
+	digestBytes := digest.Bytes()
+	defer clear(digestBytes)
+	user, err := scanUser(store.db.QueryRow(ctx, `
+		SELECT `+userProjection+`
+		FROM auth.users
+		WHERE id = (
+			SELECT ots.user_id
+			FROM auth.one_time_secrets AS ots
+			JOIN auth.invitations AS i ON i.one_time_secret_id = ots.id
+			JOIN auth.roles AS r ON r.id = i.role_id
+			WHERE ots.secret_digest = $1
+			  AND ots.purpose = 'invitation'
+			  AND ots.status = 'consumed'
+			  AND r.role_key = $2
+			  AND EXISTS (
+				SELECT 1 FROM auth.role_assignments AS ra
+				WHERE ra.user_id = ots.user_id AND ra.role_id = r.id
+				  AND ra.revoked_at IS NULL
+			  )
+		) AND status = 'active'`, digestBytes, PrivilegedRoleWorkforceMember))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrOneTimeSecretNotUsable
+	}
+	if err != nil {
+		return User{}, mapSessionReadError("find accepted staff invitation", err)
+	}
+	return user, nil
 }
 
 func (store *PostgreSQLInvitationStore) AcceptInvitation(

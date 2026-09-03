@@ -8,11 +8,13 @@ import (
 )
 
 const (
-	PrivilegedRoleAdministrator = "platform.admin"
-	PrivilegedRoleInstructor    = "academy.instructor"
+	PrivilegedRoleAdministrator   = "platform.admin"
+	PrivilegedRoleInstructor      = "academy.instructor"
+	PrivilegedRoleWorkforceMember = "workforce.member"
 
-	PermissionInviteAdministrator = "identity.admin.invite"
-	PermissionInviteInstructor    = "academy.instructor.invite"
+	PermissionInviteAdministrator   = "identity.admin.invite"
+	PermissionInviteInstructor      = "academy.instructor.invite"
+	PermissionInviteWorkforceMember = "workforce.member.invite"
 
 	maximumInvitationTTL = 7 * 24 * time.Hour
 )
@@ -27,8 +29,9 @@ var (
 type InvitationTarget string
 
 const (
-	InvitationTargetAdministrator InvitationTarget = "administrator"
-	InvitationTargetInstructor    InvitationTarget = "instructor"
+	InvitationTargetAdministrator   InvitationTarget = "administrator"
+	InvitationTargetInstructor      InvitationTarget = "instructor"
+	InvitationTargetWorkforceMember InvitationTarget = "workforce_member"
 )
 
 func (target InvitationTarget) roleAndPermission() (string, string, error) {
@@ -37,6 +40,8 @@ func (target InvitationTarget) roleAndPermission() (string, string, error) {
 		return PrivilegedRoleAdministrator, PermissionInviteAdministrator, nil
 	case InvitationTargetInstructor:
 		return PrivilegedRoleInstructor, PermissionInviteInstructor, nil
+	case InvitationTargetWorkforceMember:
+		return PrivilegedRoleWorkforceMember, PermissionInviteWorkforceMember, nil
 	default:
 		return "", "", invalidField("invitation_target", "is unsupported")
 	}
@@ -48,6 +53,8 @@ func invitationPermissionForRole(roleKey string) (string, error) {
 		return PermissionInviteAdministrator, nil
 	case PrivilegedRoleInstructor:
 		return PermissionInviteInstructor, nil
+	case PrivilegedRoleWorkforceMember:
+		return PermissionInviteWorkforceMember, nil
 	default:
 		return "", invalidField("invitation_role", "is not invitable")
 	}
@@ -145,6 +152,22 @@ type InvitationStore interface {
 	) (OneTimeSecret, error)
 }
 
+// StaffInvitationStore adds retry-safe behavior only for the non-privileged
+// Workforce invitation target. Existing administrator and instructor
+// invitation semantics remain one-shot and conflict on duplicate email.
+type StaffInvitationStore interface {
+	CreateOrReplaceStaffInvitation(
+		ctx context.Context,
+		user User,
+		secret OneTimeSecret,
+		invitation Invitation,
+	) (CreatedInvitation, error)
+	FindAcceptedStaffInvitation(
+		ctx context.Context,
+		digest SecretDigest,
+	) (User, error)
+}
+
 type IssueInvitationInput struct {
 	InvitedBy UserID
 	Email     string
@@ -154,6 +177,10 @@ type IssueInvitationInput struct {
 type AcceptInvitationInput struct {
 	Token    string
 	Password []byte
+	// Target optionally constrains which invitation class may be consumed.
+	// Public generic acceptance leaves it empty; Workforce orchestration sets
+	// InvitationTargetWorkforceMember to prevent cross-flow token confusion.
+	Target InvitationTarget
 }
 
 type RevokeInvitationInput struct {
@@ -304,7 +331,16 @@ func (service *InvitationService) Issue(
 	if err := invitation.Validate(); err != nil {
 		return CreatedInvitation{}, err
 	}
-	created, err := service.store.CreateInvitation(ctx, user, secret, invitation)
+	var created CreatedInvitation
+	if input.Target == InvitationTargetWorkforceMember {
+		staffStore, ok := service.store.(StaffInvitationStore)
+		if !ok {
+			return CreatedInvitation{}, ErrInvitationUnavailable
+		}
+		created, err = staffStore.CreateOrReplaceStaffInvitation(ctx, user, secret, invitation)
+	} else {
+		created, err = service.store.CreateInvitation(ctx, user, secret, invitation)
+	}
 	if err != nil {
 		if errors.Is(err, ErrEmailAlreadyExists) ||
 			errors.Is(err, ErrOneTimeSecretAlreadyExists) ||
@@ -337,11 +373,36 @@ func (service *InvitationService) Accept(
 		return User{}, ErrInvalidInvitation
 	}
 	now := service.clock.Now().UTC()
+	expectedRole := ""
+	if input.Target != "" {
+		expectedRole, _, err = input.Target.roleAndPermission()
+		if err != nil {
+			return User{}, ErrInvalidInvitation
+		}
+	}
 	pending, err := service.store.FindPendingInvitation(ctx, digest, now)
 	if err != nil {
 		if errors.Is(err, ErrOneTimeSecretNotFound) ||
 			errors.Is(err, ErrOneTimeSecretNotUsable) ||
 			errors.Is(err, ErrUserNotFound) {
+			if expectedRole == "" || expectedRole == PrivilegedRoleWorkforceMember {
+				staffStore, ok := service.store.(StaffInvitationStore)
+				if !ok {
+					return User{}, ErrInvalidInvitation
+				}
+				accepted, acceptedErr := staffStore.FindAcceptedStaffInvitation(ctx, digest)
+				if acceptedErr == nil {
+					return accepted, nil
+				}
+				if !errors.Is(acceptedErr, ErrOneTimeSecretNotUsable) &&
+					!errors.Is(acceptedErr, ErrUserNotFound) {
+					return User{}, fmt.Errorf(
+						"%w: resolve accepted staff invitation: %w",
+						ErrInvitationUnavailable,
+						acceptedErr,
+					)
+				}
+			}
 			return User{}, ErrInvalidInvitation
 		}
 		return User{}, fmt.Errorf(
@@ -349,6 +410,9 @@ func (service *InvitationService) Accept(
 			ErrInvitationUnavailable,
 			err,
 		)
+	}
+	if expectedRole != "" && pending.Role.Key != expectedRole {
+		return User{}, ErrInvalidInvitation
 	}
 	if err := service.passwordPolicy.Validate(input.Password); err != nil {
 		return User{}, err

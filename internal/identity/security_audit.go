@@ -41,6 +41,8 @@ const (
 	SecurityOperationInvitationIssue          SecurityOperation = "invitation_issue"
 	SecurityOperationInvitationAccept         SecurityOperation = "invitation_accept"
 	SecurityOperationInvitationRevoke         SecurityOperation = "invitation_revoke"
+	SecurityOperationStaffAccessGrant         SecurityOperation = "staff_access_grant"
+	SecurityOperationStaffAccessRevoke        SecurityOperation = "staff_access_revoke"
 	SecurityOperationSessionVerify            SecurityOperation = "session_verify"
 	SecurityOperationCSRFVerify               SecurityOperation = "csrf_verify"
 )
@@ -66,6 +68,8 @@ const (
 	SecurityReasonInvitationIssued         = "invitation_issued"
 	SecurityReasonInvitationAccepted       = "invitation_accepted"
 	SecurityReasonInvitationRevoked        = "invitation_revoked"
+	SecurityReasonStaffAccessGranted       = "staff_access_granted"
+	SecurityReasonStaffAccessRevoked       = "staff_access_revoked"
 	SecurityReasonInvalidSession           = "invalid_session"
 	SecurityReasonInvalidCSRF              = "invalid_csrf"
 	SecurityReasonCSRFMissing              = "csrf_missing"
@@ -87,21 +91,23 @@ const (
 // for email addresses, credentials, hashes, session secrets, CSRF values, or
 // one-time tokens, so those values cannot accidentally enter the outbox.
 type SecurityAuditRecord struct {
-	Operation       SecurityOperation `json:"operation"`
-	Outcome         SecurityOutcome   `json:"outcome"`
-	Reason          string            `json:"reason"`
-	ActorID         *UserID           `json:"actorId,omitempty"`
-	UserID          *UserID           `json:"userId,omitempty"`
-	CredentialID    *CredentialID     `json:"credentialId,omitempty"`
-	SessionID       *SessionID        `json:"sessionId,omitempty"`
-	SessionFamilyID *SessionFamilyID  `json:"sessionFamilyId,omitempty"`
-	InvitationID    *OneTimeSecretID  `json:"invitationId,omitempty"`
-	RoleID          *RoleID           `json:"roleId,omitempty"`
-	ClientIP        string            `json:"clientIp,omitempty"`
-	UserAgent       string            `json:"userAgent,omitempty"`
-	RevokedSessions int64             `json:"revokedSessions,omitempty"`
-	HashUpgraded    bool              `json:"hashUpgraded,omitempty"`
-	OccurredAt      time.Time         `json:"occurredAt"`
+	Operation        SecurityOperation `json:"operation"`
+	Outcome          SecurityOutcome   `json:"outcome"`
+	Reason           string            `json:"reason"`
+	ActorID          *UserID           `json:"actorId,omitempty"`
+	UserID           *UserID           `json:"userId,omitempty"`
+	CredentialID     *CredentialID     `json:"credentialId,omitempty"`
+	SessionID        *SessionID        `json:"sessionId,omitempty"`
+	SessionFamilyID  *SessionFamilyID  `json:"sessionFamilyId,omitempty"`
+	InvitationID     *OneTimeSecretID  `json:"invitationId,omitempty"`
+	RoleID           *RoleID           `json:"roleId,omitempty"`
+	PermissionID     *PermissionID     `json:"permissionId,omitempty"`
+	RoleAssignmentID *RoleAssignmentID `json:"roleAssignmentId,omitempty"`
+	ClientIP         string            `json:"clientIp,omitempty"`
+	UserAgent        string            `json:"userAgent,omitempty"`
+	RevokedSessions  int64             `json:"revokedSessions,omitempty"`
+	HashUpgraded     bool              `json:"hashUpgraded,omitempty"`
+	OccurredAt       time.Time         `json:"occurredAt"`
 }
 
 func (record SecurityAuditRecord) Validate() error {
@@ -144,6 +150,8 @@ func validSecurityReason(reason string) bool {
 		SecurityReasonInvitationIssued,
 		SecurityReasonInvitationAccepted,
 		SecurityReasonInvitationRevoked,
+		SecurityReasonStaffAccessGranted,
+		SecurityReasonStaffAccessRevoked,
 		SecurityReasonInvalidSession,
 		SecurityReasonInvalidCSRF,
 		SecurityReasonCSRFMissing,
@@ -183,6 +191,8 @@ func validSecurityOperation(operation SecurityOperation) bool {
 		SecurityOperationInvitationIssue,
 		SecurityOperationInvitationAccept,
 		SecurityOperationInvitationRevoke,
+		SecurityOperationStaffAccessGrant,
+		SecurityOperationStaffAccessRevoke,
 		SecurityOperationSessionVerify,
 		SecurityOperationCSRFVerify:
 		return true
@@ -203,6 +213,8 @@ func validateOptionalSecurityIDs(record SecurityAuditRecord) error {
 		{record.SessionFamilyID != nil, func() error { return validateSessionFamilyID(*record.SessionFamilyID) }},
 		{record.InvitationID != nil, func() error { return validateOneTimeSecretID(*record.InvitationID) }},
 		{record.RoleID != nil, func() error { return validateRoleID(*record.RoleID) }},
+		{record.PermissionID != nil, func() error { return validatePermissionID(*record.PermissionID) }},
+		{record.RoleAssignmentID != nil, func() error { return validateRoleAssignmentID(*record.RoleAssignmentID) }},
 	}
 	for _, validator := range validators {
 		if validator.present {
