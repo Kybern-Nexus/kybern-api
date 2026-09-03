@@ -88,6 +88,7 @@ test-consulting:
 
 test-workforce:
 	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestWorkforce.*AgainstPostgreSQL$$' -v ./internal/workforce ./internal/orchestration/workforceaccess
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run '^TestWorkforce.*AgainstPostgreSQL$$' -v ./internal/gateway/httpapi
 
 vet:
 	go vet ./...

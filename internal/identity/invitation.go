@@ -181,6 +181,9 @@ type AcceptInvitationInput struct {
 	// Public generic acceptance leaves it empty; Workforce orchestration sets
 	// InvitationTargetWorkforceMember to prevent cross-flow token confusion.
 	Target InvitationTarget
+	// ExcludedTarget prevents a generic transport from consuming invitations
+	// owned by a more specific cross-module workflow.
+	ExcludedTarget InvitationTarget
 }
 
 type RevokeInvitationInput struct {
@@ -373,9 +376,18 @@ func (service *InvitationService) Accept(
 		return User{}, ErrInvalidInvitation
 	}
 	now := service.clock.Now().UTC()
-	expectedRole := ""
+	expectedRole, excludedRole := "", ""
+	if input.Target != "" && input.ExcludedTarget != "" {
+		return User{}, ErrInvalidInvitation
+	}
 	if input.Target != "" {
 		expectedRole, _, err = input.Target.roleAndPermission()
+		if err != nil {
+			return User{}, ErrInvalidInvitation
+		}
+	}
+	if input.ExcludedTarget != "" {
+		excludedRole, _, err = input.ExcludedTarget.roleAndPermission()
 		if err != nil {
 			return User{}, ErrInvalidInvitation
 		}
@@ -385,7 +397,8 @@ func (service *InvitationService) Accept(
 		if errors.Is(err, ErrOneTimeSecretNotFound) ||
 			errors.Is(err, ErrOneTimeSecretNotUsable) ||
 			errors.Is(err, ErrUserNotFound) {
-			if expectedRole == "" || expectedRole == PrivilegedRoleWorkforceMember {
+			if excludedRole != PrivilegedRoleWorkforceMember &&
+				(expectedRole == "" || expectedRole == PrivilegedRoleWorkforceMember) {
 				staffStore, ok := service.store.(StaffInvitationStore)
 				if !ok {
 					return User{}, ErrInvalidInvitation
@@ -412,6 +425,9 @@ func (service *InvitationService) Accept(
 		)
 	}
 	if expectedRole != "" && pending.Role.Key != expectedRole {
+		return User{}, ErrInvalidInvitation
+	}
+	if excludedRole != "" && pending.Role.Key == excludedRole {
 		return User{}, ErrInvalidInvitation
 	}
 	if err := service.passwordPolicy.Validate(input.Password); err != nil {

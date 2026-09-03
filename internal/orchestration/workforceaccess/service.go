@@ -12,10 +12,18 @@ import (
 var (
 	ErrUnavailable        = errors.New("workforce access orchestration is unavailable")
 	ErrForbidden          = errors.New("workforce access administration is not permitted")
+	ErrNotFound           = errors.New("workforce resource not found")
 	ErrConflict           = errors.New("workforce access conflicts with current state")
+	ErrInvalidTransition  = errors.New("workforce lifecycle transition is invalid")
 	ErrInactiveMember     = errors.New("workforce member is not active")
 	ErrInvalidInvitation  = errors.New("workforce invitation is invalid")
 	ErrConvergencePending = errors.New("workforce access convergence is pending")
+)
+
+const (
+	PermissionReadMembers          = "workforce.member.read"
+	PermissionManageMembers        = "workforce.member.manage"
+	PermissionManageArmMemberships = "workforce.arm_membership.manage"
 )
 
 type IdentityInvitations interface {
@@ -28,6 +36,7 @@ type IdentityApplicationAccess interface {
 	Grant(context.Context, identity.GrantStaffApplicationAccessInput) (identity.StaffApplicationAccessResult, error)
 	Revoke(context.Context, identity.RevokeStaffApplicationAccessInput) (identity.StaffApplicationAccessResult, error)
 	RevokeAll(context.Context, identity.RevokeAllStaffApplicationAccessInput) ([]identity.StaffApplicationAccessGrant, error)
+	List(context.Context, identity.ListStaffApplicationAccessInput) (identity.StaffApplicationAccessPage, error)
 }
 
 type IdentityPermissionEvaluator interface {
@@ -38,7 +47,12 @@ type WorkforceLifecycle interface {
 	Onboard(context.Context, workforce.OnboardMemberInput) (workforce.MemberMutationResult, error)
 	CurrentMemberByUser(context.Context, workforce.UserID) (workforce.Member, error)
 	Member(context.Context, workforce.MemberID) (workforce.Member, error)
+	ListMembers(context.Context, workforce.MemberFilters) (workforce.MemberPage, error)
+	ListArmMemberships(context.Context, workforce.MemberID) ([]workforce.ArmMembership, error)
+	AssignArm(context.Context, workforce.AssignArmInput) (workforce.ArmMembershipMutationResult, error)
+	EndArm(context.Context, workforce.EndArmInput) (workforce.ArmMembershipMutationResult, error)
 	Activate(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error)
+	Reactivate(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error)
 	Suspend(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error)
 	Offboard(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error)
 }
@@ -82,6 +96,34 @@ type ChangeMemberAuthorityInput struct {
 	ActorID         identity.UserID
 	MemberID        workforce.MemberID
 	ExpectedVersion int64
+}
+
+type ReadMembersInput struct {
+	ActorID identity.UserID
+	Filters workforce.MemberFilters
+}
+
+type ReadMemberInput struct {
+	ActorID  identity.UserID
+	MemberID workforce.MemberID
+}
+
+type AssignArmInput struct {
+	ActorID identity.UserID
+	Input   workforce.AssignArmInput
+}
+
+type EndArmInput struct {
+	ActorID identity.UserID
+	Input   workforce.EndArmInput
+}
+
+type ListApplicationAccessInput struct {
+	ActorID  identity.UserID
+	MemberID workforce.MemberID
+	Status   *identity.StaffApplicationAccessStatus
+	Limit    int
+	Offset   int
 }
 
 type MemberAuthorityChange struct {
@@ -198,6 +240,98 @@ func (service *Service) AcceptStaffInvitation(
 	}
 }
 
+func (service *Service) ListMembers(ctx context.Context, input ReadMembersInput) (workforce.MemberPage, error) {
+	if service == nil {
+		return workforce.MemberPage{}, ErrUnavailable
+	}
+	if err := service.requirePermission(ctx, input.ActorID, PermissionReadMembers); err != nil {
+		return workforce.MemberPage{}, err
+	}
+	page, err := service.workforce.ListMembers(ctx, input.Filters)
+	if err != nil {
+		return workforce.MemberPage{}, service.mapWorkforceError(err)
+	}
+	return page, nil
+}
+
+func (service *Service) Member(ctx context.Context, input ReadMemberInput) (workforce.Member, error) {
+	if service == nil {
+		return workforce.Member{}, ErrUnavailable
+	}
+	if err := service.requirePermission(ctx, input.ActorID, PermissionReadMembers); err != nil {
+		return workforce.Member{}, err
+	}
+	member, err := service.workforce.Member(ctx, input.MemberID)
+	if err != nil {
+		return workforce.Member{}, service.mapWorkforceError(err)
+	}
+	return member, nil
+}
+
+func (service *Service) ListArmMemberships(ctx context.Context, input ReadMemberInput) ([]workforce.ArmMembership, error) {
+	if service == nil {
+		return nil, ErrUnavailable
+	}
+	if err := service.requirePermission(ctx, input.ActorID, PermissionReadMembers); err != nil {
+		return nil, err
+	}
+	if _, err := service.workforce.Member(ctx, input.MemberID); err != nil {
+		return nil, service.mapWorkforceError(err)
+	}
+	values, err := service.workforce.ListArmMemberships(ctx, input.MemberID)
+	if err != nil {
+		return nil, service.mapWorkforceError(err)
+	}
+	return values, nil
+}
+
+func (service *Service) AssignArm(ctx context.Context, input AssignArmInput) (workforce.ArmMembershipMutationResult, error) {
+	if service == nil {
+		return workforce.ArmMembershipMutationResult{}, ErrUnavailable
+	}
+	if err := service.requirePermission(ctx, input.ActorID, PermissionManageArmMemberships); err != nil {
+		return workforce.ArmMembershipMutationResult{}, err
+	}
+	result, err := service.workforce.AssignArm(ctx, input.Input)
+	if err != nil {
+		return workforce.ArmMembershipMutationResult{}, service.mapWorkforceError(err)
+	}
+	return result, nil
+}
+
+func (service *Service) EndArm(ctx context.Context, input EndArmInput) (workforce.ArmMembershipMutationResult, error) {
+	if service == nil {
+		return workforce.ArmMembershipMutationResult{}, ErrUnavailable
+	}
+	if err := service.requirePermission(ctx, input.ActorID, PermissionManageArmMemberships); err != nil {
+		return workforce.ArmMembershipMutationResult{}, err
+	}
+	result, err := service.workforce.EndArm(ctx, input.Input)
+	if err != nil {
+		return workforce.ArmMembershipMutationResult{}, service.mapWorkforceError(err)
+	}
+	return result, nil
+}
+
+func (service *Service) ReactivateMember(
+	ctx context.Context,
+	input ChangeMemberAuthorityInput,
+) (workforce.MemberTransitionResult, error) {
+	if service == nil {
+		return workforce.MemberTransitionResult{}, ErrUnavailable
+	}
+	if err := service.requirePermission(ctx, input.ActorID, PermissionManageMembers); err != nil {
+		return workforce.MemberTransitionResult{}, err
+	}
+	result, err := service.workforce.Reactivate(ctx, workforce.ChangeMemberStatusInput{
+		MemberID: input.MemberID, ExpectedVersion: input.ExpectedVersion,
+	})
+	if err != nil {
+		return workforce.MemberTransitionResult{}, service.mapWorkforceError(err)
+	}
+	return result, nil
+}
+
 func (service *Service) GrantApplicationAccess(
 	ctx context.Context,
 	input GrantApplicationAccessInput,
@@ -256,6 +390,30 @@ func (service *Service) RevokeApplicationAccess(
 	return result, nil
 }
 
+func (service *Service) ListApplicationAccess(
+	ctx context.Context,
+	input ListApplicationAccessInput,
+) (identity.StaffApplicationAccessPage, error) {
+	if service == nil {
+		return identity.StaffApplicationAccessPage{}, ErrUnavailable
+	}
+	if err := service.requireActiveActor(ctx, input.ActorID); err != nil {
+		return identity.StaffApplicationAccessPage{}, err
+	}
+	member, err := service.workforce.Member(ctx, input.MemberID)
+	if err != nil {
+		return identity.StaffApplicationAccessPage{}, service.mapWorkforceError(err)
+	}
+	page, err := service.access.List(ctx, identity.ListStaffApplicationAccessInput{
+		ActorID: input.ActorID, UserID: identity.UserID(member.UserID),
+		Status: input.Status, Limit: input.Limit, Offset: input.Offset,
+	})
+	if err != nil {
+		return identity.StaffApplicationAccessPage{}, service.mapIdentityError(err)
+	}
+	return page, nil
+}
+
 func (service *Service) SuspendMember(
 	ctx context.Context,
 	input ChangeMemberAuthorityInput,
@@ -300,7 +458,7 @@ func (service *Service) changeMemberAuthority(
 	if service == nil {
 		return MemberAuthorityChange{}, ErrUnavailable
 	}
-	if err := service.requireActiveActor(ctx, input.ActorID); err != nil {
+	if err := service.requirePermission(ctx, input.ActorID, PermissionManageMembers); err != nil {
 		return MemberAuthorityChange{}, err
 	}
 	change := workforce.ChangeMemberStatusInput{
@@ -327,6 +485,20 @@ func (service *Service) changeMemberAuthority(
 	return result, nil
 }
 
+func (service *Service) requirePermission(ctx context.Context, actor identity.UserID, permission string) error {
+	if err := service.requireActiveActor(ctx, actor); err != nil {
+		return err
+	}
+	allowed, err := service.permissions.HasPermission(ctx, actor, permission)
+	if err != nil {
+		return service.mapIdentityError(err)
+	}
+	if !allowed {
+		return ErrForbidden
+	}
+	return nil
+}
+
 func (service *Service) requireActiveActor(ctx context.Context, actor identity.UserID) error {
 	member, err := service.workforce.CurrentMemberByUser(ctx, workforce.UserID(actor))
 	if errors.Is(err, workforce.ErrMemberNotFound) || (err == nil && !member.EligibleForStaffAccess()) {
@@ -348,6 +520,8 @@ func (service *Service) mapIdentityError(err error) error {
 		errors.Is(err, identity.ErrStaffAccessConcurrent), errors.Is(err, identity.ErrStaffAccessRoleMismatch),
 		errors.Is(err, identity.ErrStaffAccessSubjectInactive):
 		return ErrConflict
+	case errors.Is(err, identity.ErrStaffAccessGrantNotFound):
+		return ErrNotFound
 	case errors.Is(err, identity.ErrInvalidModel):
 		return err
 	default:
@@ -357,13 +531,14 @@ func (service *Service) mapIdentityError(err error) error {
 
 func (service *Service) mapWorkforceError(err error) error {
 	switch {
-	case errors.Is(err, workforce.ErrConflict), errors.Is(err, workforce.ErrConcurrentUpdate),
-		errors.Is(err, workforce.ErrInvalidTransition):
+	case errors.Is(err, workforce.ErrInvalidTransition):
+		return ErrInvalidTransition
+	case errors.Is(err, workforce.ErrConflict), errors.Is(err, workforce.ErrConcurrentUpdate):
 		return ErrConflict
 	case errors.Is(err, workforce.ErrInvalidModel):
 		return err
-	case errors.Is(err, workforce.ErrMemberNotFound):
-		return ErrConflict
+	case errors.Is(err, workforce.ErrMemberNotFound), errors.Is(err, workforce.ErrArmMembershipNotFound):
+		return ErrNotFound
 	default:
 		return ErrUnavailable
 	}

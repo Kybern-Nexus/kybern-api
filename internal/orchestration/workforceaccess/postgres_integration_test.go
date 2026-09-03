@@ -98,6 +98,9 @@ func setupStaffAccessAdministrator(
 	for _, key := range []string{
 		identity.PermissionInviteWorkforceMember,
 		identity.PermissionManageStaffApplicationAccess,
+		workforceaccess.PermissionReadMembers,
+		workforceaccess.PermissionManageMembers,
+		workforceaccess.PermissionManageArmMemberships,
 	} {
 		permission, err := authorization.FindPermissionByKey(ctx, key)
 		if err != nil {
@@ -231,6 +234,16 @@ func assertProductAccessLifecycle(
 	if err != nil || !replayed.Replayed || replayed.Grant.ID != grant.Grant.ID {
 		t.Fatalf("replay application grant/error = %+v/%v", replayed, err)
 	}
+	activeStatus := identity.StaffApplicationAccessActive
+	page, err := service.ListApplicationAccess(ctx, workforceaccess.ListApplicationAccessInput{
+		ActorID: staffAdminUserID, MemberID: accepted.Member.ID,
+		Status: &activeStatus, Limit: 20,
+	})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 ||
+		page.Items[0].RoleKey != "ops.console.operator" ||
+		page.Items[0].PermissionKey != "ops.console.access" {
+		t.Fatalf("active application-access page/error = %+v/%v", page, err)
+	}
 	conflicting := grantInput
 	conflicting.RoleKey = "ops.console.reviewer"
 	if _, err := service.GrantApplicationAccess(ctx, conflicting); !errors.Is(err, workforceaccess.ErrConflict) {
@@ -319,6 +332,18 @@ func assertProductAccessLifecycle(
 	}
 	if identityStatus != "active" || activeStudentAssignments != 1 || activeProductAssignments != 0 {
 		t.Fatalf("offboarded Identity/student/product state = %s/%d/%d", identityStatus, activeStudentAssignments, activeProductAssignments)
+	}
+	page, err = service.ListApplicationAccess(ctx, workforceaccess.ListApplicationAccessInput{
+		ActorID: staffAdminUserID, MemberID: accepted.Member.ID, Limit: 20,
+	})
+	if err != nil || page.Total != 2 || len(page.Items) != 2 {
+		t.Fatalf("historical application-access page/error = %+v/%v", page, err)
+	}
+	for _, item := range page.Items {
+		if item.Grant.Status != identity.StaffApplicationAccessRevoked ||
+			item.RoleKey != "ops.console.operator" || item.PermissionKey != "ops.console.access" {
+			t.Fatalf("historical application-access item = %+v", item)
+		}
 	}
 }
 

@@ -12,6 +12,7 @@ type serviceStoreStub struct {
 	createMember     func(context.Context, Member) (MemberMutationResult, error)
 	member           func(context.Context, MemberID) (Member, error)
 	currentMember    func(context.Context, UserID) (Member, error)
+	listMembers      func(context.Context, MemberFilters) (MemberPage, error)
 	transitionMember func(context.Context, MemberID, int64, MemberStatus, time.Time) (MemberTransitionResult, error)
 	createMembership func(context.Context, ArmMembership) (ArmMembershipMutationResult, error)
 	membership       func(context.Context, ArmMembershipID) (ArmMembership, error)
@@ -29,6 +30,10 @@ func (stub serviceStoreStub) Member(ctx context.Context, id MemberID) (Member, e
 
 func (stub serviceStoreStub) CurrentMemberByUser(ctx context.Context, id UserID) (Member, error) {
 	return stub.currentMember(ctx, id)
+}
+
+func (stub serviceStoreStub) ListMembers(ctx context.Context, filters MemberFilters) (MemberPage, error) {
+	return stub.listMembers(ctx, filters)
 }
 
 func (stub serviceStoreStub) TransitionMember(ctx context.Context, id MemberID, version int64, status MemberStatus, at time.Time) (MemberTransitionResult, error) {
@@ -66,6 +71,7 @@ func completeServiceStoreStub() serviceStoreStub {
 		},
 		member:        func(context.Context, MemberID) (Member, error) { return Member{}, ErrMemberNotFound },
 		currentMember: func(context.Context, UserID) (Member, error) { return Member{}, ErrMemberNotFound },
+		listMembers:   func(context.Context, MemberFilters) (MemberPage, error) { return MemberPage{}, nil },
 		transitionMember: func(_ context.Context, _ MemberID, _ int64, status MemberStatus, _ time.Time) (MemberTransitionResult, error) {
 			return MemberTransitionResult{StaffAccessRevocationDue: status == MemberStatusSuspended || status == MemberStatusEnded}, nil
 		},

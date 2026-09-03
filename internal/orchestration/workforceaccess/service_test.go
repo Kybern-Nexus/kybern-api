@@ -68,7 +68,7 @@ func TestGrantApplicationAccessCompensatesAConcurrentWorkforceChange(t *testing.
 		}
 		return memberForAccess(testMemberID, workforce.UserID(testUserID), workforce.MemberStatusSuspended, 3), nil
 	}
-	service := newServiceForTest(t, &identityInvitationsStub{}, access, &permissionStub{}, lifecycle)
+	service := newServiceForTest(t, &identityInvitationsStub{}, access, &permissionStub{allowed: true}, lifecycle)
 
 	_, err := service.GrantApplicationAccess(context.Background(), GrantApplicationAccessInput{
 		ActorID: testActorID, MemberID: testMemberID,
@@ -87,7 +87,7 @@ func TestSuspensionDeniesImmediatelyAndReportsRevocationConvergence(t *testing.T
 	lifecycle.suspend = func(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error) {
 		return workforce.MemberTransitionResult{Member: suspended, StaffAccessRevocationDue: true}, nil
 	}
-	service := newServiceForTest(t, &identityInvitationsStub{}, access, &permissionStub{}, lifecycle)
+	service := newServiceForTest(t, &identityInvitationsStub{}, access, &permissionStub{allowed: true}, lifecycle)
 
 	result, err := service.SuspendMember(context.Background(), ChangeMemberAuthorityInput{
 		ActorID: testActorID, MemberID: testMemberID, ExpectedVersion: 2,
@@ -181,6 +181,10 @@ func (stub *identityAccessStub) RevokeAll(context.Context, identity.RevokeAllSta
 	return stub.revokeAll, stub.revokeAllErr
 }
 
+func (stub *identityAccessStub) List(context.Context, identity.ListStaffApplicationAccessInput) (identity.StaffApplicationAccessPage, error) {
+	return identity.StaffApplicationAccessPage{}, nil
+}
+
 type permissionStub struct {
 	allowed bool
 	err     error
@@ -194,7 +198,12 @@ type workforceLifecycleStub struct {
 	onboard  func(context.Context, workforce.OnboardMemberInput) (workforce.MemberMutationResult, error)
 	current  func(context.Context, workforce.UserID) (workforce.Member, error)
 	member   func(context.Context, workforce.MemberID) (workforce.Member, error)
+	list     func(context.Context, workforce.MemberFilters) (workforce.MemberPage, error)
+	listArms func(context.Context, workforce.MemberID) ([]workforce.ArmMembership, error)
+	assign   func(context.Context, workforce.AssignArmInput) (workforce.ArmMembershipMutationResult, error)
+	endArm   func(context.Context, workforce.EndArmInput) (workforce.ArmMembershipMutationResult, error)
 	activate func(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error)
+	reactive func(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error)
 	suspend  func(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error)
 	offboard func(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error)
 }
@@ -212,7 +221,22 @@ func completeWorkforceLifecycleStub() *workforceLifecycleStub {
 		member: func(context.Context, workforce.MemberID) (workforce.Member, error) {
 			return memberForAccess(testMemberID, workforce.UserID(testUserID), workforce.MemberStatusActive, 2), nil
 		},
+		list: func(context.Context, workforce.MemberFilters) (workforce.MemberPage, error) {
+			return workforce.MemberPage{}, nil
+		},
+		listArms: func(context.Context, workforce.MemberID) ([]workforce.ArmMembership, error) {
+			return []workforce.ArmMembership{}, nil
+		},
+		assign: func(context.Context, workforce.AssignArmInput) (workforce.ArmMembershipMutationResult, error) {
+			return workforce.ArmMembershipMutationResult{}, nil
+		},
+		endArm: func(context.Context, workforce.EndArmInput) (workforce.ArmMembershipMutationResult, error) {
+			return workforce.ArmMembershipMutationResult{}, nil
+		},
 		activate: func(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error) {
+			return workforce.MemberTransitionResult{}, nil
+		},
+		reactive: func(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error) {
 			return workforce.MemberTransitionResult{}, nil
 		},
 		suspend: func(context.Context, workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error) {
@@ -236,8 +260,28 @@ func (stub *workforceLifecycleStub) Member(ctx context.Context, id workforce.Mem
 	return stub.member(ctx, id)
 }
 
+func (stub *workforceLifecycleStub) ListMembers(ctx context.Context, filters workforce.MemberFilters) (workforce.MemberPage, error) {
+	return stub.list(ctx, filters)
+}
+
+func (stub *workforceLifecycleStub) ListArmMemberships(ctx context.Context, id workforce.MemberID) ([]workforce.ArmMembership, error) {
+	return stub.listArms(ctx, id)
+}
+
+func (stub *workforceLifecycleStub) AssignArm(ctx context.Context, input workforce.AssignArmInput) (workforce.ArmMembershipMutationResult, error) {
+	return stub.assign(ctx, input)
+}
+
+func (stub *workforceLifecycleStub) EndArm(ctx context.Context, input workforce.EndArmInput) (workforce.ArmMembershipMutationResult, error) {
+	return stub.endArm(ctx, input)
+}
+
 func (stub *workforceLifecycleStub) Activate(ctx context.Context, input workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error) {
 	return stub.activate(ctx, input)
+}
+
+func (stub *workforceLifecycleStub) Reactivate(ctx context.Context, input workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error) {
+	return stub.reactive(ctx, input)
 }
 
 func (stub *workforceLifecycleStub) Suspend(ctx context.Context, input workforce.ChangeMemberStatusInput) (workforce.MemberTransitionResult, error) {

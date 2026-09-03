@@ -434,6 +434,10 @@ func (api *IdentityAPI) issueInvitation(w http.ResponseWriter, r *http.Request) 
 	if !decodeIdentityJSON(w, r, &request) {
 		return
 	}
+	if request.Target == identity.InvitationTargetWorkforceMember {
+		WriteError(w, http.StatusBadRequest, APIError{Code: "VALIDATION_FAILED", Message: "The request is invalid."})
+		return
+	}
 	if !api.deliveryReady(w, r, "invitation_delivery_ready") {
 		api.observeSecurity(r, identity.SecurityOperationInvitationIssue, identity.SecurityReasonInvitationIssued, ErrIdentityDeliveryOffline, "actor_id", principal.UserID)
 		return
@@ -479,6 +483,7 @@ func (api *IdentityAPI) acceptInvitation(w http.ResponseWriter, r *http.Request)
 	defer clear(password)
 	user, err := api.invitations.Accept(r.Context(), identity.AcceptInvitationInput{
 		Token: token, Password: password,
+		ExcludedTarget: identity.InvitationTargetWorkforceMember,
 	})
 	token = ""
 	if err != nil {

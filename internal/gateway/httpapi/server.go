@@ -47,6 +47,7 @@ type serverConfig struct {
 	contentAPI      *ContentAPI
 	blogAPI         *BlogAPI
 	consultingAPI   *ConsultingAPI
+	workforceAPI    *WorkforceAPI
 }
 
 func WithIdentityAPI(api *IdentityAPI) Option {
@@ -73,6 +74,10 @@ func WithBlogAPI(api *BlogAPI) Option {
 
 func WithConsultingAPI(api *ConsultingAPI) Option {
 	return func(config *serverConfig) { config.consultingAPI = api }
+}
+
+func WithWorkforceAPI(api *WorkforceAPI) Option {
+	return func(config *serverConfig) { config.workforceAPI = api }
 }
 
 func WithDependencies(dependencies ...DependencyCheck) Option {
@@ -157,6 +162,11 @@ func NewServer(
 	if config.consultingAPI != nil {
 		if err := config.consultingAPI.Register(mux); err != nil {
 			logger.Error("Consulting routes unavailable", "error", err)
+		}
+	}
+	if config.workforceAPI != nil {
+		if err := config.workforceAPI.Register(mux); err != nil {
+			logger.Error("Workforce routes unavailable", "error", err)
 		}
 	}
 	mux.HandleFunc("/", notFound)

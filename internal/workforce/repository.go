@@ -39,6 +39,20 @@ type MemberTransitionResult struct {
 	StaffAccessRevocationDue bool
 }
 
+type MemberFilters struct {
+	Status       *MemberStatus
+	Relationship *RelationshipKind
+	Limit        int
+	Offset       int
+}
+
+type MemberPage struct {
+	Items  []Member
+	Total  int
+	Limit  int
+	Offset int
+}
+
 type ArmMembershipMutationResult struct {
 	Membership ArmMembership
 	Replayed   bool
@@ -49,6 +63,7 @@ type Store interface {
 	CreateMember(context.Context, Member) (MemberMutationResult, error)
 	Member(context.Context, MemberID) (Member, error)
 	CurrentMemberByUser(context.Context, UserID) (Member, error)
+	ListMembers(context.Context, MemberFilters) (MemberPage, error)
 	TransitionMember(context.Context, MemberID, int64, MemberStatus, time.Time) (MemberTransitionResult, error)
 	CreateArmMembership(context.Context, ArmMembership) (ArmMembershipMutationResult, error)
 	ArmMembership(context.Context, ArmMembershipID) (ArmMembership, error)
@@ -152,6 +167,46 @@ func (store *PostgreSQLStore) CurrentMemberByUser(ctx context.Context, userID Us
 		return Member{}, repositoryError("load current member", err)
 	}
 	return value, nil
+}
+
+func (store *PostgreSQLStore) ListMembers(ctx context.Context, filters MemberFilters) (MemberPage, error) {
+	if store == nil || store.db == nil {
+		return MemberPage{}, ErrUnavailable
+	}
+	status, relationship := "", ""
+	if filters.Status != nil {
+		status = string(*filters.Status)
+	}
+	if filters.Relationship != nil {
+		relationship = string(*filters.Relationship)
+	}
+	page := MemberPage{Items: make([]Member, 0), Limit: filters.Limit, Offset: filters.Offset}
+	if err := store.db.QueryRow(ctx, `SELECT COUNT(*) FROM workforce.members
+		WHERE ($1='' OR status=$1) AND ($2='' OR relationship_kind=$2)`,
+		status, relationship,
+	).Scan(&page.Total); err != nil {
+		return MemberPage{}, repositoryError("count members", err)
+	}
+	rows, err := store.db.Query(ctx, `SELECT `+memberProjection+` FROM workforce.members
+		WHERE ($1='' OR status=$1) AND ($2='' OR relationship_kind=$2)
+		ORDER BY created_at DESC,id LIMIT $3 OFFSET $4`,
+		status, relationship, filters.Limit, filters.Offset,
+	)
+	if err != nil {
+		return MemberPage{}, repositoryError("list members", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		member, scanErr := scanMember(rows)
+		if scanErr != nil {
+			return MemberPage{}, repositoryError("list members", scanErr)
+		}
+		page.Items = append(page.Items, member)
+	}
+	if err := rows.Err(); err != nil {
+		return MemberPage{}, repositoryError("list members", err)
+	}
+	return page, nil
 }
 
 func (store *PostgreSQLStore) TransitionMember(

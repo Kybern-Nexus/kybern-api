@@ -222,3 +222,35 @@ Invitation, grant, and revocation writes enqueue identifier-only security audit
 records in the same transaction as their Identity state. The catalog contains
 no CMP role, client, organization, project, or resource assignment; concrete
 CMP authorization remains owned by the separate CMP product.
+
+## Gateway administration contract
+
+WFM-006 exposes Workforce administration only through the API Gateway. Reads
+require `workforce.member.read`; lifecycle changes require
+`workforce.member.manage`; business-arm changes require
+`workforce.arm_membership.manage`; and application-entry administration keeps
+the existing `workforce.application_access.manage` check. Staff invitation
+issuance retains the separate `workforce.member.invite` permission. Every
+protected mutation also passes the shared session, trusted-origin, and
+session-bound CSRF middleware before orchestration runs.
+
+Member and arm-history reads are bounded and return Workforce lifecycle facts
+plus the stable Identity user ID. They do not join or serialize an email,
+credential, session, password, token, or Identity storage model. Application
+access responses identify only the namespaced role and permission catalog keys
+associated with the auditable grant. A grant is coarse application entry: the
+HTTP surface has no organization, client, project, environment, or assignment
+parameter that could be mistaken for independently owned product authority.
+
+The public Workforce invitation acceptance route is deliberately distinct
+from the existing administrator/instructor acceptance route. Each flow applies
+an invitation-target constraint, preventing a token from being consumed by the
+wrong orchestration path. Issuance succeeds only after the configured delivery
+adapter accepts the one-time token; neither an issuance response nor an
+operational log contains the token or invitee email.
+
+All responses use the shared Gateway envelopes, pagination metadata, no-store
+policy, CORS policy, and stable error codes. Optimistic conflicts use
+`WORKFORCE_CONFLICT`, while impossible lifecycle moves use the distinguishable
+`WORKFORCE_INVALID_TRANSITION`; this lets clients decide whether to refresh or
+correct the requested action without parsing PostgreSQL or Go errors.
