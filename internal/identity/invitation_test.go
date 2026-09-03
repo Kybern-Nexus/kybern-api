@@ -85,6 +85,34 @@ func TestInvitationIssueRejectsUnauthorizedAndDuplicateAccounts(t *testing.T) {
 	}
 }
 
+func TestStaffInvitationUsesRetrySafeStoreAndNamespacedPermission(t *testing.T) {
+	now := testTime()
+	role := testRole(now)
+	role.Key = PrivilegedRoleWorkforceMember
+	base := &invitationStoreStub{role: role}
+	store := &staffInvitationStoreStub{invitationStoreStub: base}
+	authorizer := &invitationAuthorizerStub{allowed: true}
+	service := newInvitationServiceForTest(
+		t, store, authorizer, &passwordEngineStub{},
+		&sequenceIDGenerator{ids: []string{invitationTestUserID, invitationTestSecretID}},
+		&invitationTokenGeneratorStub{token: invitationTestToken()},
+		&fixedAuthenticationClock{now: now},
+	)
+	created, err := service.Issue(context.Background(), IssueInvitationInput{
+		InvitedBy: testUserID, Email: "engineer@example.com",
+		Target: InvitationTargetWorkforceMember,
+	})
+	if err != nil {
+		t.Fatalf("Issue() staff error = %v", err)
+	}
+	if authorizer.permission != PermissionInviteWorkforceMember ||
+		base.roleKey != PrivilegedRoleWorkforceMember || store.staffCreateCalls != 1 ||
+		base.createCalls != 0 || created.Role.Key != PrivilegedRoleWorkforceMember {
+		t.Fatalf("staff issue routing = permission %q role %q calls %d/%d result %+v",
+			authorizer.permission, base.roleKey, store.staffCreateCalls, base.createCalls, created)
+	}
+}
+
 func TestInvitationAcceptCreatesForcedChangeCredentialAndRole(t *testing.T) {
 	now := testTime().Add(time.Hour)
 	token := invitationTestToken()
@@ -161,6 +189,50 @@ func TestInvitationAcceptUsesGenericTokenRejection(t *testing.T) {
 		if !errors.Is(err, ErrInvalidInvitation) {
 			t.Errorf("Accept(%q) error = %v", token, err)
 		}
+	}
+}
+
+func TestStaffInvitationAcceptanceConstrainsTargetAndReplaysConsumedToken(t *testing.T) {
+	now := testTime().Add(time.Hour)
+	token := invitationTestToken()
+	digest, err := token.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := NewUser(invitationTestUserID, "engineer@example.com", now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	active.Status = UserStatusActive
+	active.StatusChangedAt = now
+	active.UpdatedAt = now
+	store := &staffInvitationStoreStub{
+		invitationStoreStub: &invitationStoreStub{findErr: ErrOneTimeSecretNotUsable},
+		acceptedStaff:       active,
+	}
+	service := newInvitationServiceForTest(
+		t, store, &invitationAuthorizerStub{allowed: true}, &passwordEngineStub{},
+		&sequenceIDGenerator{}, &invitationTokenGeneratorStub{token: token},
+		&fixedAuthenticationClock{now: now},
+	)
+	replayed, err := service.Accept(context.Background(), AcceptInvitationInput{
+		Token: token.Encoded(), Password: []byte("violet-harbor-planet-92"),
+		Target: InvitationTargetWorkforceMember,
+	})
+	if err != nil || replayed.ID != active.ID || store.acceptedDigest != digest {
+		t.Fatalf("consumed staff replay/error/digest = %+v/%v/%v", replayed, err, store.acceptedDigest)
+	}
+
+	role := testRole(now.Add(-time.Hour))
+	role.Key = PrivilegedRoleInstructor
+	store.findErr = nil
+	store.pending = PendingInvitation{Role: role}
+	_, err = service.Accept(context.Background(), AcceptInvitationInput{
+		Token: token.Encoded(), Password: []byte("violet-harbor-planet-92"),
+		Target: InvitationTargetWorkforceMember,
+	})
+	if !errors.Is(err, ErrInvalidInvitation) {
+		t.Fatalf("cross-flow invitation error = %v", err)
 	}
 }
 
@@ -269,6 +341,40 @@ type invitationStoreStub struct {
 	acceptErr    error
 	revokeErr    error
 	revokedID    OneTimeSecretID
+}
+
+type staffInvitationStoreStub struct {
+	*invitationStoreStub
+	staffCreateCalls int
+	acceptedStaff    User
+	acceptedStaffErr error
+	acceptedDigest   SecretDigest
+}
+
+func (store *staffInvitationStoreStub) CreateOrReplaceStaffInvitation(
+	_ context.Context,
+	user User,
+	secret OneTimeSecret,
+	invitation Invitation,
+) (CreatedInvitation, error) {
+	store.staffCreateCalls++
+	store.createdUser = user
+	store.secret = secret
+	store.invitation = invitation
+	if store.createErr != nil {
+		return CreatedInvitation{}, store.createErr
+	}
+	return CreatedInvitation{
+		User: user, Role: store.role, Secret: secret, Invitation: invitation,
+	}, nil
+}
+
+func (store *staffInvitationStoreStub) FindAcceptedStaffInvitation(
+	_ context.Context,
+	digest SecretDigest,
+) (User, error) {
+	store.acceptedDigest = digest
+	return store.acceptedStaff, store.acceptedStaffErr
 }
 
 func (store *invitationStoreStub) FindInvitableRole(

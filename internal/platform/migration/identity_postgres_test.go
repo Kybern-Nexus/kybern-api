@@ -87,6 +87,14 @@ func assertIdentityTables(
 		wantTables = append(wantTables, "password_setups")
 		slices.Sort(wantTables)
 	}
+	var staffApplicationAccessExists bool
+	if err := database.QueryRow(ctx, `SELECT to_regclass('auth.staff_application_access_grants') IS NOT NULL`).Scan(&staffApplicationAccessExists); err != nil {
+		t.Fatalf("query staff application-access table presence: %v", err)
+	}
+	if staffApplicationAccessExists {
+		wantTables = append(wantTables, "staff_application_access_grants")
+		slices.Sort(wantTables)
+	}
 	rows, err := database.Query(
 		ctx,
 		`SELECT table_name

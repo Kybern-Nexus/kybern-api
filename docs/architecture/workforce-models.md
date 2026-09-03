@@ -179,7 +179,7 @@ Offboarding ends every current arm membership in the same Workforce database
 transaction as the terminal member transition. Suspension retains arm history
 but makes the member ineligible for staff entry. Both operations return
 `StaffAccessRevocationDue=true`; this is the explicit application-layer signal
-that WFM-005 will use to remove staff-only Identity authority. The repository
+that WFM-005 uses to remove staff-only Identity authority. The repository
 does not itself write authorization state, so cross-module convergence remains
 an orchestration responsibility.
 
@@ -188,3 +188,37 @@ versions are represented by stable typed errors. Unexpected PostgreSQL details
 are mapped to `ErrUnavailable` before they cross the Workforce boundary. Logs,
 metrics, and versioned outbox events are intentionally completed in WFM-007,
 when actor and causation context are available.
+
+## Staff invitation and application-access boundary
+
+WFM-005 composes Identity and Workforce through narrow ports in
+`internal/orchestration/workforceaccess`; neither module imports the other's
+repository. An active Workforce administrator with the explicit
+`workforce.member.invite` permission can issue a `workforce.member`
+invitation. That baseline role identifies workforce onboarding provenance but
+contains no product permission. Reissuing an invitation for the same pending
+email retains the stable Identity user and Workforce member, revokes the older
+one-time secret, and makes only the newest token usable. Acceptance is
+target-constrained and retry-safe, so a consumed token can finish activation
+after a transient cross-module failure without creating a second account or
+member.
+
+Coarse application access is an Identity-owned role assignment accompanied by
+an `auth.staff_application_access_grants` ledger record. A grant is valid only
+when the selected namespaced role actually contains the requested namespaced
+permission. The orchestration layer checks that both administrator and subject
+have active Workforce relationships, then rechecks the subject after the grant;
+if the relationship changed concurrently, it revokes the new grant before
+returning denial.
+
+Runtime entry is the intersection of an active Workforce member and the
+explicit Identity permission. Suspension or offboarding changes Workforce
+state first, which makes denial immediate, and then revokes every role
+assignment tracked by the staff-access ledger. The Identity user and unrelated
+roles remain intact. A failed cleanup returns `ErrConvergencePending` so the
+caller can retry while the Workforce status continues to fail closed.
+
+Invitation, grant, and revocation writes enqueue identifier-only security audit
+records in the same transaction as their Identity state. The catalog contains
+no CMP role, client, organization, project, or resource assignment; concrete
+CMP authorization remains owned by the separate CMP product.
