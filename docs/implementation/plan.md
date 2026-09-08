@@ -253,8 +253,8 @@ Goal: prove repeatable, reconciled migration before production cutover.
 
 | ID | Task | Status |
 |---|---|---|
-| MIG-001 | Complete field-level V1-to-V2 mappings | IN PROGRESS |
-| MIG-002 | Implement legacy-ID mapping storage | TODO |
+| MIG-001 | Complete field-level V1-to-V2 mappings | DONE |
+| MIG-002 | Implement legacy-ID mapping storage | IN PROGRESS |
 | MIG-003 | Build repeatable extract/transform/load tooling | TODO |
 | MIG-004 | Build financial reconciliation reports | TODO |
 | MIG-005 | Build media migration and validation manifest | TODO |
@@ -328,6 +328,6 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
-Current task: **MIG-001 — Complete field-level V1-to-V2 mappings**
+Current task: **MIG-002 — Implement legacy-ID mapping storage**
 
-Next queued task: **MIG-002 — Implement legacy-ID mapping storage**
+Next queued task: **MIG-003 — Build repeatable extract/transform/load tooling**
