@@ -1,0 +1,113 @@
+// import-v1 runs explicitly scoped, reviewed V1 migration rehearsals.
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/v1import"
+)
+
+const usage = `Usage:
+  import-v1 inspect
+  import-v1 validate CONFIG.json SIGNATURE.base64
+  import-v1 apply CONFIG.json SIGNATURE.base64
+
+Implemented scope: consulting_contacts (rehearsal only).
+inspect reads V1 and prints a count/checksum for review.
+validate verifies the signed snapshot and actor without target writes.
+apply atomically imports or replays the reviewed contacts stage.
+
+Environment:
+  KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
+  KYBERN_IMPORT_DATABASE_URL   Migrated rehearsal target connection
+  KYBERN_IMPORT_REVIEW_KEY     Trusted Ed25519 public key (base64)
+
+This command does not perform a full V1 migration or production cutover.
+`
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+}
+
+func run(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprint(out, usage)
+		return 0
+	}
+	if len(args) == 1 && args[0] == "inspect" {
+		snapshot, err := v1import.Inspect(ctx, env("KYBERN_V1_DATABASE_URL"))
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		if json.NewEncoder(out).Encode(snapshot) != nil {
+			return 1
+		}
+		return 0
+	}
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply") {
+		fmt.Fprint(diagnostics, usage)
+		return 2
+	}
+	raw, err := readBounded(args[1], v1import.MaxConfigBytes)
+	if err != nil {
+		fmt.Fprintln(diagnostics, "cannot read bounded configuration")
+		return 2
+	}
+	signed, err := readBounded(args[2], 256)
+	if err != nil {
+		fmt.Fprintln(diagnostics, "cannot read bounded signature")
+		return 2
+	}
+	signature, err := base64.StdEncoding.DecodeString(string(signed))
+	if err != nil {
+		fmt.Fprintln(diagnostics, "invalid signature encoding")
+		return 2
+	}
+	key, err := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_REVIEW_KEY"))
+	if err != nil {
+		fmt.Fprintln(diagnostics, "invalid review key encoding")
+		return 2
+	}
+	config, err := v1import.VerifyConfig(raw, signature, ed25519.PublicKey(key), time.Now())
+	if err != nil {
+		fmt.Fprintln(diagnostics, err)
+		return 2
+	}
+	report, err := v1import.Run(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"), args[0] == "apply")
+	if json.NewEncoder(out).Encode(report) != nil {
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintln(diagnostics, err)
+		return 1
+	}
+	return 0
+}
+
+func readBounded(path string, limit int) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit+1)))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit {
+		return nil, io.ErrShortBuffer
+	}
+	return data, nil
+}

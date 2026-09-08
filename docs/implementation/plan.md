@@ -254,8 +254,8 @@ Goal: prove repeatable, reconciled migration before production cutover.
 | ID | Task | Status |
 |---|---|---|
 | MIG-001 | Complete field-level V1-to-V2 mappings | DONE |
-| MIG-002 | Implement legacy-ID mapping storage | IN PROGRESS |
-| MIG-003 | Build repeatable extract/transform/load tooling | TODO |
+| MIG-002 | Implement legacy-ID mapping storage | DONE |
+| MIG-003 | Build repeatable extract/transform/load tooling | IN PROGRESS |
 | MIG-004 | Build financial reconciliation reports | TODO |
 | MIG-005 | Build media migration and validation manifest | TODO |
 | MIG-006 | Create sanitized rehearsal snapshot | TODO |
@@ -328,6 +328,10 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
-Current task: **MIG-002 — Implement legacy-ID mapping storage**
+Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Next queued task: **MIG-003 — Build repeatable extract/transform/load tooling**
+Current increment: **Signed rehearsal runner and Consulting contacts adapter**.
+Identity, Academy, Billing, Content, Workforce, archive, and media adapters
+remain part of MIG-003; a contacts-only success is not a completed migration.
+
+Next queued task after MIG-003: **MIG-004 — Build financial reconciliation reports**

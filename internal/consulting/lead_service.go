@@ -40,30 +40,9 @@ func (service *LeadService) Submit(ctx context.Context, input SubmitLeadInput) (
 	if service == nil {
 		return SubmitLeadResult{}, ErrUnavailable
 	}
-	normalized, err := normalizeLeadInput(input)
+	lead, err := NewLead(LeadID(service.ids.NewID()), input, service.clock.Now().UTC())
 	if err != nil {
 		return SubmitLeadResult{}, err
-	}
-	normalizedEmail, err := normalizeEmail(normalized.Email)
-	if err != nil {
-		return SubmitLeadResult{}, err
-	}
-	payloadDigest, err := leadPayloadDigest(normalized, normalizedEmail)
-	if err != nil {
-		return SubmitLeadResult{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	now := service.clock.Now().UTC()
-	if now.IsZero() {
-		return SubmitLeadResult{}, ErrUnavailable
-	}
-	lead := Lead{
-		ID: LeadID(service.ids.NewID()), FirstName: normalized.FirstName, LastName: normalized.LastName,
-		Email: normalized.Email, NormalizedEmail: normalizedEmail, Company: normalized.Company, Role: normalized.Role,
-		Message: normalized.Message, Status: LeadStatusNew, Submission: normalized.Submission, Payload: payloadDigest,
-		Version: 1, SubmittedAt: now, UpdatedAt: now,
-	}
-	if err := validateLeadID(lead.ID); err != nil {
-		return SubmitLeadResult{}, fmt.Errorf("%w: generated identifier is invalid", ErrUnavailable)
 	}
 	result, err := service.store.CaptureLead(ctx, lead)
 	if err != nil {
@@ -73,6 +52,37 @@ func (service *LeadService) Submit(ctx context.Context, input SubmitLeadInput) (
 		return SubmitLeadResult{}, fmt.Errorf("%w: capture lead", ErrUnavailable)
 	}
 	return result, nil
+}
+
+// NewLead applies the same intake rules to live submissions and historical imports.
+// Callers supply the event time so an import can preserve the source timestamp.
+func NewLead(id LeadID, input SubmitLeadInput, submittedAt time.Time) (Lead, error) {
+	normalized, err := normalizeLeadInput(input)
+	if err != nil {
+		return Lead{}, err
+	}
+	normalizedEmail, err := normalizeEmail(normalized.Email)
+	if err != nil {
+		return Lead{}, err
+	}
+	payloadDigest, err := leadPayloadDigest(normalized, normalizedEmail)
+	if err != nil {
+		return Lead{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	now := submittedAt.UTC()
+	if now.IsZero() {
+		return Lead{}, ErrUnavailable
+	}
+	lead := Lead{
+		ID: id, FirstName: normalized.FirstName, LastName: normalized.LastName,
+		Email: normalized.Email, NormalizedEmail: normalizedEmail, Company: normalized.Company, Role: normalized.Role,
+		Message: normalized.Message, Status: LeadStatusNew, Submission: normalized.Submission, Payload: payloadDigest,
+		Version: 1, SubmittedAt: now, UpdatedAt: now,
+	}
+	if err := validateLeadID(lead.ID); err != nil {
+		return Lead{}, fmt.Errorf("%w: generated identifier is invalid", ErrUnavailable)
+	}
+	return lead, nil
 }
 
 type randomIDGenerator struct{}
