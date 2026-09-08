@@ -87,6 +87,9 @@ inside ETL binaries.
   legacy row may never silently point at two V2 rows of the same entity type.
 - Re-running a completed step must resolve the same target IDs and make no
   duplicate records.
+- The concrete registry schema, conflict behavior, immutability rules, and
+  privacy constraints are defined in
+  [Legacy-ID mapping storage](legacy-id-mappings.md).
 
 ### Text, timestamps, URLs, and JSON
 
