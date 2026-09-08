@@ -33,6 +33,15 @@ Modules must not:
 boundaries. It may depend on module application ports and immutable event DTOs,
 but owns no tables or domain entities and cannot bypass an owning use case.
 
+`internal/orchestration/v1import` is a scoped historical-import coordinator.
+It reads the pinned V1 snapshot, obtains actor authorization through Identity,
+and calls Consulting's validated historical intake boundary. Consulting owns
+the target SQL and shares its intake constructor with live submissions. The
+coordinator writes only platform legacy-ID mappings and commits each mapping
+with its domain record in one transaction. Historical imports do not publish
+live enquiry notifications. No other module's ETL adapter is implemented yet;
+see [the importer contract](../migration/import-runner.md).
+
 The initial paid-enrollment handler consumes
 `billing.payment.received.v1`, acknowledges partial payments without granting
 access, and for a fully paid Academy application converges these idempotent

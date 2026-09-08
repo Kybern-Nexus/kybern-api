@@ -9,6 +9,11 @@ ENROLLMENT_E2E_TEST_DATABASE_URL ?= $(MIGRATION_TEST_DATABASE_URL)
 OPENAPI_FORMAT ?= text
 V1_MAPPING_TEST_DATABASE_URL ?=
 
+.PHONY: test-import-v1
+
+test-import-v1:
+	TEST_DATABASE_URL='$(MIGRATION_TEST_DATABASE_URL)' go test -race -count=1 -run 'AgainstPostgreSQL$$' -v ./internal/orchestration/v1import
+
 build:
 	go build ./cmd/...
 

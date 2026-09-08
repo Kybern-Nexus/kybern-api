@@ -1,0 +1,156 @@
+// Package v1import coordinates reviewed V1 imports through domain-owned models.
+// Only the independent Consulting contacts rehearsal stage is implemented yet.
+package v1import
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"time"
+
+	migrationdocs "github.com/Kybern-Nexus/kybern-api/docs/migration"
+	"github.com/google/uuid"
+)
+
+const Scope = "consulting_contacts"
+const MaxConfigBytes = 16384
+
+var (
+	ErrConfig      = errors.New("invalid or untrusted import configuration")
+	ErrSource      = errors.New("source schema or snapshot does not match reviewed configuration")
+	ErrTarget      = errors.New("target must be a migrated rehearsal database with an authorized actor")
+	ErrInvalidRow  = errors.New("source contains invalid contacts; import blocked")
+	ErrConflict    = errors.New("imported lead or identifier conflicts with stored state")
+	ErrBusy        = errors.New("another contacts import is running")
+	ErrUnavailable = errors.New("import dependency unavailable")
+)
+
+type Config struct {
+	Version        int       `json:"version"`
+	Scope          string    `json:"scope"`
+	RunID          string    `json:"run_id"`
+	Namespace      string    `json:"namespace"`
+	ActorID        string    `json:"actor_id"`
+	SourceCommit   string    `json:"source_commit"`
+	MigrationTree  string    `json:"migration_tree"`
+	SourceDatabase string    `json:"source_database"`
+	TargetDatabase string    `json:"target_database"`
+	CutoverAt      time.Time `json:"cutover_at"`
+	ExpiresAt      time.Time `json:"expires_at"`
+	SourceRows     int64     `json:"source_rows"`
+	SourceSHA256   string    `json:"source_sha256"`
+}
+
+// VerifiedConfig can only be constructed by checking the exact signed bytes.
+// The trusted key is supplied separately by the operator, never by the config.
+type VerifiedConfig struct {
+	config   Config
+	verified bool
+}
+
+func VerifyConfig(raw, signature []byte, key ed25519.PublicKey, now time.Time) (VerifiedConfig, error) {
+	if len(raw) == 0 || len(raw) > MaxConfigBytes || len(key) != ed25519.PublicKeySize ||
+		len(signature) != ed25519.SignatureSize || !ed25519.Verify(key, raw, signature) {
+		return VerifiedConfig{}, ErrConfig
+	}
+	var config Config
+	if !uniqueFields(raw) {
+		return VerifiedConfig{}, ErrConfig
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil {
+		return VerifiedConfig{}, ErrConfig
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return VerifiedConfig{}, ErrConfig
+	}
+	if err := config.validate(now); err != nil {
+		return VerifiedConfig{}, err
+	}
+	return VerifiedConfig{config: config, verified: true}, nil
+}
+
+// Reject duplicate top-level fields so a reviewer cannot see a different
+// run/target/expiry than the value the JSON decoder ultimately consumes.
+func uniqueFields(raw []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	opening, err := decoder.Token()
+	if err != nil || opening != json.Delim('{') {
+		return false
+	}
+	seen := make(map[string]bool)
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		key, ok := token.(string)
+		if !ok || key != strings.ToLower(key) || seen[key] {
+			return false
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return false
+		}
+	}
+	closing, err := decoder.Token()
+	return err == nil && closing == json.Delim('}')
+}
+
+func (config Config) validate(now time.Time) error {
+	manifest := sourceManifest()
+	digest, err := hex.DecodeString(config.SourceSHA256)
+	if config.Version != 1 || config.Scope != Scope || !canonicalUUID(config.RunID) ||
+		!canonicalUUID(config.Namespace) || !canonicalUUID(config.ActorID) ||
+		config.SourceCommit != manifest.Commit || config.MigrationTree != manifest.MigrationTree ||
+		!validDatabaseName(config.SourceDatabase) || !rehearsalDatabase(config.TargetDatabase) ||
+		config.SourceDatabase == config.TargetDatabase || config.CutoverAt.IsZero() ||
+		now.IsZero() || !config.ExpiresAt.After(now) || config.ExpiresAt.Before(config.CutoverAt) ||
+		config.SourceRows < 0 || err != nil || len(digest) != 32 ||
+		hex.EncodeToString(digest) != config.SourceSHA256 {
+		return ErrConfig
+	}
+	return nil
+}
+
+func canonicalUUID(value string) bool {
+	id, err := uuid.Parse(value)
+	return err == nil && id != uuid.Nil && id.String() == value
+}
+
+func validDatabaseName(value string) bool {
+	if len(value) == 0 || len(value) > 63 {
+		return false
+	}
+	for _, c := range value {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func rehearsalDatabase(value string) bool {
+	return validDatabaseName(value) && (strings.HasPrefix(value, "kybern_rehearsal_") || strings.HasPrefix(value, "kybern_test_"))
+}
+
+type manifest struct {
+	Commit        string              `json:"commit"`
+	MigrationTree string              `json:"migration_tree"`
+	Version       int                 `json:"materialized_version"`
+	Tables        map[string][]string `json:"tables"`
+}
+
+func sourceManifest() manifest {
+	var value manifest
+	if err := json.Unmarshal(migrationdocs.V1SchemaManifest, &value); err != nil {
+		panic("invalid embedded V1 inventory")
+	}
+	return value
+}
