@@ -2,9 +2,11 @@
 
 ## Purpose
 
-This document establishes initial ownership for the implemented V1 platform.
-Detailed field mappings and transformation rules will be added before migration
-code is written.
+This document establishes capability ownership for the implemented V1 platform.
+The pinned source inventory and complete field-level rules are defined in the
+[V1-to-V2 field mapping contract](v1-to-v2-field-mapping.md) and its
+[machine-readable field map](v1-to-v2-field-map.tsv). Migration code must use
+those reviewed rules rather than infer transformations from this summary.
 
 | V1 capability | V2 owner | Migration note |
 |---|---|---|

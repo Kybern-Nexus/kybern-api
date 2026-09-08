@@ -1,0 +1,244 @@
+source_table	source_column	action	v2_target	rule
+alumni_profiles	id	reference	legacy_id_map;academy.alumni_profiles.id	Generate the V2 UUID once and resolve it through MIG-002; create a published profile only after the exact imported capstone has an approved review and graduation.
+alumni_profiles	student_id	reference	academy.alumni_profiles.user_id;academy.alumni_profiles.enrollment_id	Resolve the V1 student to the imported Identity user and exact Academy enrollment; quarantine an orphan.
+alumni_profiles	slug	map	academy.alumni_profiles.slug	Lowercase and validate the public slug; quarantine collisions or invalid slugs instead of silently renaming public URLs.
+alumni_profiles	cohort_name	reconcile	academy.alumni_profiles.cohort_name	Compare with the canonical mapped cohort name and store the canonical value; report any mismatch.
+alumni_profiles	linkedin_url	map	academy.alumni_profiles.linkedin_url	Trim and keep only a safe HTTPS URL; use an empty value and record a discrepancy when invalid.
+alumni_profiles	github_url	map	academy.alumni_profiles.github_url	Trim and keep only a safe HTTPS URL; use an empty value and record a discrepancy when invalid.
+alumni_profiles	created_at	map	academy.alumni_profiles.created_at;academy.alumni_profiles.updated_at	Preserve the trustworthy timestamp; use the run timestamp only for null values and report every fallback.
+assignments	id	reference	legacy_id_map;academy.assignment_submissions.id	Map this V1 submission identity to one V2 assignment submission; V2 assignment definitions are synthesized per curriculum week.
+assignments	student_id	reference	academy.assignment_submissions.user_id;academy.assignment_submissions.enrollment_id	Resolve through the V1 student mapping and require an enrollment in the same mapped course.
+assignments	week_id	reference	academy.assignment_submissions.assignment_id	Resolve to the single synthesized V2 assignment for the mapped curriculum week; quarantine missing or ambiguous definitions.
+assignments	github_url	map	academy.assignment_submission_revisions.repository_url	Trim and validate as safe HTTPS without credentials or fragments; quarantine a nonempty invalid URL.
+assignments	status	map	academy.assignment_submissions.status;academy.assignment_grades.outcome	Map pending, passed, and failed case-insensitively; quarantine unknown values and require a grade for terminal states.
+assignments	admin_feedback	map	academy.assignment_grades.feedback	Trim into the grade when one exists; use the explicit migration provenance text when a terminal V1 result has no feedback.
+assignments	created_at	map	academy.assignment_submissions.submitted_at;academy.assignment_submission_revisions.submitted_at;academy.assignment_submissions.updated_at	Preserve the submission time; use the run timestamp only for null and report the fallback.
+assignments	score	map	academy.assignment_grades.score	Accept 0 through 100 only; require consistency with passed or failed and quarantine out-of-range or contradictory results.
+assignments	submission_file_keys	derive	academy.assignment_submission_files	Defer each nonempty object key to the MIG-005 media manifest; create file rows only after filename, content type, size, and SHA-256 are verified.
+assignments	comment	map	academy.assignment_submission_revisions.comment	Trim and preserve up to the V2 limit; quarantine rather than truncate oversized content.
+audit_logs	id	archive	legacy_audit_archive	Preserve in the access-controlled historical audit export; there is no V2 operational audit-table import.
+audit_logs	actor_id	archive	legacy_audit_archive	Preserve with a best-effort legacy identity reference in the historical export.
+audit_logs	actor_role	archive	legacy_audit_archive	Preserve as historical context only and never grant V2 authority from this value.
+audit_logs	action	archive	legacy_audit_archive	Preserve unchanged in the historical export.
+audit_logs	resource_type	archive	legacy_audit_archive	Preserve unchanged in the historical export.
+audit_logs	resource_id	archive	legacy_audit_archive	Preserve with a best-effort legacy entity reference in the historical export.
+audit_logs	details	archive	legacy_audit_archive	Preserve after secret and credential redaction; reject malformed JSON.
+audit_logs	ip_address	archive	legacy_audit_archive	Preserve only when the approved retention policy permits personal network data; otherwise redact and count it.
+audit_logs	user_agent	archive	legacy_audit_archive	Preserve only when the approved retention policy permits device data; otherwise redact and count it.
+audit_logs	created_at	archive	legacy_audit_archive	Preserve the historical timestamp and report null fallbacks.
+blog_comment_likes	comment_id	reference	content.blog_comment_likes.comment_id	Resolve through the imported V1 blog comment mapping; quarantine orphan likes.
+blog_comment_likes	student_id	derive	content.blog_comment_likes.visitor_digest	Hash the mapped V2 user UUID with the domain-separated migration digest; never expose the source student UUID as a visitor credential.
+blog_comment_likes	created_at	map	content.blog_comment_likes.created_at	Preserve the timestamp; use the parent comment timestamp only when null and report the fallback.
+blog_comments	id	reference	legacy_id_map;content.blog_comments.id	Generate and retain the V2 blog-comment UUID through MIG-002.
+blog_comments	slug	reference	content.blog_comments.post_id	Resolve only against the reviewed V1 MDX post manifest; quarantine comments for unknown slugs.
+blog_comments	display_name	map	content.blog_comments.display_name	Trim and validate the public display name without inventing an Identity association.
+blog_comments	content	map	content.blog_comment_revisions.body	Create immutable revision 1 after trim and bounds validation; do not silently truncate.
+blog_comments	created_at	map	content.blog_comments.created_at;content.blog_comments.updated_at;content.blog_comment_revisions.created_at	Preserve the timestamp; use the run timestamp only for null and report it.
+blog_comments	student_id	map	content.blog_comments.author_user_id;content.blog_comments.author_visitor_digest	Resolve nonnull students to V2 users; for anonymous rows generate a domain-separated deterministic migration digest from the legacy comment identity.
+blog_comments	parent_id	reference	content.blog_comments.parent_id;content.blog_comments.root_id;content.blog_comments.depth	Resolve recursively inside the same post; quarantine cycles, missing parents, cross-post parents, or depth greater than three.
+blog_comments	likes	reconcile	content.blog_comment_likes	Compare the aggregate with imported explicit like rows; archive and report any un-attributable remainder because V2 does not invent liker identities.
+blog_metrics	slug	reference	content.blog_post_metrics.post_id	Resolve only against the reviewed V1 MDX post manifest; quarantine metrics for unknown slugs.
+blog_metrics	views	map	content.blog_post_metrics.views	Import the nonnegative aggregate baseline; do not synthesize viewer receipts and quarantine negative values.
+blog_metrics	likes	map	content.blog_post_metrics.likes	Import the nonnegative aggregate baseline; do not synthesize liker receipts and quarantine negative values.
+break_it_labs	id	reference	legacy_id_map;academy.break_it_labs.id	Generate and retain the V2 lab UUID through MIG-002.
+break_it_labs	title	map	academy.break_it_labs.title	Trim and validate without truncation.
+break_it_labs	scenario	map	academy.break_it_labs.scenario	Trim and validate without truncation.
+break_it_labs	broken_code	map	academy.break_it_labs.broken_artifact	Preserve the complete artifact within V2 bounds.
+break_it_labs	solution_code	map	academy.break_it_labs.official_solution	Preserve the complete official solution within V2 bounds and never expose it through public migration output.
+break_it_labs	status	map	academy.break_it_labs.status	Map active to published and solved or archived to archived; quarantine unknown states.
+break_it_labs	created_at	map	academy.break_it_labs.created_at;academy.break_it_labs.updated_at;academy.break_it_labs.opens_at	Preserve the timestamp; derive closes_at from the reviewed cohort schedule for active labs or the cutover instant for historical labs.
+capstone_projects	id	reference	legacy_id_map;academy.capstones.id	Generate and retain the V2 capstone UUID through MIG-002.
+capstone_projects	student_id	reference	academy.capstones.user_id;academy.capstones.enrollment_id	Resolve to one mapped Identity user and exact enrollment; quarantine orphans or ambiguous enrollments.
+capstone_projects	project_title	map	academy.capstones.title;academy.capstone_revisions.title	Trim into the capstone snapshot and immutable revision 1.
+capstone_projects	description	map	academy.capstones.description;academy.capstone_revisions.description	Trim into the capstone snapshot and immutable revision 1 without truncation.
+capstone_projects	architecture_diagram_url	map	academy.capstones.architecture_diagram_url;academy.capstone_revisions.architecture_diagram_url	Keep a safe HTTPS URL or empty value; record invalid optional URLs.
+capstone_projects	live_demo_url	map	academy.capstones.live_demo_url;academy.capstone_revisions.live_demo_url	Keep a safe HTTPS URL or empty value; record invalid optional URLs.
+capstone_projects	repo_url	map	academy.capstones.repository_url;academy.capstone_revisions.repository_url	Require a safe HTTPS repository URL; quarantine the capstone when absent or invalid because V2 requires it.
+capstone_projects	status	map	academy.capstones.status;academy.capstone_reviews.decision;academy.graduations	Map pending to submitted, needs_revision to changes_requested, and approved to approved plus graduation; quarantine unknown states.
+capstone_projects	created_at	map	academy.capstones.created_at;academy.capstone_revisions.submitted_at	Preserve as creation and first submission time; review and approval time comes from an unambiguous audit event or the reported cutover fallback.
+capstone_projects	feedback	map	academy.capstone_reviews.feedback	Preserve reviewed feedback; changes_requested requires nonempty feedback and is quarantined if none can be recovered.
+class_sessions	id	reference	legacy_id_map;academy.class_sessions.id	Generate and retain the V2 class-session UUID through MIG-002.
+class_sessions	cohort_week_id	reference	academy.class_sessions.curriculum_week_id;academy.class_sessions.curriculum_version_id;academy.class_sessions.course_id	Resolve the mapped curriculum week and its exact published course and curriculum version.
+class_sessions	title	map	academy.class_sessions.title	Trim and validate without truncation.
+class_sessions	recording_url	map	academy.class_session_recordings.url	Create one recording only for a nonempty safe HTTPS URL; invalid values are quarantined for review.
+class_sessions	session_date	derive	academy.class_sessions.starts_at	Use scheduled_at when present and otherwise session_date; report disagreement beyond the configured tolerance.
+class_sessions	created_at	map	academy.class_sessions.created_at;academy.class_sessions.updated_at	Preserve the timestamp and require it not to exceed starts_at; report any safe fallback adjustment.
+class_sessions	status	reconcile	academy.class_sessions;academy.class_session_recordings	Validate scheduled, live, or archived; V2 derives lifecycle from time and cancellation fields, and archived requires an ended session.
+class_sessions	meeting_url	map	academy.class_sessions.meeting_url	Trim and validate a safe HTTPS meeting URL; use an empty value only when V2 permits and report missing historical links.
+class_sessions	scheduled_at	map	academy.class_sessions.starts_at	Prefer this timestamp when present; derive ends_at with the reviewed default session duration because V1 has no end time.
+class_sessions	visibility_status	reconcile	academy.class_session_recordings	Import recordings as published only for published sessions; retain locked recording references for restricted review instead of exposing them.
+class_sessions	reminder_sent	archive	legacy_migration_archive	Retain as historical delivery evidence only; never create a V2 notification or delivery receipt from the boolean.
+cohort_applications	id	reference	legacy_id_map;academy.applications.id	Generate and retain the V2 application UUID through MIG-002 even when the V1 UUID is valid.
+cohort_applications	first_name	map	academy.application_profiles.first_name	Trim and preserve within V2 bounds.
+cohort_applications	last_name	map	academy.application_profiles.last_name	Trim and preserve within V2 bounds.
+cohort_applications	email	map	auth.users.email;auth.users.normalized_email;academy.applications.applicant_user_id	Normalize and resolve or create exactly one Identity user; quarantine collisions and malformed addresses.
+cohort_applications	phone	map	academy.application_profiles.phone	Trim and preserve within V2 bounds.
+cohort_applications	role	map	academy.application_profiles.current_role_name	Treat as the applicant's current job description, never as an authorization role.
+cohort_applications	goal	map	academy.application_profiles.learning_goal	Trim and preserve without truncation.
+cohort_applications	reference	reference	billing.transactions.provider_reference	Use as the Paystack idempotency reference after printable-length validation; reconcile against payment_history and provider exports.
+cohort_applications	payment_status	map	academy.applications.status;academy.seat_reservations.status;academy.enrollments	Paid requires a reconciled successful payment and maps to seat_confirmed plus confirmed reservation; Pending maps to expired after the V1 cutoff unless an explicitly verified live payment window exists.
+cohort_applications	created_at	map	academy.applications.started_at;academy.applications.submitted_at;academy.applications.created_at;academy.application_profiles.created_at	Preserve the application time; use the run timestamp only when null and report the fallback.
+cohort_applications	experience_level	map	academy.application_profiles.experience_level	Trim and preserve; use empty string for null because V2 explicitly allows missing legacy profile values.
+cohort_applications	has_laptop	map	academy.application_profiles.has_laptop	Preserve true, false, or null exactly.
+cohort_weeks	id	reference	legacy_id_map;academy.curriculum_weeks.id	Generate and retain the V2 curriculum-week UUID through MIG-002.
+cohort_weeks	week_number	map	academy.curriculum_weeks.position	Preserve values in the V2 range and quarantine duplicate positions within a cohort.
+cohort_weeks	title	map	academy.curriculum_weeks.title	Trim and validate without truncation.
+cohort_weeks	recording_url	map	academy.class_session_recordings.url	Attach a safe nonempty legacy recording to the single mapped session for the week; quarantine if no unambiguous session exists.
+cohort_weeks	materials	derive	academy.curriculum_materials	Expand the JSON array in order into link materials with title and safe HTTPS URL; quarantine malformed entries individually.
+cohort_weeks	transcript	archive	legacy_migration_archive	Preserve in the legacy content archive because V2 recordings have no transcript field; record the linked curriculum week and session mappings.
+cohort_weeks	created_at	map	academy.curriculum_weeks.created_at	Preserve the timestamp; use the mapped cohort creation time only when null and report the fallback.
+cohort_weeks	updated_at	map	academy.curriculum_weeks.updated_at	Preserve a value not earlier than created_at; report any fallback.
+cohort_weeks	assignment_instructions	derive	academy.assignments.instructions	Create one V2 assignment definition for each nonempty instruction or week with V1 submissions; use reviewed defaults for title, scoring, and file policy.
+cohort_weeks	cohort_id	reference	academy.curriculum_versions.course_id	Resolve the V1 cohort to its configured one-course V2 import target and approved curriculum version.
+cohort_weeks	assignment_due_date	map	academy.assignments.due_at	Preserve when it falls inside the mapped cohort; otherwise require a reviewed per-week override and report the discrepancy.
+cohorts	id	reference	legacy_id_map;academy.cohorts.id	Generate and retain the V2 cohort UUID through MIG-002.
+cohorts	name	map	academy.cohorts.name	Trim and preserve; derive a unique lowercase code through the reviewed cohort import configuration.
+cohorts	status	map	academy.cohorts.status	For onboarding derive draft, accepting_applications, or applications_closed from the reviewed schedule and cutover time; map active to active and graduated to completed; quarantine unknown values.
+cohorts	created_at	map	academy.cohorts.created_at;academy.cohorts.updated_at	Preserve the timestamp; all missing schedule and capacity fields must come from reviewed cohort configuration rather than guesses.
+cohorts	telegram_chat_id	archive	legacy_migration_archive	Preserve as restricted routing configuration for an operator decision; it is not copied into an Academy table or emitted in logs.
+contacts	id	reference	legacy_id_map;consulting.leads.id	Generate and retain the V2 consulting-lead UUID through MIG-002.
+contacts	first_name	map	consulting.leads.first_name	Trim and validate without truncation.
+contacts	last_name	map	consulting.leads.last_name	Trim and validate without truncation.
+contacts	email	map	consulting.leads.email;consulting.leads.normalized_email	Trim, lowercase for normalized_email, validate, and preserve the submitted spelling in email.
+contacts	company	map	consulting.leads.company	Trim null to empty string within V2 bounds.
+contacts	role	map	consulting.leads.role	Trim null to empty string and treat as contact context, never Identity authorization.
+contacts	message	map	consulting.leads.message	Trim and preserve without truncation.
+contacts	created_at	map	consulting.leads.submitted_at;consulting.leads.updated_at;consulting.leads.submission_digest;consulting.leads.payload_digest	Preserve the timestamp; derive both digests from the canonical imported payload with the documented domain separators.
+lab_submissions	id	reference	legacy_id_map;academy.lab_submissions.id	Generate and retain the V2 lab-submission UUID through MIG-002.
+lab_submissions	lab_id	reference	academy.lab_submissions.lab_id	Resolve the imported lab in the same mapped course; quarantine orphans.
+lab_submissions	student_id	reference	academy.lab_submissions.user_id;academy.lab_submissions.enrollment_id	Resolve the student to the exact mapped Identity user and course enrollment.
+lab_submissions	proposed_fix	map	academy.lab_submission_revisions.proposed_fix	Create immutable revision 1 after trim and bounds validation.
+lab_submissions	is_winner	derive	academy.lab_submission_reviews;academy.lab_winners	For true, create an accepted review and immutable winner using the reviewed migration actor; false creates no winner record.
+lab_submissions	created_at	map	academy.lab_submissions.submitted_at;academy.lab_submissions.updated_at;academy.lab_submission_revisions.submitted_at	Preserve the timestamp; use the run timestamp only for null and report it.
+notifications	id	reference	legacy_id_map;academy.notifications.id;academy.notifications.source_event_id	Generate stable target and synthetic source-event UUIDs under separate domain namespaces.
+notifications	user_id	reference	academy.notifications.recipient_user_id	Resolve a typed V1 student UUID or approved admin integer identity; quarantine ambiguous or missing recipients.
+notifications	actor_id	reference	academy.notifications.actor_user_id	Resolve when present; set null for system activity and quarantine a self-actor that violates V2 rules.
+notifications	type	map	academy.notifications.category;academy.notifications.kind;academy.notifications.subject_type	Use the reviewed allow-list that maps only recognized V1 types to V2 kinds; archive unrecognized notifications rather than invent semantics.
+notifications	message	archive	legacy_migration_archive	Retain for historical review only because V2 notification text is rendered from kind and subject, not copied mutable text.
+notifications	reference_url	derive	academy.notifications.course_id;academy.notifications.subject_id	Resolve an allow-listed route to an imported subject; archive external or unrecognized routes and skip the operational notification.
+notifications	is_read	map	academy.notifications.read_at	Map false or null to unread; map true to created_at as the earliest safe approximation and report that the original read instant is unavailable.
+notifications	created_at	map	academy.notifications.created_at;academy.notifications.expires_at	Preserve created_at and set expires_at to created_at plus 365 days; report null timestamp fallbacks.
+payment_history	id	reference	legacy_id_map;billing.transactions.id	Generate and retain the V2 transaction UUID through MIG-002.
+payment_history	student_id	reference	billing.payments.payer_user_id;billing.payments.subject_id	Resolve to the mapped student user and that user's canonical Academy application payment obligation.
+payment_history	amount_paid	map	billing.transactions.amount_minor;billing.allocations.amount_minor;billing.receipts.amount_minor	Preserve the positive Kobo amount exactly; quarantine zero, negative, or over-allocation rows.
+payment_history	gateway	map	billing.transactions.provider	Normalize paystack to paystack; any other value requires a verified manual-payment classification and recorder evidence.
+payment_history	reference_id	map	billing.transactions.provider_reference;billing.transactions.provider_transaction_id;billing.receipts.number	Preserve as provider_reference; use a domain-prefixed legacy surrogate for the required transaction ID and derive a collision-safe V1 receipt number.
+payment_history	created_at	map	billing.transactions.succeeded_at;billing.transactions.created_at;billing.allocations.allocated_at;billing.receipts.issued_at	Preserve as the successful payment, allocation, and receipt time.
+profile	id	reference	legacy_id_map;content.public_profiles.id	Require exactly one selected V1 profile row and retain its mapping; quarantine multiple rows for explicit operator selection.
+profile	bio	map	content.public_profiles.bio	Trim and preserve within V2 bounds without truncation.
+profile	avatar_url	map	content.public_profiles.avatar_url	Keep a safe HTTPS URL or empty value and report invalid optional data.
+profile	email	map	content.public_profiles.public_email	Lowercase, trim, and validate the explicitly public email; empty remains empty.
+profile	phone	map	content.public_profiles.phone	Trim and preserve within V2 bounds.
+profile	whatsapp_number	map	content.public_profiles.whatsapp_number	Trim and preserve within V2 bounds.
+profile	location	map	content.public_profiles.location	Trim and preserve within V2 bounds.
+profile	github_url	map	content.public_profiles.github_url	Keep a safe HTTPS URL or empty value and report invalid optional data.
+profile	linkedin_url	map	content.public_profiles.linkedin_url	Keep a safe HTTPS URL or empty value and report invalid optional data.
+profile	twitter_url	map	content.public_profiles.twitter_url	Keep a safe HTTPS URL or empty value and report invalid optional data.
+profile	experiences	derive	content.profile_experiences	Expand the JSON array in source order; parse dates strictly and quarantine invalid child entries without dropping the parent profile.
+profile	education	derive	content.profile_education	Expand the JSON array in source order; parse dates strictly and quarantine invalid child entries without dropping the parent profile.
+profile	certifications	derive	content.profile_certifications	Expand the JSON array in source order; parse year as 1900 through 2200 and quarantine invalid child entries.
+profile	technical_skills	derive	content.profile_skills	Expand, trim, de-duplicate case-sensitively in first-seen order, and quarantine invalid or oversized values.
+profile	updated_at	map	content.public_profiles.created_at;content.public_profiles.updated_at	Use as both timestamps because V1 lacks created_at; record the approximation and use the run timestamp only when null.
+projects	id	reference	legacy_id_map;content.projects.id	Generate and retain the V2 project UUID through MIG-002.
+projects	title	map	content.projects.title;content.projects.slug	Trim into title and derive a stable slug; append the legacy ID only to resolve a collision and record the chosen public URL.
+projects	description	map	content.projects.description;content.projects.summary	Preserve the full description and derive a nonempty summary from its first 500 characters at a word boundary.
+projects	tags	map	content.projects.tags	Trim and de-duplicate in source order; require between one and twenty valid tags.
+projects	github_url	map	content.projects.repository_url	Keep a safe HTTPS URL or empty value and report invalid optional data.
+projects	case_study_url	map	content.projects.case_study_url	Keep a safe HTTPS URL or empty value and report invalid optional data.
+projects	color	archive	legacy_migration_archive	Retain as V1 presentation metadata only; V2 API content does not own Tailwind styling.
+projects	border_color	archive	legacy_migration_archive	Retain as V1 presentation metadata only; V2 API content does not own Tailwind styling.
+projects	created_at	map	content.projects.created_at;content.projects.updated_at;content.projects.published_at	Preserve the timestamp and import V1 public projects as published; actor IDs come from reviewed migration configuration.
+reactions	id	reference	legacy_id_map;academy.discussion_reactions.id	Generate and retain the V2 discussion-reaction UUID through MIG-002.
+reactions	entity_type	map	academy.discussion_reactions.entity_type	Map thread and reply case-insensitively; quarantine all other entity types.
+reactions	entity_id	reference	academy.discussion_reactions.entity_id;academy.discussion_reactions.course_id	Resolve the mapped thread or reply and its exact course; quarantine missing or type-mismatched entities.
+reactions	user_id	reference	academy.discussion_reactions.user_id	Resolve through the imported V1 student Identity mapping; quarantine orphans.
+reactions	reaction_type	map	academy.discussion_reactions.reaction_type	Map only like, helpful, insightful, or celebrate case-insensitively; quarantine unknown values.
+reactions	created_at	map	academy.discussion_reactions.created_at;academy.discussion_reactions.updated_at	Preserve the timestamp and import as active with no removed_at.
+refresh_tokens	id	discard	none	Do not migrate V1 sessions or retain token-record identities.
+refresh_tokens	token_hash	discard	none	Exclude from extracts, archives, reports, and logs; expiry and approved V1 decommissioning retire the source value.
+refresh_tokens	user_type	discard	none	Do not use session metadata to infer V2 authorization.
+refresh_tokens	user_id	discard	none	Do not migrate session ownership; all users must sign in again.
+refresh_tokens	family_id	discard	none	Do not migrate V1 token families.
+refresh_tokens	expires_at	discard	none	Do not migrate V1 token expiry state.
+refresh_tokens	revoked	discard	none	Do not migrate V1 token revocation state.
+refresh_tokens	created_at	discard	none	Do not migrate V1 session history from the token table.
+replies	id	reference	legacy_id_map;academy.discussion_replies.id	Generate and retain the V2 reply UUID through MIG-002.
+replies	thread_id	reference	academy.discussion_replies.thread_id;academy.discussion_replies.course_id	Resolve the imported discussion thread and exact mapped course; quarantine orphans.
+replies	author_id	reference	academy.discussion_replies.author_user_id	Resolve through the imported V1 student Identity mapping; quarantine orphans.
+replies	content	map	academy.discussion_reply_revisions.content	Create immutable revision 1 after trim and bounds validation.
+replies	is_instructor_endorsed	derive	academy.discussion_reply_endorsements	For true, create one immutable endorsement using the reviewed legacy-course instructor; false creates none.
+replies	created_at	map	academy.discussion_replies.created_at;academy.discussion_replies.updated_at;academy.discussion_reply_revisions.created_at	Preserve the timestamp; use the parent thread timestamp only for null and report it.
+replies	media_urls	derive	academy.discussion_media	Defer safe object or HTTPS references to MIG-005; create media rows only after object key, filename, content type, size, and SHA-256 are verified.
+revoked_tokens	id	discard	none	Do not migrate V1 blacklist record identities.
+revoked_tokens	token_hash	discard	none	Exclude from extracts, archives, reports, and logs; expiry and approved V1 decommissioning retire the source value.
+revoked_tokens	revoked_at	discard	none	Do not migrate obsolete V1 session state.
+revoked_tokens	expires_at	discard	none	Do not migrate obsolete V1 session state.
+session_attendance	id	reference	legacy_id_map;academy.attendance_records.id	Generate and retain the V2 attendance UUID through MIG-002.
+session_attendance	session_id	reference	academy.attendance_records.session_id;academy.attendance_records.course_id	Resolve the imported class session and exact course; quarantine orphans.
+session_attendance	student_id	reference	academy.attendance_records.user_id;academy.attendance_records.enrollment_id	Resolve the student to the exact mapped user and enrollment in the session course.
+session_attendance	joined_at	map	academy.attendance_records.first_joined_at;academy.attendance_records.last_joined_at;academy.attendance_records.created_at;academy.attendance_records.updated_at	Preserve as the only known join time for all four timestamps; report null fallbacks.
+student_billing	student_id	reference	billing.payments.payer_user_id;billing.payments.subject_id	Resolve to the student's mapped Identity user and canonical imported Academy application.
+student_billing	total_due	reconcile	billing.payments.amount_due_minor;academy.courses.tuition_amount_minor	Treat as Kobo and require equality with reviewed course tuition for the student's obligation; quarantine mismatches for financial decision.
+student_billing	total_paid	reconcile	billing.payments.allocated_amount_minor	Recompute from imported successful payment_history rows and require exact equality; never copy this mutable summary as ledger truth.
+student_billing	next_payment_due_date	map	billing.installments.due_at	For a reconciled partial balance, map to the first unpaid installment; null is required for paid-in-full accounts.
+student_billing	billing_status	map	billing.payments.status;billing.installment_plans.status;academy.enrollment_payment_locks	Map paid_in_full, good_standing, and payment_locked only after ledger reconciliation; a lock requires a concrete overdue installment and retains lock history.
+student_billing	created_at	map	billing.payments.created_at;billing.installment_plans.created_at	Preserve the timestamp; do not let it postdate imported transactions.
+student_billing	updated_at	map	billing.payments.updated_at;billing.installment_plans.updated_at	Preserve a value not earlier than created_at or the latest imported transaction.
+students	id	reference	legacy_id_map;auth.users.id;academy.enrollments.id;academy.enrollments.user_id	Generate reviewed Identity-user and Academy-enrollment mappings and resolve all student-owned records through them; do not reuse the V1 UUID implicitly.
+students	first_name	map	academy.application_profiles.first_name	Preserve in the matched or synthesized enrollment application profile.
+students	last_name	map	academy.application_profiles.last_name	Preserve in the matched or synthesized enrollment application profile.
+students	email	map	auth.users.email;auth.users.normalized_email	Trim, normalize, and merge only exact case-insensitive duplicates after identity review; quarantine malformed addresses and collisions.
+students	password_hash	map	auth.credentials.password_hash;auth.credentials.password_algorithm	Accept only a valid bcrypt PHC string, label it bcrypt, and rely on transitional rehash after login; quarantine unknown hash formats.
+students	is_first_login	map	auth.credentials.must_change_at_next_login	Preserve true and false; null defaults to true and is reported.
+students	reset_token	discard	none	Do not migrate live recovery secrets; users restart recovery in V2.
+students	reset_token_expires_at	discard	none	Do not migrate obsolete recovery windows.
+students	created_at	map	auth.users.created_at;auth.users.updated_at;auth.users.status_changed_at;auth.users.email_verified_at;auth.credentials.created_at;auth.credentials.updated_at;academy.enrollments.created_at	Preserve the trustworthy account time; set email_verified_at only with successful payment evidence or reviewed proof of address control, otherwise restart verification.
+students	status	map	academy.enrollments.status	Map active to active and disqualified to disqualified; do not disable the Identity user for an Academy-only state and quarantine unknown values.
+students	warning_count	derive	academy.disciplinary_actions	For a positive count, create one migration-summary warning action carrying the count and provenance rather than inventing individual historical warnings.
+students	disqualification_reason	map	academy.enrollments.disqualification_reason;academy.disciplinary_actions.reason	Preserve for disqualified students; require a nonempty reviewed fallback when V1 marks disqualified without a reason.
+students	is_manually_locked	derive	academy.enrollments.status;academy.enrollments.suspension_reason;academy.disciplinary_actions	When true and not disqualified, import the enrollment as suspended with an explicit V1 manual-lock reason; do not misclassify it as a payment lock.
+students	cohort_id	reference	academy.enrollments.cohort_id;academy.enrollments.course_id	Resolve the V1 cohort and its configured one-course V2 import target; quarantine missing mappings.
+students	avatar_s3_key	archive	legacy_media_manifest	Retain for MIG-005 validation; V2 has no general learner-avatar field, so never attach it to public alumni content without explicit publication evidence.
+students	linkedin_url	map	academy.capstones.linkedin_url;academy.alumni_profiles.linkedin_url	Use only for a mapped capstone or alumni snapshot after safe HTTPS validation; otherwise retain in the restricted migration archive.
+students	github_url	map	academy.capstones.github_url;academy.alumni_profiles.github_url	Use only for a mapped capstone or alumni snapshot after safe HTTPS validation; otherwise retain in the restricted migration archive.
+students	bio	archive	legacy_migration_archive	Retain as private learner-profile data; V2 has no general learner biography destination and it must not be published implicitly.
+students	username	archive	legacy_migration_archive	Retain for support lookup only; V2 authentication is email-based and username uniqueness must not create authority.
+students	display_name	map	academy.alumni_profiles.display_name	Use for a published alumni snapshot when present; otherwise derive alumni display name from first and last name and retain this value privately.
+students	preferences	derive	academy.notification_preferences	Map notifications boolean to all three V2 email preference flags, keep in-app defaults true, and archive unsupported auto_save or unknown keys.
+students	pending_email	archive	legacy_migration_archive	Retain as a restricted exception only; never change the V2 login email without a new verification flow.
+students	email_verify_token	discard	none	Do not migrate verification secrets; pending changes restart verification in V2.
+students	role	reconcile	auth.role_assignments	Grant student by default; any instructor or privileged role requires an explicit reviewed principal or Workforce roster entry and is never inferred automatically.
+submission_comments	id	archive	legacy_lab_comment_archive	Preserve in the access-controlled lab-comment export because V2 lab submissions have no peer-comment entity.
+submission_comments	submission_id	archive	legacy_lab_comment_archive	Preserve with the mapped lab-submission reference.
+submission_comments	student_id	archive	legacy_lab_comment_archive	Preserve with the mapped author Identity reference.
+submission_comments	body	archive	legacy_lab_comment_archive	Preserve complete text within the restricted historical export.
+submission_comments	created_at	archive	legacy_lab_comment_archive	Preserve the historical timestamp and report null fallbacks.
+threads	id	reference	legacy_id_map;academy.discussion_threads.id	Generate and retain the V2 discussion-thread UUID through MIG-002.
+threads	author_id	reference	academy.discussion_threads.author_user_id	Resolve through the imported V1 student Identity mapping; quarantine orphans.
+threads	title	map	academy.discussion_thread_revisions.title	Create immutable revision 1 after trim and bounds validation.
+threads	content	map	academy.discussion_thread_revisions.content	Create immutable revision 1 after trim and bounds validation.
+threads	category	map	academy.discussion_threads.category	Map learning, question, and debugging case-insensitively; require an explicit reviewed lookup for any other category.
+threads	is_resolved	map	academy.discussion_threads.status	Map false or null to open and true to resolved; use a matching audit event for resolver and time or the reviewed migration actor and cutover fallback with a discrepancy.
+threads	created_at	map	academy.discussion_threads.created_at;academy.discussion_threads.updated_at;academy.discussion_thread_revisions.created_at	Preserve the timestamp; updated_at is the maximum of thread and imported reply timestamps.
+threads	media_urls	derive	academy.discussion_media	Defer safe object or HTTPS references to MIG-005; create media rows only after required metadata and SHA-256 are verified.
+users	id	reference	legacy_id_map;auth.users.id	Generate and retain the V2 Identity UUID through MIG-002.
+users	username	archive	legacy_migration_archive	Retain for support lookup only; V2 authentication is email-based.
+users	email	map	auth.users.email;auth.users.normalized_email	Trim, normalize, validate, and resolve collisions before import.
+users	password_hash	map	auth.credentials.password_hash;auth.credentials.password_algorithm	Accept only a valid bcrypt PHC string, label it bcrypt, and rely on transitional rehash after login.
+users	first_name	archive	legacy_workforce_roster	Retain for the reviewed Workforce roster and support records; Identity intentionally does not own staff profile fields.
+users	last_name	archive	legacy_workforce_roster	Retain for the reviewed Workforce roster and support records; Identity intentionally does not own staff profile fields.
+users	created_at	map	auth.users.created_at;auth.users.updated_at;auth.users.status_changed_at;auth.users.email_verified_at;auth.credentials.created_at;auth.credentials.updated_at	Preserve the account timestamp; set email_verified_at only for a reviewed principal with proof of address control, otherwise restart verification.
+users	role	reconcile	auth.role_assignments;workforce.members;workforce.arm_memberships	Never infer employment or privileged access from this value; apply only the explicitly reviewed principal and Workforce roster mappings.
+users	is_first_login	map	auth.credentials.must_change_at_next_login	Preserve true and false; null defaults to true and is reported.
+waitlist	id	reference	legacy_id_map;academy.applications.id	Generate and retain a V2 application mapping under the reviewed destination cohort and course.
+waitlist	name	derive	academy.application_profiles.first_name;academy.application_profiles.last_name	Use the reviewed split result; preserve the full original in the restricted archive when it cannot be split confidently.
+waitlist	email	map	auth.users.email;auth.users.normalized_email;academy.applications.applicant_user_id	Normalize and resolve or create exactly one Identity user; quarantine collisions and malformed addresses.
+waitlist	whatsapp_number	map	academy.application_profiles.phone	Preserve as the only known phone value within V2 bounds.
+waitlist	joined_at	map	academy.applications.started_at;academy.applications.created_at;academy.application_profiles.created_at	Preserve the join time; refresh updated_at to the cutover instant only when notifying an unpaid applicant to resume.
+waitlist	deposit_paid	map	academy.applications.status;academy.seat_reservations.status;academy.enrollments	True requires reconciled waitlist transactions and maps to seat_confirmed plus active enrollment; false maps to a resumable draft with no seat.
+waitlist	total_amount_paid	reconcile	billing.payments.allocated_amount_minor	Recompute from imported waitlist_transactions and require exact equality; never trust the mutable aggregate alone.
+waitlist_transactions	id	reference	legacy_id_map;billing.transactions.id	Generate and retain the V2 transaction UUID through MIG-002.
+waitlist_transactions	waitlist_id	reference	billing.payments.subject_id;billing.payments.payer_user_id	Resolve to the imported waitlist application and its Identity user.
+waitlist_transactions	amount	map	billing.transactions.amount_minor;billing.allocations.amount_minor;billing.receipts.amount_minor	Preserve positive Kobo exactly and prevent allocations beyond configured course tuition.
+waitlist_transactions	reference	map	billing.transactions.provider_reference;billing.transactions.provider_transaction_id;billing.receipts.number	Preserve as Paystack provider reference, derive a domain-prefixed legacy transaction surrogate, and create a collision-safe V1 receipt number.
+waitlist_transactions	created_at	map	billing.transactions.succeeded_at;billing.transactions.created_at;billing.allocations.allocated_at;billing.receipts.issued_at	Preserve as successful payment, allocation, and receipt time; report null fallbacks.

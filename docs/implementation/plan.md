@@ -228,7 +228,7 @@ their users, resources, or infrastructure into V2.
 | WFM-004 | Implement Workforce repositories and lifecycle use cases | DONE | WFM-003 |
 | WFM-005 | Implement staff invitations and auditable application-access administration | DONE | WFM-004, IDN-009, IDN-010 |
 | WFM-006 | Publish Workforce administration Gateway and OpenAPI contracts | DONE | WFM-005, FND-012 |
-| WFM-007 | Add Workforce events, telemetry, integration, and end-to-end tests | IN PROGRESS | WFM-006, FND-005 |
+| WFM-007 | Add Workforce events, telemetry, integration, and end-to-end tests | DONE | WFM-006, FND-005 |
 
 Exit criteria:
 
@@ -253,7 +253,7 @@ Goal: prove repeatable, reconciled migration before production cutover.
 
 | ID | Task | Status |
 |---|---|---|
-| MIG-001 | Complete field-level V1-to-V2 mappings | TODO |
+| MIG-001 | Complete field-level V1-to-V2 mappings | IN PROGRESS |
 | MIG-002 | Implement legacy-ID mapping storage | TODO |
 | MIG-003 | Build repeatable extract/transform/load tooling | TODO |
 | MIG-004 | Build financial reconciliation reports | TODO |
@@ -326,8 +326,8 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Current milestone: **Milestone 5A — Workforce and Independent Product Access**
+Current milestone: **Milestone 6 — V1 Data Migration**
 
-Current task: **WFM-007 — Add Workforce events, telemetry, integration, and end-to-end tests**
+Current task: **MIG-001 — Complete field-level V1-to-V2 mappings**
 
-Next queued task: **MIG-001 — Complete field-level V1-to-V2 mappings**
+Next queued task: **MIG-002 — Implement legacy-ID mapping storage**
