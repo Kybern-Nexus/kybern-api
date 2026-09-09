@@ -95,6 +95,14 @@ func assertIdentityTables(
 		wantTables = append(wantTables, "staff_application_access_grants")
 		slices.Sort(wantTables)
 	}
+	var legacyImportReceiptsExist bool
+	if err := database.QueryRow(ctx, `SELECT to_regclass('auth.legacy_import_receipts') IS NOT NULL`).Scan(&legacyImportReceiptsExist); err != nil {
+		t.Fatalf("query legacy import receipt table presence: %v", err)
+	}
+	if legacyImportReceiptsExist {
+		wantTables = append(wantTables, "legacy_import_receipts")
+		slices.Sort(wantTables)
+	}
 	rows, err := database.Query(
 		ctx,
 		`SELECT table_name

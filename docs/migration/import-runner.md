@@ -2,14 +2,17 @@
 
 `cmd/import-v1` implements one complete rehearsal path: `public.contacts` in
 V1 becomes `consulting.leads` in V2, with durable legacy-ID mappings. MIG-003
-remains **IN PROGRESS**. Identity, Academy, Billing, Content, Workforce roster,
+remains **IN PROGRESS**. Remaining Identity workflows, Academy, Billing, Content, Workforce roster,
 archive, and media adapters are not implemented by this increment. There is
 no `all` or production-cutover command. Every runtime report includes
 `full_migration_complete: false`.
 
 A separate [Identity principal-review preflight](identity-principal-review.md)
 now provides `inspect-identity` and signed `validate-identity` commands. These
-are read-only prerequisites; no Identity write adapter is implemented yet.
+are read-only prerequisites. The separately approved version-2
+[Identity principal importer](identity-principal-import.md) now persists users,
+selected credentials and approved aliases, with durable resume and safe replay.
+It does not import roles or send verification/password-setup messages.
 
 ## Operator workflow
 
@@ -59,7 +62,7 @@ Cutover time bounds imported timestamps; expiry bounds use of the approval.
 
 Only target names beginning `kybern_rehearsal_` or the integration harness's
 `kybern_test_` are accepted, and source and target names must differ. V2 must
-be clean at schema version 35; later schema changes must explicitly revalidate
+be clean at schema version 36; later schema changes must explicitly revalidate
 the adapter. The ordinary `kybern_v2` development database is not an import
 target. Database names are an operator guard, not a replacement for database
 permissions and trusted connection configuration. Source metadata and hashes

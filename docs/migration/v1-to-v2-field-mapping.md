@@ -210,13 +210,15 @@ a workaround.
 
 ## Import order
 
-The [scoped rehearsal runner](import-runner.md) currently implements only the
-independent Consulting contacts adapter. Its signed configuration includes the
-actor, source fingerprint, namespace, cutover timestamp, and rehearsal target.
-The cohort, principal, Workforce, billing, content, and media review inputs
-above become mandatory when their corresponding adapters are implemented.
-Running this isolated adapter does not satisfy the full-import order or prove
-those domains are ready. Full migration is deliberately unsupported today.
+The [scoped rehearsal runner](import-runner.md) implements the independent
+Consulting contacts adapter and [reviewed Identity users/selected credentials](identity-principal-import.md).
+Signed configuration binds the actor, source fingerprint, namespace, cutover
+timestamp and rehearsal target; Identity also requires explicit principal,
+credential and address-control decisions. Identity role assignments, setup and
+verification delivery remain unfinished. Cohort, Workforce, billing, content
+and media review inputs become mandatory with their adapters. These isolated
+stages do not satisfy the full-import order or prove those domains are ready.
+Full migration is deliberately unsupported today.
 
 The dependency-safe order is:
 

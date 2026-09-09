@@ -330,8 +330,10 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Read-only signed Identity principal/credential review preflight**.
-Identity, Academy, Billing, Content, Workforce, archive, and media adapters
-remain part of MIG-003; a contacts-only success is not a completed migration.
+Current increment: **Reviewed Identity principal/credential persistence, aliases, and safe resumable replay**.
+Contacts and Identity users/selected credentials have scoped rehearsal adapters.
+Identity role/roster provisioning and verification/setup delivery, Academy,
+Billing, Content, Workforce, archive, and media work remain part of MIG-003;
+isolated stage success is not a completed migration.
 
 Next queued task after MIG-003: **MIG-004 — Build financial reconciliation reports**

@@ -105,3 +105,38 @@ func TestIdentityReviewSignedContract(t *testing.T) {
 		t.Fatal("source credentials exposed through formatting")
 	}
 }
+
+func TestIdentityImportIntentBinding(t *testing.T) {
+	c := reviewConfig()
+	c.Version, c.BatchSize = 2, 100
+	_ = signReview(t, c)
+	initial := c.intentDigest()
+	renewed := c
+	renewed.ExpiresAt = c.ExpiresAt.Add(time.Hour)
+	if renewed.intentDigest() != initial {
+		t.Fatal("expiry renewal changed reviewed intent")
+	}
+	for _, mutate := range []func(*IdentityReviewConfig){
+		func(v *IdentityReviewConfig) { v.BatchSize++ },
+		func(v *IdentityReviewConfig) { v.ActorID = v.Namespace },
+		func(v *IdentityReviewConfig) { v.CutoverAt = v.CutoverAt.Add(time.Second) },
+		func(v *IdentityReviewConfig) { v.SourceSHA256 = strings.Repeat("f", 64) },
+		func(v *IdentityReviewConfig) {
+			v.Principals[0].AddressControl = &AddressControlReview{EvidenceRef: "new-proof", VerifiedAt: c.CutoverAt}
+		},
+	} {
+		changed := c
+		changed.Principals = append([]PrincipalReview(nil), c.Principals...)
+		mutate(&changed)
+		if changed.intentDigest() == initial {
+			t.Fatal("changed review reused intent digest")
+		}
+	}
+	for _, size := range []int{0, -1, 1001} {
+		invalid := c
+		invalid.BatchSize = size
+		if invalid.validateReview(time.Now()) == nil {
+			t.Fatal("invalid identity import batch size accepted")
+		}
+	}
+}

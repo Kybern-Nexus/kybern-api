@@ -22,14 +22,16 @@ const usage = `Usage:
   import-v1 apply CONFIG.json SIGNATURE.base64
   import-v1 inspect-identity
   import-v1 validate-identity REVIEW.json SIGNATURE.base64
+  import-v1 apply-identity REVIEW.json SIGNATURE.base64
 
-Implemented scope: consulting_contacts (rehearsal only).
+Implemented scopes: consulting_contacts and identity_principals (rehearsal only).
 inspect reads V1 and prints a count/checksum for review.
 validate verifies the signed snapshot and actor without target writes.
 apply imports or replays contacts using the signed transaction mode:
   version 1: whole-stage rollback; version 2: bounded batches with resume.
-Identity commands inspect and validate reviewed principal decisions only.
-They cannot import accounts, credentials, roles, Workforce memberships or tokens.
+Identity version 1 is review-only. Signed version 2 enables bounded principal
+and credential imports with resume. No roles, Workforce memberships or tokens
+are imported, and no onboarding messages are sent.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
@@ -72,12 +74,12 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		}
 		return 0
 	}
-	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity") {
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity") {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
 	limit := v1import.MaxConfigBytes
-	if args[0] == "validate-identity" {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" {
 		limit = v1import.MaxIdentityReviewBytes
 	}
 	raw, err := readBounded(args[1], limit)
@@ -100,13 +102,17 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		fmt.Fprintln(diagnostics, "invalid review key encoding")
 		return 2
 	}
-	if args[0] == "validate-identity" {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" {
 		config, err := v1import.VerifyIdentityReview(raw, signature, ed25519.PublicKey(key), time.Now())
 		if err != nil {
 			fmt.Fprintln(diagnostics, err)
 			return 2
 		}
-		report, err := v1import.ValidateIdentity(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		operation := v1import.ValidateIdentity
+		if args[0] == "apply-identity" {
+			operation = v1import.ApplyIdentity
+		}
+		report, err := operation(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 		if json.NewEncoder(out).Encode(report) != nil {
 			return 1
 		}
