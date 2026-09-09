@@ -182,7 +182,7 @@ func checkTargetPermission(ctx context.Context, tx database.Transaction, config 
 	if err := tx.QueryRow(ctx, `SELECT current_database(),version,dirty FROM public.schema_migrations`).Scan(&name, &version, &dirty); err != nil {
 		return ErrTarget
 	}
-	if name != config.TargetDatabase || !rehearsalDatabase(name) || dirty || version != 35 {
+	if name != config.TargetDatabase || !rehearsalDatabase(name) || dirty || version != 36 {
 		return ErrTarget
 	}
 	authorization, err := identity.NewPostgreSQLAuthorizationService(tx)

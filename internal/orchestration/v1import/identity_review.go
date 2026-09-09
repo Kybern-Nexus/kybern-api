@@ -16,6 +16,10 @@ type IdentityReviewReport struct {
 	Status                 string           `json:"status"`
 	FullMigrationComplete  bool             `json:"full_migration_complete"`
 	Imported               int64            `json:"imported"`
+	Replayed               int64            `json:"replayed"`
+	Resumed                int64            `json:"resumed"`
+	Processed              int64            `json:"processed"`
+	CommittedBatches       int64            `json:"committed_batches"`
 	Extracted              int64            `json:"extracted"`
 	Principals             int64            `json:"principals"`
 	Aliases                int64            `json:"aliases"`
@@ -56,9 +60,9 @@ func ValidateIdentity(ctx context.Context, verified VerifiedIdentityReview, sour
 	if snapshot.Rows != config.SourceRows || snapshot.SHA256 != config.SourceSHA256 {
 		return report, ErrSource
 	}
-	// Hold only bounded review metadata; discard source-hash references before
-	// checking the target. The GC, not this function, controls string erasure.
-	users := previewPrincipals(config, accounts, &report)
+	// Retain only the bounded prepared principals and their selected hashes.
+	// The GC, not this function, controls string erasure.
+	principals := preparePrincipals(config, accounts, &report)
 	clear(accounts)
 	if len(report.Reasons) > 0 {
 		return report, ErrIdentityReview
@@ -75,13 +79,24 @@ func ValidateIdentity(ctx context.Context, verified VerifiedIdentityReview, sour
 		if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`); err != nil {
 			return ErrUnavailable
 		}
-		// Existing administrator-onboarding authority gates this admin-only
-		// read preflight. It does not grant any proposed principal a role.
-		if err := checkTargetPermission(ctx, tx, config.Config, identity.PermissionInviteAdministrator); err != nil {
+		// Version 1 retains its read-only onboarding gate; version 2 requires
+		// explicit import authority even for preflight. Neither grants roles.
+		if err := checkTargetPermission(ctx, tx, config.Config, identityReviewPermission(config)); err != nil {
 			return err
 		}
 		repository := identity.NewUserRepository(tx)
-		for _, user := range users {
+		for _, principal := range principals {
+			if config.Version == 2 {
+				replayed, err := identity.CheckLegacyPrincipal(ctx, tx, principal.model)
+				if err != nil {
+					return identityImportError(err)
+				}
+				if err := checkIdentityMappings(ctx, tx, config, principal, replayed, false); err != nil {
+					return err
+				}
+				continue
+			}
+			user := principal.model.User
 			_, err := repository.FindByEmail(ctx, user.Email)
 			if err == nil {
 				report.Reasons["target_email_exists"]++
@@ -97,7 +112,7 @@ func ValidateIdentity(ctx context.Context, verified VerifiedIdentityReview, sour
 				return ErrUnavailable
 			}
 		}
-		return checkTargetPermission(ctx, tx, config.Config, identity.PermissionInviteAdministrator)
+		return checkTargetPermission(ctx, tx, config.Config, identityReviewPermission(config))
 	})
 	if err != nil {
 		return report, safeError(ctx, err)
@@ -110,7 +125,21 @@ func ValidateIdentity(ctx context.Context, verified VerifiedIdentityReview, sour
 }
 
 func previewPrincipals(config IdentityReviewConfig, accounts map[SourcePrincipalRef]sourceAccount, report *IdentityReviewReport) []identity.User {
-	users := make([]identity.User, 0, len(config.Principals))
+	prepared := preparePrincipals(config, accounts, report)
+	users := make([]identity.User, 0, len(prepared))
+	for _, p := range prepared {
+		users = append(users, p.model.User)
+	}
+	return users
+}
+
+type preparedPrincipal struct {
+	model  identity.LegacyPrincipal
+	review PrincipalReview
+}
+
+func preparePrincipals(config IdentityReviewConfig, accounts map[SourcePrincipalRef]sourceAccount, report *IdentityReviewReport) []preparedPrincipal {
+	users := make([]preparedPrincipal, 0, len(config.Principals))
 	seenEmails := map[string]bool{}
 	for _, reviewed := range config.Principals {
 		canonical, exists := accounts[reviewed.Canonical]
@@ -179,6 +208,7 @@ func previewPrincipals(config IdentityReviewConfig, accounts map[SourcePrincipal
 		} else {
 			report.VerificationRequired++
 		}
+		var credential *identity.Credential
 		if reviewed.RequirePasswordSetup {
 			report.PasswordSetupRequired++
 			report.CredentialsExcluded += int64(len(reviewed.Sources))
@@ -198,11 +228,12 @@ func previewPrincipals(config IdentityReviewConfig, accounts map[SourcePrincipal
 			} else {
 				report.TimestampFallbacks++
 			}
-			_, err := identity.NewPasswordCredential(identity.NewPasswordCredentialParams{ID: identity.CredentialID(uuid.NewSHA1(id, []byte("legacy-password/v1")).String()), UserID: user.ID, Algorithm: identity.PasswordAlgorithmBcrypt, EncodedHash: stringValue(selected.encodedHash), MustChangeAtNextLogin: mustChange, CreatedAt: credentialAt})
+			value, err := identity.NewPasswordCredential(identity.NewPasswordCredentialParams{ID: identity.CredentialID(uuid.NewSHA1(id, []byte("legacy-password/v1")).String()), UserID: user.ID, Algorithm: identity.PasswordAlgorithmBcrypt, EncodedHash: stringValue(selected.encodedHash), MustChangeAtNextLogin: mustChange, CreatedAt: credentialAt})
 			if err != nil {
 				report.Reasons["invalid_credential"]++
 				continue
 			}
+			credential = &value
 			report.BcryptSelected++
 			report.CredentialsExcluded += int64(len(reviewed.Sources) - 1)
 			if mustChange {
@@ -215,7 +246,7 @@ func previewPrincipals(config IdentityReviewConfig, accounts map[SourcePrincipal
 		}
 		report.Principals++
 		report.Aliases += int64(len(reviewed.Sources) - 1)
-		users = append(users, user)
+		users = append(users, preparedPrincipal{model: identity.LegacyPrincipal{User: user, Credential: credential}, review: reviewed})
 	}
 	return users
 }

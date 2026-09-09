@@ -1,8 +1,9 @@
 # Identity principal-review preflight
 
-This MIG-003 increment validates the decisions needed **before** the Identity
-write adapter is implemented. It does not migrate accounts. The only commands
-are `inspect-identity` and `validate-identity`; there is no `apply-identity`.
+This MIG-003 preflight validates the decisions needed **before** importing
+Identity principals. `inspect-identity` and `validate-identity` do not migrate
+accounts. A separately approved version-2 [write adapter](identity-principal-import.md)
+now provides `apply-identity`; a version-1 signature never authorizes writes.
 Successful output is `review_validated`, with `imported: 0` and
 `full_migration_complete: false`.
 
@@ -17,7 +18,7 @@ credential selection, account activation, employment inference or role grant is
 allowed.
 
 This step covers only those two source tables. Application-only and waitlist
-identities, role assignments, Workforce roster evidence, write/replay adapters,
+identities, role assignments, Workforce roster evidence,
 archives, and payment-derived verification remain future MIG-003 work.
 
 ## Operator procedure
@@ -35,7 +36,7 @@ archives, and payment-derived verification remain future MIG-003 work.
 4. Have the designated reviewer sign the exact JSON file bytes with Ed25519.
    Use the same detached base64 signature and separately trusted
    `KYBERN_IMPORT_REVIEW_KEY` procedure as the contacts importer.
-5. Set `KYBERN_IMPORT_DATABASE_URL` to a clean schema-version-35 rehearsal
+5. Set `KYBERN_IMPORT_DATABASE_URL` to a clean schema-version-36 rehearsal
    database. The active reviewing actor must have the existing administrator
    onboarding permission `identity.admin.invite`, with no mandatory password
    change pending. This gate authorizes the admin-only read preflight; it does
@@ -48,7 +49,9 @@ repeatable-read snapshot, checks reviewer authority and approval expiry, and
 checks proposed normalized emails and deterministic IDs through Identity's
 repository. Existing target accounts block this initial-create review; matching
 email does not authorize attaching legacy credentials to an existing account.
-The preflight is not a reservation: future apply must recheck authorization,
+Version 2 instead requires `identity.legacy_import.apply` and permits verified
+receipt-and-mapping replays of previously imported principals. Unrelated target
+accounts are never adopted. The preflight is not a reservation: apply rechecks authorization,
 source/target conflicts and every decision in its write transaction.
 
 ## Signed configuration
@@ -56,7 +59,9 @@ source/target conflicts and every decision in its write transaction.
 This is an illustrative template, not runnable approval. Replace the sample
 IDs, times, source count and checksum. Common fields have the same bounds as the
 contacts configuration, except scope is `identity_principals`, version is `1`,
-and batching is forbidden. The complete review is limited to 2 MiB and 10,000
+and batching is forbidden for that read-only version. For the write-capable
+contract, use version `2` and `batch_size` from 1–1000 with fresh approval.
+The complete review is limited to 2 MiB and 10,000
 source rows. Oversized sources block rather than returning a partial success.
 JSON rejects unknown keys, nested duplicate/case-duplicate keys and nesting
 beyond 16 levels.
@@ -108,8 +113,9 @@ credentials count as excluded, but are not copied, archived or deleted by this
 read-only step. Source `is_first_login` belongs to the selected credential:
 null becomes `true` and increments `first_login_fallbacks`.
 
-Without `address_control`, the proposed user stays pending and restarts email
-verification. With it, the preview can propose active/verified state. The proof
+Without `address_control`, the proposed user stays pending and needs new email
+verification; this stage does not dispatch verification. With it, the preview
+can propose active/verified state. The proof
 time must fall between account creation and cutover. The reviewer must retain
 actual evidence: an evidence reference is an attestation, not independent
 verification by the tool. Account existence, a V1 role, or the student row alone
@@ -139,7 +145,8 @@ The six selected fields are `id`, `email`, `password_hash`, `is_first_login`,
 remain tracked by the MIG-001 mapping contract, not claimed as imported here.
 Reset/verification tokens, pending email changes, sessions and revoked-token
 hashes are never selected. Selected legacy bcrypt hashes are read only for
-validation and the internal source checksum, never sent to logs or JSON output.
+validation, the internal source checksum and selected-credential import/replay,
+never sent to logs or JSON output.
 The implementation does not promise cryptographic erasure of Go-managed strings.
 
 The checksum is SHA-256 over `kybern-v1/identity-principals-snapshot/v1\n` followed
@@ -163,6 +170,7 @@ operator surface for this increment is the CLI.
 
 Validation counts describe a proposed plan, not persisted users or completed
 credential setup. On a blocked review, counters may include partial successful
-checks; only `review_validated` means the whole preflight passed. Import, legacy
-mapping persistence, role/roster provisioning, verification/setup delivery,
-credential upgrade-aware replay and cross-domain reconciliation remain open.
+checks; only `review_validated` means the whole preflight passed. Principal and
+credential persistence, legacy mappings and upgrade-aware replay are covered by
+the [write adapter](identity-principal-import.md). Role/roster provisioning,
+verification/setup delivery and cross-domain reconciliation remain open.

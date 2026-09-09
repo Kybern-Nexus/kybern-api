@@ -3,6 +3,7 @@ package v1import
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"strings"
@@ -67,7 +68,9 @@ func VerifyIdentityReview(raw, signature []byte, key ed25519.PublicKey, now time
 func (config IdentityReviewConfig) validateReview(now time.Time) error {
 	common := config.Config
 	common.Scope = Scope
-	if config.Scope != IdentityScope || config.Version != 1 || config.BatchSize != 0 || common.validate(now) != nil || config.SourceRows > MaxIdentitySourceRows || len(config.Principals) > MaxIdentitySourceRows {
+	common.Version, common.BatchSize = 1, 0
+	validMode := config.Version == 1 && config.BatchSize == 0 || config.Version == 2 && config.BatchSize >= 1 && config.BatchSize <= 1000
+	if config.Scope != IdentityScope || !validMode || common.validate(now) != nil || config.SourceRows > MaxIdentitySourceRows || len(config.Principals) > MaxIdentitySourceRows {
 		return ErrConfig
 	}
 	seen := map[SourcePrincipalRef]bool{}
@@ -102,4 +105,10 @@ func (config IdentityReviewConfig) validateReview(now time.Time) error {
 		return ErrConfig
 	}
 	return nil
+}
+
+func (config IdentityReviewConfig) intentDigest() [32]byte {
+	config.ExpiresAt = time.Time{}
+	raw, _ := json.Marshal(config)
+	return sha256.Sum256(append([]byte("kybern-v1/identity-reviewed-intent/v2\x00"), raw...))
 }
