@@ -24,14 +24,17 @@ type Report struct {
 	Validated             int64            `json:"validated"`
 	Inserted              int64            `json:"inserted"`
 	Replayed              int64            `json:"replayed"`
+	Resumed               int64            `json:"resumed"`
+	Processed             int64            `json:"processed"`
+	CommittedBatches      int64            `json:"committed_batches"`
 	Quarantined           int64            `json:"quarantined"`
 	FirstInvalidOrdinal   int64            `json:"first_invalid_ordinal,omitempty"`
 	Reasons               map[string]int64 `json:"reasons"`
 }
 
-// Run rescans a pinned source snapshot on every invocation. A stage is one
-// transaction: failed runs leave no partial imports; successful reruns verify
-// and reuse immutable rows. apply=false uses a read-only target transaction.
+// Run rescans a pinned source snapshot on every invocation. Version 1 is a
+// whole-stage transaction; version 2 commits bounded batches and resumes from
+// durable receipts. apply=false uses a read-only target transaction.
 func Run(ctx context.Context, verified VerifiedConfig, sourceURL, targetURL string, apply bool) (Report, error) {
 	report := Report{Scope: Scope, Status: "blocked", Reasons: map[string]int64{}}
 	config := verified.config
@@ -80,6 +83,9 @@ func Run(ctx context.Context, verified VerifiedConfig, sourceURL, targetURL stri
 		return report, ErrUnavailable
 	}
 	defer target.Close()
+	if apply && config.Version == 2 {
+		return runBatches(ctx, source, target, config, report)
+	}
 	var inserted, replayed int64
 	err = target.WithinTransaction(ctx, func(tx database.Transaction) error {
 		if !apply {
@@ -157,6 +163,7 @@ func Run(ctx context.Context, verified VerifiedConfig, sourceURL, targetURL stri
 	if apply {
 		report.Inserted = inserted
 		report.Replayed = replayed
+		report.Processed = inserted + replayed
 		report.Status = "stage_completed"
 	} else {
 		report.Status = "validated"
@@ -171,7 +178,7 @@ func checkTarget(ctx context.Context, tx database.Transaction, config Config) er
 	if err := tx.QueryRow(ctx, `SELECT current_database(),version,dirty FROM public.schema_migrations`).Scan(&name, &version, &dirty); err != nil {
 		return ErrTarget
 	}
-	if name != config.TargetDatabase || !rehearsalDatabase(name) || dirty || version != 34 {
+	if name != config.TargetDatabase || !rehearsalDatabase(name) || dirty || version != 35 {
 		return ErrTarget
 	}
 	authorization, err := identity.NewPostgreSQLAuthorizationService(tx)

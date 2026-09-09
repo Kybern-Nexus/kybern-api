@@ -34,7 +34,16 @@ func ImportLead(ctx context.Context, tx database.Transaction, value Lead) (Submi
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return SubmitLeadResult{}, ErrUnavailable
 	}
-	stored, err = scanLead(tx.QueryRow(ctx, `SELECT `+leadProjection+` FROM consulting.leads WHERE id=$1::uuid FOR SHARE`, validated.ID))
+	return VerifyImportedLead(ctx, tx, validated)
+}
+
+// VerifyImportedLead checks immutable historical intake without inserting or
+// repairing missing records. Current operational state is deliberately ignored.
+func VerifyImportedLead(ctx context.Context, tx database.Transaction, validated Lead) (SubmitLeadResult, error) {
+	if tx == nil {
+		return SubmitLeadResult{}, ErrUnavailable
+	}
+	stored, err := scanLead(tx.QueryRow(ctx, `SELECT `+leadProjection+` FROM consulting.leads WHERE id=$1::uuid FOR SHARE`, validated.ID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SubmitLeadResult{}, ErrIdempotencyConflict
 	}

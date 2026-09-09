@@ -1,6 +1,7 @@
 package v1import
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -93,6 +94,63 @@ func TestV1ImportCommandAgainstPostgreSQL(t *testing.T) {
 	}
 	if count != 1 || mappings != 1 || events != 0 {
 		t.Fatalf("live counts=%d/%d/%d", count, mappings, events)
+	}
+	// New processes resume durable receipts, not in-memory runner state. The
+	// first row already exists from v1 mode; the next batch fails and is retried.
+	if _, err := sourcePool.Exec(ctx, `INSERT INTO public.contacts(first_name,last_name,email,message,created_at,id) VALUES ('Second','Verifier','second@example.test','Verify checkpoint recovery.',$1,'20')`, config.CutoverAt.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	inspection, err = run("inspect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(inspection, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	config.Version, config.BatchSize = 2, 1
+	config.SourceRows, config.SourceSHA256 = snapshot.Rows, snapshot.SHA256
+	raw, _ = json.MarshalIndent(config, "", "  ")
+	if err := os.WriteFile(configPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(signaturePath, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(private, raw))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := targetPool.Exec(ctx, `ALTER TABLE consulting.leads ADD CONSTRAINT cli_fail_batch CHECK(first_name <> 'Second')`); err != nil {
+		t.Fatal(err)
+	}
+	output, err := run("apply", configPath, signaturePath)
+	if err == nil {
+		t.Fatal("forced CLI batch failure succeeded")
+	}
+	var partial Report
+	if err := json.Unmarshal(bytes.SplitN(output, []byte("\n"), 2)[0], &partial); err != nil {
+		t.Fatalf("failed CLI report: %v %s", err, output)
+	}
+	if partial.Status != "interrupted" || partial.Replayed != 1 || partial.Processed != 1 || partial.CommittedBatches != 1 {
+		t.Fatalf("failed CLI counts: %s", output)
+	}
+	t.Logf("live CLI interrupted: %s", output)
+	if _, err := targetPool.Exec(ctx, `ALTER TABLE consulting.leads DROP CONSTRAINT cli_fail_batch`); err != nil {
+		t.Fatal(err)
+	}
+	output, err = run("apply", configPath, signaturePath)
+	if err != nil {
+		t.Fatalf("CLI resume: %v %s", err, output)
+	}
+	var resumed Report
+	if err := json.Unmarshal(output, &resumed); err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Resumed != 1 || resumed.Inserted != 1 || resumed.Processed != 2 || resumed.CommittedBatches != 2 {
+		t.Fatalf("CLI resume report: %s", output)
+	}
+	t.Logf("live CLI resumed: %s", output)
+	if err := targetPool.QueryRow(ctx, `SELECT (SELECT count(*) FROM consulting.leads),(SELECT count(*) FROM shared.legacy_id_mappings),(SELECT count(*) FROM shared.outbox_events)`).Scan(&count, &mappings, &events); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 || mappings != 2 || events != 0 {
+		t.Fatalf("resumed CLI counts=%d/%d/%d", count, mappings, events)
 	}
 	if err := os.WriteFile(configPath, append(raw, ' '), 0600); err != nil {
 		t.Fatal(err)
