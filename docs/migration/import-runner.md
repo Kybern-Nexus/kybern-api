@@ -1,4 +1,4 @@
-# V1 import runner — first MIG-003 increment
+# V1 import runner — scoped MIG-003 increments
 
 `cmd/import-v1` implements one complete rehearsal path: `public.contacts` in
 V1 becomes `consulting.leads` in V2, with durable legacy-ID mappings. MIG-003
@@ -55,7 +55,7 @@ Cutover time bounds imported timestamps; expiry bounds use of the approval.
 
 Only target names beginning `kybern_rehearsal_` or the integration harness's
 `kybern_test_` are accepted, and source and target names must differ. V2 must
-be clean at schema version 34; later schema changes must explicitly revalidate
+be clean at schema version 35; later schema changes must explicitly revalidate
 the adapter. The ordinary `kybern_v2` development database is not an import
 target. Database names are an operator guard, not a replacement for database
 permissions and trusted connection configuration. Source metadata and hashes
@@ -87,10 +87,11 @@ It does not simulate destination inserts or detect every target conflict;
 - Source reads use one PostgreSQL repeatable-read, read-only transaction.
   The first streamed pass validates all rows and computes the reviewed digest.
   The second reads the same snapshot and writes to the target.
-- A target advisory transaction lock excludes concurrent contacts imports.
-  All lead inserts and mappings commit in **one stage transaction**. Failure,
-  cancellation, expiry, or conflict rolls back the entire attempt. No partial
-  checkpoint is claimed; retries rescan the stage from its beginning.
+- Version 1 uses a target advisory transaction lock and commits all leads and
+  mappings in **one stage transaction**. Failure, cancellation, expiry, or
+  conflict rolls back that attempt; retries rescan from the beginning.
+- Version 2 opts into bounded transactions and durable resume, as detailed
+  below. Both modes exclude concurrent contacts imports using the same lock.
 - Replays preserve current lead status, assignment, notes, history, and version.
   Existing mappings without their targets, or targets without their mappings,
   are conflicts requiring investigation rather than automatic repairs.
@@ -116,12 +117,67 @@ and block the whole stage; they are **not** silently skipped, archived, or
 written into a quarantine database. Resolve them through reviewed mapping
 decisions or a new source snapshot, never by editing V1 in place.
 
-This first adapter streams records with constant row memory but keeps a source
-snapshot and one target transaction open for the stage. It is intended for
-the relatively small historical contacts set. Bounded batch checkpoints and
-cross-stage resume, source archives, per-entity reconciliation, reviewed
+This adapter streams records, retaining at most one configured batch, but keeps
+the source snapshot open for the stage. It is intended for the relatively small
+historical contacts set, not yet a general large-table migration engine.
+Cross-stage resume, source archives, per-entity reconciliation, reviewed
 principal/roster/course configuration, billing and media evidence, and all
 other domain adapters remain required before MIG-003 can be completed.
+
+## Opt-in batch checkpoints and recovery
+
+To use batches, change the template to `"version": 2` and add
+`"batch_size": 100` (allowed range 1–1000), then obtain a **new signature**.
+Version 1 rejects nonzero batch sizes; version 2 requires one. This is an
+explicit change in rollback behavior, not a silent upgrade of old approvals.
+
+Migration `000035_import_checkpoints` creates three tracked shared tables:
+
+- `import_runs`: immutable run ID, scope, intent digest, reviewed row count,
+  batch size and creation time.
+- `import_checkpoints`: append-only batch number, processed ordinal and
+  cumulative insert/replay counts. Each receipt commits in the **same
+  transaction** as that batch's domain records and legacy-ID mappings.
+- `import_completions`: append-only marker written only after all reviewed rows
+  and the final mapping-count check succeed.
+
+Database constraints/triggers reject updates/deletes, out-of-order or oversized
+batches, partial non-final batches, decreasing counters and premature completion.
+The journal contains no contact payloads, credentials or source identifiers.
+Like other application-level immutability rules, it does not protect against a
+privileged database owner disabling triggers, truncating or dropping tables.
+
+A dedicated PostgreSQL connection holds the stage's **session advisory lock**
+across target transactions. The lock and writes use the same connection: losing
+that backend cannot leave a runner writing without its lock. The physical
+connection is discarded on exit, including cancellation and panic.
+
+After an interruption, retain the target and rerun `apply` with the same signed
+intent and run ID. Every invocation still validates the entire source checksum
+and row set. Already committed batches are checked against their mappings and
+immutable target intake without recreating missing records. Subsequent batches
+then continue from the recorded ordinal; operational lead updates are preserved.
+Actor permission and approval expiry are checked before and after each batch.
+
+If the approval expired, the reviewer may sign a new expiry for the **same
+intent**. Changes to actor, source/target, source snapshot, namespace, cutover,
+batch size or other intent fields conflict with that run ID. Investigate rather
+than editing receipts. A genuinely new plan needs new review and a new run ID;
+existing target data still must satisfy all replay checks.
+
+Reports distinguish `inserted`/`replayed` during this invocation, `resumed` rows
+verified from earlier batches, and cumulative `processed`/`committed_batches`.
+`stage_completed` means only this contacts stage completed. A failed batch run
+reports `interrupted` after its run header is committed; earlier batches remain.
+For an ambiguous COMMIT/network failure, report counts are a confirmed lower
+bound; rerunning reads the durable journal to resolve the outcome. Do not assume
+an error means zero writes. A completed run can also be rechecked without new
+receipts. `validate` remains write-free and does not claim resume verification.
+
+The down migration removes journal storage only; it does **not** undo imported
+domain data or mappings. Do not downgrade an active rehearsal. To discard an
+import, restore/recreate the entire isolated rehearsal database from its approved
+baseline. Never manually delete receipts to force a retry.
 
 ## Verification
 
@@ -129,6 +185,11 @@ other domain adapters remain required before MIG-003 can be completed.
 enforcement, dry validation, atomic rollback after a second-row failure,
 replay, later operational updates, source/target drift, invalid contacts,
 actor denial, concurrent-run exclusion, and the actual compiled CLI.
+Batch verification adds partial-failure durability, separately launched CLI
+resume, changed-intent rejection, expiry renewal, prefix corruption detection,
+operational-state preservation and completion replay. The full integration suite
+also covers journal invariants, migration 35 up/down, and lost-backend/panic lock
+cleanup. No HTTP route changed; the compiled CLI is the live operator surface.
 
 CI uses synthetic data with the pinned column inventory. For verification
 against the actual 32 V1 SQL migrations, run with

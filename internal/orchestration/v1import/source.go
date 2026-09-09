@@ -112,7 +112,7 @@ func validateSource(ctx context.Context, tx pgx.Tx) (string, error) {
 func scanContacts(ctx context.Context, tx pgx.Tx, visit func(contact, int64) error) (Snapshot, error) {
 	pinned := sourceManifest()
 	result := Snapshot{Scope: Scope, SourceCommit: pinned.Commit, MigrationTree: pinned.MigrationTree}
-	// pgx streams rows. Only one source record is held in memory by the importer.
+	// pgx streams rows; the visitor may retain a bounded batch of records.
 	rows, err := tx.Query(ctx, `SELECT id::text,first_name,last_name,email,company,role,message,created_at FROM public.contacts ORDER BY id::text COLLATE "C"`)
 	if err != nil {
 		return result, ErrSource

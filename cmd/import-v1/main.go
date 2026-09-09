@@ -24,7 +24,8 @@ const usage = `Usage:
 Implemented scope: consulting_contacts (rehearsal only).
 inspect reads V1 and prints a count/checksum for review.
 validate verifies the signed snapshot and actor without target writes.
-apply atomically imports or replays the reviewed contacts stage.
+apply imports or replays contacts using the signed transaction mode:
+  version 1: whole-stage rollback; version 2: bounded batches with resume.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection

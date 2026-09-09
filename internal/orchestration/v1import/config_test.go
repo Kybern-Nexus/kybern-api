@@ -73,6 +73,10 @@ func TestConfigRejectsUntrustedAndUnexpectedInput(t *testing.T) {
 		{"nil actor", func(c *Config) { c.ActorID = uuid.Nil.String() }},
 		{"negative count", func(c *Config) { c.SourceRows = -1 }},
 		{"bad digest", func(c *Config) { c.SourceSHA256 = "abc" }},
+		{"v1 batching not approved", func(c *Config) { c.BatchSize = 10 }},
+		{"v2 requires batch size", func(c *Config) { c.Version = 2 }},
+		{"oversized batch", func(c *Config) { c.Version = 2; c.BatchSize = 1001 }},
+		{"unknown version", func(c *Config) { c.Version = 3; c.BatchSize = 10 }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c := config
@@ -95,6 +99,32 @@ func TestConfigRejectsUntrustedAndUnexpectedInput(t *testing.T) {
 	uppercase := []byte(strings.Replace(string(raw), `"version":1`, `"version":0,"VERSION":1`, 1))
 	if _, err := VerifyConfig(uppercase, ed25519.Sign(private, uppercase), public, time.Now()); !errors.Is(err, ErrConfig) {
 		t.Fatal("case-insensitive duplicate configuration key accepted")
+	}
+}
+
+func TestReviewedBatchIntent(t *testing.T) {
+	config := validConfig()
+	config.Version, config.BatchSize = 2, 2
+	_ = signConfig(t, config)
+	digest := config.intentDigest()
+	renewed := config
+	renewed.ExpiresAt = renewed.ExpiresAt.Add(time.Hour)
+	if renewed.intentDigest() != digest {
+		t.Fatal("approval renewal changed intent")
+	}
+	for _, change := range []func(*Config){
+		func(c *Config) { c.ActorID = uuid.NewString() },
+		func(c *Config) { c.Namespace = uuid.NewString() },
+		func(c *Config) { c.BatchSize++ },
+		func(c *Config) { c.SourceRows++ },
+		func(c *Config) { c.TargetDatabase += "_other" },
+		func(c *Config) { c.CutoverAt = c.CutoverAt.Add(time.Second) },
+	} {
+		changed := config
+		change(&changed)
+		if changed.intentDigest() == digest {
+			t.Fatal("changed intent retained digest")
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ package v1import
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,7 @@ var (
 
 type Config struct {
 	Version        int       `json:"version"`
+	BatchSize      int       `json:"batch_size,omitempty"`
 	Scope          string    `json:"scope"`
 	RunID          string    `json:"run_id"`
 	Namespace      string    `json:"namespace"`
@@ -106,7 +108,8 @@ func uniqueFields(raw []byte) bool {
 func (config Config) validate(now time.Time) error {
 	manifest := sourceManifest()
 	digest, err := hex.DecodeString(config.SourceSHA256)
-	if config.Version != 1 || config.Scope != Scope || !canonicalUUID(config.RunID) ||
+	validMode := config.Version == 1 && config.BatchSize == 0 || config.Version == 2 && config.BatchSize >= 1 && config.BatchSize <= 1000
+	if !validMode || config.Scope != Scope || !canonicalUUID(config.RunID) ||
 		!canonicalUUID(config.Namespace) || !canonicalUUID(config.ActorID) ||
 		config.SourceCommit != manifest.Commit || config.MigrationTree != manifest.MigrationTree ||
 		!validDatabaseName(config.SourceDatabase) || !rehearsalDatabase(config.TargetDatabase) ||
@@ -117,6 +120,16 @@ func (config Config) validate(now time.Time) error {
 		return ErrConfig
 	}
 	return nil
+}
+
+// Renewal requires a new valid signature, but may extend the approval window
+// without changing the identity of an interrupted run. Every other field binds
+// the checkpoint to its original reviewed source, target and transformation.
+func (config Config) intentDigest() [32]byte {
+	config.ExpiresAt = time.Time{}
+	config.CutoverAt = config.CutoverAt.UTC()
+	raw, _ := json.Marshal(config)
+	return sha256.Sum256(append([]byte("kybern-v1/import-intent/v2\x00"), raw...))
 }
 
 func canonicalUUID(value string) bool {
