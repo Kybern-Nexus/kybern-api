@@ -330,7 +330,7 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Durable bounded batch checkpoints and contacts-stage resume**.
+Current increment: **Read-only signed Identity principal/credential review preflight**.
 Identity, Academy, Billing, Content, Workforce, archive, and media adapters
 remain part of MIG-003; a contacts-only success is not a completed migration.
 

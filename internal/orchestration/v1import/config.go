@@ -80,7 +80,21 @@ func VerifyConfig(raw, signature []byte, key ed25519.PublicKey, now time.Time) (
 // Reject duplicate top-level fields so a reviewer cannot see a different
 // run/target/expiry than the value the JSON decoder ultimately consumes.
 func uniqueFields(raw []byte) bool {
+	return uniqueFieldsAt(raw, 0)
+}
+
+func uniqueFieldsAt(raw []byte, depth int) bool {
+	if depth > 16 {
+		return false
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if !uniqueObject(decoder, depth) {
+		return false
+	}
+	return decoder.Decode(new(any)) == io.EOF
+}
+
+func uniqueObject(decoder *json.Decoder, depth int) bool {
 	opening, err := decoder.Token()
 	if err != nil || opening != json.Delim('{') {
 		return false
@@ -100,9 +114,37 @@ func uniqueFields(raw []byte) bool {
 		if decoder.Decode(&value) != nil {
 			return false
 		}
+		if !uniqueNested(value, depth+1) {
+			return false
+		}
 	}
 	closing, err := decoder.Token()
 	return err == nil && closing == json.Delim('}')
+}
+
+func uniqueNested(raw json.RawMessage, depth int) bool {
+	if depth > 16 {
+		return false
+	}
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return false
+	}
+	if raw[0] == '{' {
+		return uniqueFieldsAt(raw, depth)
+	}
+	if raw[0] == '[' {
+		var values []json.RawMessage
+		if json.Unmarshal(raw, &values) != nil {
+			return false
+		}
+		for _, value := range values {
+			if !uniqueNested(value, depth+1) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (config Config) validate(now time.Time) error {

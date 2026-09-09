@@ -172,6 +172,10 @@ func Run(ctx context.Context, verified VerifiedConfig, sourceURL, targetURL stri
 }
 
 func checkTarget(ctx context.Context, tx database.Transaction, config Config) error {
+	return checkTargetPermission(ctx, tx, config, consulting.PermissionLeadManage)
+}
+
+func checkTargetPermission(ctx context.Context, tx database.Transaction, config Config, permission string) error {
 	var name string
 	var version int
 	var dirty bool
@@ -185,7 +189,7 @@ func checkTarget(ctx context.Context, tx database.Transaction, config Config) er
 	if err != nil {
 		return ErrTarget
 	}
-	allowed, err := authorization.HasPermission(ctx, identity.UserID(config.ActorID), consulting.PermissionLeadManage)
+	allowed, err := authorization.HasPermission(ctx, identity.UserID(config.ActorID), permission)
 	if err != nil || !allowed {
 		return ErrTarget
 	}

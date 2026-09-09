@@ -7,6 +7,10 @@ archive, and media adapters are not implemented by this increment. There is
 no `all` or production-cutover command. Every runtime report includes
 `full_migration_complete: false`.
 
+A separate [Identity principal-review preflight](identity-principal-review.md)
+now provides `inspect-identity` and signed `validate-identity` commands. These
+are read-only prerequisites; no Identity write adapter is implemented yet.
+
 ## Operator workflow
 
 1. Obtain a trusted, access-controlled V1 snapshot at the pinned MIG-001

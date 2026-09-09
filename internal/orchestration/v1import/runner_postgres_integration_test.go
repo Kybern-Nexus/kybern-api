@@ -34,6 +34,12 @@ func newSourceFixture(t *testing.T) *integration.PostgreSQL {
 			if table == "contacts" && column == "created_at" {
 				kind = "TIMESTAMPTZ"
 			}
+			if (table == "users" || table == "students") && column == "created_at" {
+				kind = "TIMESTAMPTZ"
+			}
+			if (table == "users" || table == "students") && column == "is_first_login" {
+				kind = "BOOLEAN"
+			}
 			if table == "contacts" && column == "id" {
 				kind = "TEXT PRIMARY KEY"
 			}
