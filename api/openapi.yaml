@@ -1835,11 +1835,40 @@ paths:
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
           $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/password-setup/request:
+    post:
+      tags: [Recovery]
+      operationId: requestPasswordSetup
+      summary: Request a first-password setup email
+      description: >-
+        Only active, email-verified users without an active password credential
+        are eligible. Returns the same accepted response for valid known,
+        unknown and ineligible addresses, including provider-send failure.
+        Does not create an account or grant any roles. Delivery must be enabled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailRequest"
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/BrowserOriginDenied"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "503":
+          $ref: "#/components/responses/IdentityUnavailable"
   /v1/auth/password-setup/confirm:
     post:
       tags: [Recovery]
       operationId: confirmPasswordSetup
-      summary: Create a first password with a paid-enrollment setup token
+      summary: Create a first password with a one-time setup token
       description: >-
         Available only to an active, email-verified user who does not already
         own an active password credential. The one-time token is consumed in

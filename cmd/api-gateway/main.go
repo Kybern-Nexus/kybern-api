@@ -22,10 +22,12 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/identitynotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification/resend"
 	platformredis "github.com/Kybern-Nexus/kybern-api/internal/platform/redis"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/telemetry"
 )
@@ -106,6 +108,24 @@ func main() {
 		logger.Error("Identity session middleware startup failed", "error", err)
 		os.Exit(1)
 	}
+	var identityDelivery httpapi.IdentityDelivery
+	emailConfig, emailEnabled, err := resend.Load(os.Getenv)
+	if err != nil {
+		logger.Error("invalid Identity email configuration")
+		os.Exit(1)
+	}
+	if emailEnabled {
+		sender, err := resend.New(emailConfig, nil)
+		if err != nil {
+			logger.Error("Identity email sender initialization failed")
+			os.Exit(1)
+		}
+		identityDelivery, err = identitynotification.New(sender)
+		if err != nil {
+			logger.Error("Identity email delivery initialization failed")
+			os.Exit(1)
+		}
+	}
 	identityAPI, err := httpapi.NewIdentityAPI(
 		logger,
 		browserPolicy,
@@ -113,17 +133,16 @@ func main() {
 		authentication,
 		invitations,
 		recovery,
-		nil,
+		identityDelivery,
 		telemetryRuntime,
 	)
 	if err != nil {
 		logger.Error("Identity HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
-	logger.Warn(
-		"Identity one-time-secret delivery disabled",
-		"reason", "a notification adapter is not configured",
-	)
+	if !emailEnabled {
+		logger.Warn("Identity one-time-secret delivery disabled", "reason", "explicit email configuration is not enabled")
+	}
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
