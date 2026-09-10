@@ -214,8 +214,10 @@ The [scoped rehearsal runner](import-runner.md) implements the independent
 Consulting contacts adapter and [reviewed Identity users/selected credentials](identity-principal-import.md).
 Signed configuration binds the actor, source fingerprint, namespace, cutover
 timestamp and rehearsal target; Identity also requires explicit principal,
-credential and address-control decisions. Identity role assignments, setup and
-verification delivery remain unfinished. Cohort, Workforce, billing, content
+credential and address-control decisions. A separate [role importer](identity-role-import.md)
+handles explicitly approved administrators/instructors; student roles still await
+enrollment processing. Setup and verification delivery remain unfinished.
+Cohort, Workforce, billing, content
 and media review inputs become mandatory with their adapters. These isolated
 stages do not satisfy the full-import order or prove those domains are ready.
 Full migration is deliberately unsupported today.

@@ -1,5 +1,5 @@
 // Package v1import coordinates reviewed V1 imports through domain-owned models.
-// Only the independent Consulting contacts rehearsal stage is implemented yet.
+// Contacts and explicitly reviewed Identity stages support isolated rehearsals.
 package v1import
 
 import (
@@ -25,8 +25,8 @@ var (
 	ErrSource      = errors.New("source schema or snapshot does not match reviewed configuration")
 	ErrTarget      = errors.New("target must be a migrated rehearsal database with an authorized actor")
 	ErrInvalidRow  = errors.New("source contains invalid contacts; import blocked")
-	ErrConflict    = errors.New("imported lead or identifier conflicts with stored state")
-	ErrBusy        = errors.New("another contacts import is running")
+	ErrConflict    = errors.New("imported record or identifier conflicts with stored state")
+	ErrBusy        = errors.New("another import for this stage is running")
 	ErrUnavailable = errors.New("import dependency unavailable")
 )
 

@@ -12,7 +12,10 @@ now provides `inspect-identity` and signed `validate-identity` commands. These
 are read-only prerequisites. The separately approved version-2
 [Identity principal importer](identity-principal-import.md) now persists users,
 selected credentials and approved aliases, with durable resume and safe replay.
-It does not import roles or send verification/password-setup messages.
+That command does not import roles or send verification/password-setup messages.
+A separately approved [Identity roles stage](identity-role-import.md) imports
+only reviewed administrator/instructor assignments, with distinct authority and
+revocation-safe replay. No V1 role label is treated as authorization evidence.
 
 ## Operator workflow
 
@@ -62,7 +65,7 @@ Cutover time bounds imported timestamps; expiry bounds use of the approval.
 
 Only target names beginning `kybern_rehearsal_` or the integration harness's
 `kybern_test_` are accepted, and source and target names must differ. V2 must
-be clean at schema version 36; later schema changes must explicitly revalidate
+be clean at schema version 37; later schema changes must explicitly revalidate
 the adapter. The ordinary `kybern_v2` development database is not an import
 target. Database names are an operator guard, not a replacement for database
 permissions and trusted connection configuration. Source metadata and hashes

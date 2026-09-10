@@ -11,7 +11,7 @@ not the completion of MIG-003. No new HTTP endpoint is exposed.
 1. Follow the [principal-review procedure](identity-principal-review.md) against
    the pinned, trusted V1 snapshot (clean migration 32). Use read-only source
    credentials. Do not edit the source database or V1 repository.
-2. Apply the tracked migrations to an isolated V2 target (clean migration 36).
+2. Apply the tracked migrations to an isolated V2 target (clean migration 37).
    Accepted names begin `kybern_rehearsal_` or `kybern_test_`; source and target
    must differ. The ordinary `kybern_v2` development database is rejected.
 3. Through the normal reviewed authorization process, give the active migration
@@ -56,9 +56,11 @@ transaction. A lost backend cannot continue writes without that lock.
   a generated password. This increment does **not** issue or deliver setup or
   verification secrets. Those accounts are not claimed as launch-ready.
 
-No role assignment, Workforce membership, CMP access, old token, session or
-notification is imported. No live onboarding event is emitted. Application-only
-and waitlist identities, approved role/roster provisioning, setup/verification
+This command imports no role assignment, Workforce membership, CMP access, old
+token, session or notification. No live onboarding event is emitted. The
+separately approved [role stage](identity-role-import.md) handles explicit
+administrator/instructor grants. Application-only/waitlist identities,
+enrollment-derived student roles, Workforce roster provisioning, setup/verification
 delivery and the remaining domain adapters still need implementation.
 
 ## Atomic batches, replay and recovery
