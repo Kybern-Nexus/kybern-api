@@ -199,3 +199,23 @@ func TestSendFailureBoundsAndNoRedirect(t *testing.T) {
 		t.Fatal("accepted expired action")
 	}
 }
+
+type retainedBodyTransport struct{ body io.ReadCloser }
+
+func (tr *retainedBodyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	tr.body = r.Body
+	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":"` + uuid.NewString() + `"}`)), Request: r}, nil
+}
+
+func TestRequestBufferRemainsOwnedByHTTPTransport(t *testing.T) {
+	transport := &retainedBodyTransport{}
+	sender, _ := New(testConfig(), &http.Client{Transport: transport})
+	if err := sender.Send(t.Context(), testMessage(t, "identity.email_verification.v1")); err != nil {
+		t.Fatal(err)
+	}
+	defer transport.body.Close()
+	raw, err := io.ReadAll(transport.body)
+	if err != nil || !json.Valid(raw) {
+		t.Fatal("mutated request buffer before the transport released it")
+	}
+}

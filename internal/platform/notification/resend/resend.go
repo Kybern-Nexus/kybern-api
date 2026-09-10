@@ -147,7 +147,8 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 	if err != nil {
 		return notification.ErrInvalidMessage
 	}
-	defer clear(raw)
+	// net/http may still own/read the request body after Do returns (for example
+	// an early server rejection). Do not mutate its backing buffer on return.
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
