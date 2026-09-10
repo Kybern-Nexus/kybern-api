@@ -18,7 +18,7 @@ credential selection, account activation, employment inference or role grant is
 allowed.
 
 This step covers only those two source tables. Application-only and waitlist
-identities, role assignments, Workforce roster evidence,
+identities, enrollment-derived student roles, Workforce roster evidence,
 archives, and payment-derived verification remain future MIG-003 work.
 
 ## Operator procedure
@@ -36,7 +36,7 @@ archives, and payment-derived verification remain future MIG-003 work.
 4. Have the designated reviewer sign the exact JSON file bytes with Ed25519.
    Use the same detached base64 signature and separately trusted
    `KYBERN_IMPORT_REVIEW_KEY` procedure as the contacts importer.
-5. Set `KYBERN_IMPORT_DATABASE_URL` to a clean schema-version-36 rehearsal
+5. Set `KYBERN_IMPORT_DATABASE_URL` to a clean schema-version-37 rehearsal
    database. The active reviewing actor must have the existing administrator
    onboarding permission `identity.admin.invite`, with no mandatory password
    change pending. This gate authorizes the admin-only read preflight; it does
@@ -172,5 +172,7 @@ Validation counts describe a proposed plan, not persisted users or completed
 credential setup. On a blocked review, counters may include partial successful
 checks; only `review_validated` means the whole preflight passed. Principal and
 credential persistence, legacy mappings and upgrade-aware replay are covered by
-the [write adapter](identity-principal-import.md). Role/roster provisioning,
-verification/setup delivery and cross-domain reconciliation remain open.
+the [write adapter](identity-principal-import.md). Separately reviewed privileged
+assignments use the [role importer](identity-role-import.md). Student roles,
+Workforce provisioning, verification/setup delivery and cross-domain reconciliation
+remain open.

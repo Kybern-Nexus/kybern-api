@@ -330,9 +330,10 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Reviewed Identity principal/credential persistence, aliases, and safe resumable replay**.
-Contacts and Identity users/selected credentials have scoped rehearsal adapters.
-Identity role/roster provisioning and verification/setup delivery, Academy,
+Current increment: **Separately reviewed administrator/instructor role import with revocation-safe replay**.
+Contacts, Identity users/selected credentials and approved administrator/instructor
+assignments have scoped rehearsal adapters. Enrollment-derived student roles,
+Workforce roster provisioning and verification/setup delivery, Academy,
 Billing, Content, Workforce, archive, and media work remain part of MIG-003;
 isolated stage success is not a completed migration.
 
