@@ -152,6 +152,10 @@ type identityE2EHarness struct {
 }
 
 func newIdentityE2EHarness(t *testing.T) *identityE2EHarness {
+	return newIdentityE2EHarnessWithDelivery(t, nil)
+}
+
+func newIdentityE2EHarnessWithDelivery(t *testing.T, supplied IdentityDelivery) *identityE2EHarness {
 	t.Helper()
 	testDatabase := integration.NewPostgreSQL(
 		t,
@@ -202,6 +206,9 @@ func newIdentityE2EHarness(t *testing.T) *identityE2EHarness {
 		t.Fatalf("construct session middleware: %v", err)
 	}
 	delivery := newIdentityE2EDelivery()
+	if supplied == nil {
+		supplied = delivery
+	}
 	api, err := NewIdentityAPI(
 		logger,
 		policy,
@@ -209,7 +216,7 @@ func newIdentityE2EHarness(t *testing.T) *identityE2EHarness {
 		authentication,
 		invitations,
 		recovery,
-		delivery,
+		supplied,
 		nil,
 	)
 	if err != nil {

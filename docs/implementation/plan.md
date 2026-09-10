@@ -330,10 +330,13 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Separately reviewed administrator/instructor role import with revocation-safe replay**.
+Current increment: **Opt-in Resend Identity action delivery and first-password recovery for imported accounts**.
 Contacts, Identity users/selected credentials and approved administrator/instructor
-assignments have scoped rehearsal adapters. Enrollment-derived student roles,
-Workforce roster provisioning and verification/setup delivery, Academy,
+assignments have scoped rehearsal adapters. Identity email delivery remains disabled
+until the frontend action pages and verified sender are configured; real Resend
+delivery/inbox verification and any reviewed bulk migration dispatch remain pending.
+See [Identity email delivery and frontend handoff](../migration/identity-email-delivery.md).
+Enrollment-derived student roles, Workforce roster provisioning, Academy,
 Billing, Content, Workforce, archive, and media work remain part of MIG-003;
 isolated stage success is not a completed migration.
 

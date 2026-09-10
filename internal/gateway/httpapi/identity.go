@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"time"
 
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
@@ -67,6 +68,14 @@ type IdentityDelivery interface {
 	DeliverInvitation(context.Context, identity.CreatedInvitation) error
 	DeliverPasswordReset(context.Context, identity.PasswordResetDelivery) error
 	DeliverEmailVerification(context.Context, identity.EmailVerificationDelivery) error
+}
+
+type passwordSetupRequester interface {
+	RequestPasswordSetup(context.Context, string) (*identity.PasswordSetupDelivery, error)
+	RevokePasswordSetupDelivery(context.Context, identity.PasswordSetupDelivery, string) error
+}
+type passwordSetupDelivery interface {
+	DeliverPasswordSetup(context.Context, identity.PasswordSetupDelivery) error
 }
 
 type IdentitySecurityTelemetry interface {
@@ -133,6 +142,7 @@ func (api *IdentityAPI) Register(mux *http.ServeMux) error {
 	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
 	api.route(mux, "POST /v1/auth/password-reset/request", http.MethodPost, http.HandlerFunc(api.requestPasswordReset))
 	api.route(mux, "POST /v1/auth/password-reset/confirm", http.MethodPost, http.HandlerFunc(api.confirmPasswordReset))
+	api.route(mux, "POST /v1/auth/password-setup/request", http.MethodPost, http.HandlerFunc(api.requestPasswordSetup))
 	api.route(mux, "POST /v1/auth/password-setup/confirm", http.MethodPost, http.HandlerFunc(api.confirmPasswordSetup))
 	api.route(mux, "POST /v1/auth/email-verification/request", http.MethodPost, http.HandlerFunc(api.requestEmailVerification))
 	api.route(mux, "POST /v1/auth/email-verification/confirm", http.MethodPost, http.HandlerFunc(api.confirmEmailVerification))
@@ -353,6 +363,45 @@ func (api *IdentityAPI) confirmPasswordReset(w http.ResponseWriter, r *http.Requ
 	}
 	api.observeSecurity(r, identity.SecurityOperationPasswordResetConfirm, identity.SecurityReasonPasswordChanged, nil)
 	WriteSuccess(w, http.StatusNoContent, nil)
+}
+
+func (api *IdentityAPI) requestPasswordSetup(w http.ResponseWriter, r *http.Request) {
+	var request emailRequest
+	if !decodeIdentityJSON(w, r, &request) {
+		return
+	}
+	service, ok := api.recovery.(passwordSetupRequester)
+	delivery, canDeliver := api.delivery.(passwordSetupDelivery)
+	if !ok || !canDeliver {
+		api.observeSecurity(r, identity.SecurityOperationPasswordSetupIssue, identity.SecurityReasonRequestAccepted, ErrIdentityDeliveryOffline)
+		api.writeUnavailable(w, r, "password_setup_delivery", ErrIdentityDeliveryOffline)
+		return
+	}
+	if !api.deliveryReady(w, r, "password_setup_delivery_ready") {
+		api.observeSecurity(r, identity.SecurityOperationPasswordSetupIssue, identity.SecurityReasonRequestAccepted, ErrIdentityDeliveryOffline)
+		return
+	}
+	issued, err := service.RequestPasswordSetup(r.Context(), request.Email)
+	if err != nil {
+		api.observeSecurity(r, identity.SecurityOperationPasswordSetupIssue, identity.SecurityReasonRequestAccepted, err)
+		api.writeError(w, r, "request_password_setup", err)
+		return
+	}
+	if issued != nil {
+		if err := delivery.DeliverPasswordSetup(r.Context(), *issued); err != nil {
+			api.observeSecurity(r, identity.SecurityOperationPasswordSetupIssue, identity.SecurityReasonRequestAccepted, ErrIdentityDeliveryOffline)
+			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "password_setup")...)
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+			if err := service.RevokePasswordSetupDelivery(cleanup, *issued, "notification_delivery_failed"); err != nil {
+				api.logger.Error("identity delivery cleanup failed", append(requestLogAttributes(r), "kind", "password_setup")...)
+			}
+			cancel()
+			writeAccepted(w)
+			return
+		}
+	}
+	api.observeSecurity(r, identity.SecurityOperationPasswordSetupIssue, identity.SecurityReasonRequestAccepted, nil)
+	writeAccepted(w)
 }
 
 func (api *IdentityAPI) confirmPasswordSetup(w http.ResponseWriter, r *http.Request) {
