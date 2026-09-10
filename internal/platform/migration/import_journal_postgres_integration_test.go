@@ -125,4 +125,37 @@ func TestImportJournalAgainstPostgreSQL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	for _, candidate := range []migration.ImportIntent{intent, empty} {
+		if err := pool.WithinTransaction(ctx, func(tx database.Transaction) error {
+			if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`); err != nil {
+				return err
+			}
+			got, err := migration.NewImportJournal(tx).Inspect(ctx, candidate)
+			if err == nil && (!got.Completed || got.Processed != candidate.SourceRows) {
+				t.Fatal("incorrect read-only journal progress")
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mutate := range []func(*migration.ImportIntent){
+		func(i *migration.ImportIntent) { i.RunID = uuid.NewString() },
+		func(i *migration.ImportIntent) { i.Scope = "identity_principals" },
+		func(i *migration.ImportIntent) { i.Digest[0]++ },
+		func(i *migration.ImportIntent) { i.SourceRows++ },
+		func(i *migration.ImportIntent) { i.BatchSize++ },
+	} {
+		candidate := intent
+		mutate(&candidate)
+		if err := pool.WithinTransaction(ctx, func(tx database.Transaction) error {
+			if _, err := tx.Exec(ctx, `SET TRANSACTION READ ONLY`); err != nil {
+				return err
+			}
+			_, err := migration.NewImportJournal(tx).Inspect(ctx, candidate)
+			return err
+		}); !errors.Is(err, migration.ErrImportJournalConflict) {
+			t.Fatalf("unreviewed inspection accepted: %v", err)
+		}
+	}
 }

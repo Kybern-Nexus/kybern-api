@@ -47,11 +47,35 @@ func (journal *ImportJournal) Start(ctx context.Context, intent ImportIntent) (I
 		VALUES($1::uuid,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING`, intent.RunID, intent.Scope, intent.Digest[:], intent.SourceRows, intent.BatchSize); err != nil {
 		return ImportProgress{}, ErrImportJournalUnavailable
 	}
+	return journal.inspect(ctx, intent, true)
+}
+
+// Inspect validates an existing run's exact intent without creating a run,
+// changing checkpoints, or acquiring a write lock. It supports read-only audits.
+func (journal *ImportJournal) Inspect(ctx context.Context, intent ImportIntent) (ImportProgress, error) {
+	if journal == nil || journal.tx == nil {
+		return ImportProgress{}, ErrImportJournalUnavailable
+	}
+	if validateLegacyUUID("run_id", intent.RunID) != nil || !boundedPattern(intent.Scope, 64, sourceEntityPattern) ||
+		intent.SourceRows < 0 || intent.BatchSize < 1 || intent.BatchSize > 1000 {
+		return ImportProgress{}, ErrImportJournalConflict
+	}
+	return journal.inspect(ctx, intent, false)
+}
+
+func (journal *ImportJournal) inspect(ctx context.Context, intent ImportIntent, lock bool) (ImportProgress, error) {
 	var scope string
 	var digest []byte
 	var rows int64
 	var size int
-	if err := journal.tx.QueryRow(ctx, `SELECT scope,intent_digest,source_rows,batch_size FROM shared.import_runs WHERE id=$1::uuid FOR UPDATE`, intent.RunID).Scan(&scope, &digest, &rows, &size); err != nil {
+	query := `SELECT scope,intent_digest,source_rows,batch_size FROM shared.import_runs WHERE id=$1::uuid`
+	if lock {
+		query += ` FOR UPDATE`
+	}
+	if err := journal.tx.QueryRow(ctx, query, intent.RunID).Scan(&scope, &digest, &rows, &size); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ImportProgress{}, ErrImportJournalConflict
+		}
 		return ImportProgress{}, ErrImportJournalUnavailable
 	}
 	if scope != intent.Scope || !bytes.Equal(digest, intent.Digest[:]) || rows != intent.SourceRows || size != intent.BatchSize {

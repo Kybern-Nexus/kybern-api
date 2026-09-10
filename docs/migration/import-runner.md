@@ -16,6 +16,9 @@ That command does not import roles or send verification/password-setup messages.
 A separately approved [Identity roles stage](identity-role-import.md) imports
 only reviewed administrator/instructor assignments, with distinct authority and
 revocation-safe replay. No V1 role label is treated as authorization evidence.
+A [read-only Identity readiness audit](identity-readiness.md) now checks completed
+principal runs and reports current account-state counts. It does not send email,
+attempt login, evaluate product access, or approve a full migration.
 
 ## Operator workflow
 
