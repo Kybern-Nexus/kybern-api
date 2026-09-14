@@ -330,9 +330,12 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Opt-in Resend Identity action delivery and first-password recovery for imported accounts**.
+Current increment: **Read-only Identity readiness audit for completed principal imports**.
 Contacts, Identity users/selected credentials and approved administrator/instructor
-assignments have scoped rehearsal adapters. Identity email delivery remains disabled
+assignments have scoped rehearsal adapters. The signed readiness audit reports
+current account-state counts without changing accounts or proving login/access.
+See [Identity readiness audit](../migration/identity-readiness.md).
+Identity email delivery remains disabled
 until the frontend action pages and verified sender are configured; real Resend
 delivery/inbox verification and any reviewed bulk migration dispatch remain pending.
 See [Identity email delivery and frontend handoff](../migration/identity-email-delivery.md).

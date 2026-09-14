@@ -23,6 +23,7 @@ const usage = `Usage:
   import-v1 inspect-identity
   import-v1 validate-identity REVIEW.json SIGNATURE.base64
   import-v1 apply-identity REVIEW.json SIGNATURE.base64
+  import-v1 audit-identity-readiness REVIEW.json SIGNATURE.base64
   import-v1 validate-identity-roles REVIEW.json SIGNATURE.base64
   import-v1 apply-identity-roles REVIEW.json SIGNATURE.base64
 
@@ -35,6 +36,8 @@ Identity version 1 is review-only. Signed version 2 enables bounded principal
 and credential imports with resume. A separate signed identity_roles review
 authorizes historical administrator/instructor assignments. No Workforce
 memberships, CMP access or tokens are imported; no onboarding messages are sent.
+audit-identity-readiness reads current account-state counts for a completed,
+signed version-2 principal run. It does not test email delivery or sign-in.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
@@ -78,12 +81,13 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		return 0
 	}
 	rolesMode := len(args) > 0 && (args[0] == "validate-identity-roles" || args[0] == "apply-identity-roles")
-	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode) {
+	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
 	limit := v1import.MaxConfigBytes
-	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode {
 		limit = v1import.MaxIdentityReviewBytes
 	}
 	raw, err := readBounded(args[1], limit)
@@ -122,11 +126,22 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		}
 		return 0
 	}
-	if args[0] == "validate-identity" || args[0] == "apply-identity" {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" || readinessMode {
 		config, err := v1import.VerifyIdentityReview(raw, signature, ed25519.PublicKey(key), time.Now())
 		if err != nil {
 			fmt.Fprintln(diagnostics, err)
 			return 2
+		}
+		if readinessMode {
+			report, err := v1import.AuditIdentityReadiness(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+			if json.NewEncoder(out).Encode(report) != nil {
+				return 1
+			}
+			if err != nil {
+				fmt.Fprintln(diagnostics, err)
+				return 1
+			}
+			return 0
 		}
 		operation := v1import.ValidateIdentity
 		if args[0] == "apply-identity" {
