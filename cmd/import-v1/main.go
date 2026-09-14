@@ -26,6 +26,7 @@ const usage = `Usage:
   import-v1 audit-identity-readiness REVIEW.json SIGNATURE.base64
   import-v1 validate-identity-roles REVIEW.json SIGNATURE.base64
   import-v1 apply-identity-roles REVIEW.json SIGNATURE.base64
+  import-v1 validate-workforce-roster ROSTER.json SIGNATURE.base64
 
 Implemented scopes: consulting_contacts, identity_principals, identity_roles (rehearsal only).
 inspect reads V1 and prints a count/checksum for review.
@@ -38,6 +39,8 @@ authorizes historical administrator/instructor assignments. No Workforce
 memberships, CMP access or tokens are imported; no onboarding messages are sent.
 audit-identity-readiness reads current account-state counts for a completed,
 signed version-2 principal run. It does not test email delivery or sign-in.
+validate-workforce-roster checks an explicit signed staff roster against imported
+Identity subjects and Workforce conflicts, read-only. There is no roster apply.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
@@ -82,12 +85,13 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	}
 	rolesMode := len(args) > 0 && (args[0] == "validate-identity-roles" || args[0] == "apply-identity-roles")
 	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
-	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode) {
+	rosterMode := len(args) > 0 && args[0] == "validate-workforce-roster"
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
 	limit := v1import.MaxConfigBytes
-	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode {
 		limit = v1import.MaxIdentityReviewBytes
 	}
 	raw, err := readBounded(args[1], limit)
@@ -109,6 +113,22 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if err != nil {
 		fmt.Fprintln(diagnostics, "invalid review key encoding")
 		return 2
+	}
+	if rosterMode {
+		config, err := v1import.VerifyWorkforceRoster(raw, signature, ed25519.PublicKey(key), time.Now())
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 2
+		}
+		report, err := v1import.ValidateWorkforceRoster(ctx, config, env("KYBERN_IMPORT_DATABASE_URL"))
+		if json.NewEncoder(out).Encode(report) != nil {
+			return 1
+		}
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		return 0
 	}
 	if rolesMode {
 		config, err := v1import.VerifyIdentityRoles(raw, signature, ed25519.PublicKey(key), time.Now())

@@ -330,7 +330,10 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Read-only Identity readiness audit for completed principal imports**.
+Current increment: **Signed, read-only Workforce roster preflight**.
+Explicit reviewed staff relationships are validated against imported Identity
+subjects and existing Workforce records, without creating staff or granting access.
+See [Workforce roster review](../migration/workforce-roster-review.md).
 Contacts, Identity users/selected credentials and approved administrator/instructor
 assignments have scoped rehearsal adapters. The signed readiness audit reports
 current account-state counts without changing accounts or proving login/access.
