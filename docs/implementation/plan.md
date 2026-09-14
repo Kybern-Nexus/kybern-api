@@ -330,10 +330,11 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Signed, read-only Workforce roster preflight**.
-Explicit reviewed staff relationships are validated against imported Identity
-subjects and existing Workforce records, without creating staff or granting access.
-See [Workforce roster review](../migration/workforce-roster-review.md).
+Current increment: **Atomic reviewed Workforce roster import with safe replay**.
+Signed version-2 rosters import staff relationships and business arms with
+immutable receipts and an atomic journal; old version-1 reviews remain read-only.
+No invitations, lifecycle events, or product grants are emitted by the import.
+See [Workforce roster import](../migration/workforce-roster-import.md).
 Contacts, Identity users/selected credentials and approved administrator/instructor
 assignments have scoped rehearsal adapters. The signed readiness audit reports
 current account-state counts without changing accounts or proving login/access.
@@ -342,8 +343,8 @@ Identity email delivery remains disabled
 until the frontend action pages and verified sender are configured; real Resend
 delivery/inbox verification and any reviewed bulk migration dispatch remain pending.
 See [Identity email delivery and frontend handoff](../migration/identity-email-delivery.md).
-Enrollment-derived student roles, Workforce roster provisioning, Academy,
-Billing, Content, Workforce, archive, and media work remain part of MIG-003;
+The reviewed real Workforce roster rehearsal, enrollment-derived student roles,
+Academy, Billing, Content, archive, and media work remain part of MIG-003;
 isolated stage success is not a completed migration.
 
 Next queued task after MIG-003: **MIG-004 — Build financial reconciliation reports**

@@ -27,20 +27,24 @@ const usage = `Usage:
   import-v1 validate-identity-roles REVIEW.json SIGNATURE.base64
   import-v1 apply-identity-roles REVIEW.json SIGNATURE.base64
   import-v1 validate-workforce-roster ROSTER.json SIGNATURE.base64
+  import-v1 apply-workforce-roster ROSTER.json SIGNATURE.base64
 
-Implemented scopes: consulting_contacts, identity_principals, identity_roles (rehearsal only).
+Implemented scopes: consulting_contacts, identity_principals, identity_roles,
+workforce_roster (rehearsal only).
 inspect reads V1 and prints a count/checksum for review.
 validate verifies the signed snapshot and actor without target writes.
 apply imports or replays contacts using the signed transaction mode:
   version 1: whole-stage rollback; version 2: bounded batches with resume.
 Identity version 1 is review-only. Signed version 2 enables bounded principal
 and credential imports with resume. A separate signed identity_roles review
-authorizes historical administrator/instructor assignments. No Workforce
-memberships, CMP access or tokens are imported; no onboarding messages are sent.
+authorizes historical administrator/instructor assignments. Workforce requires
+its own signed roster; no CMP access or tokens are imported or messages sent.
 audit-identity-readiness reads current account-state counts for a completed,
 signed version-2 principal run. It does not test email delivery or sign-in.
 validate-workforce-roster checks an explicit signed staff roster against imported
-Identity subjects and Workforce conflicts, read-only. There is no roster apply.
+Identity subjects and Workforce conflicts, read-only. Signed roster version 2
+explicitly permits apply-workforce-roster: atomic historical staff import with
+immutable receipts and safe replay, without messages or product grants.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
@@ -85,7 +89,7 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	}
 	rolesMode := len(args) > 0 && (args[0] == "validate-identity-roles" || args[0] == "apply-identity-roles")
 	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
-	rosterMode := len(args) > 0 && args[0] == "validate-workforce-roster"
+	rosterMode := len(args) > 0 && (args[0] == "validate-workforce-roster" || args[0] == "apply-workforce-roster")
 	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
@@ -120,7 +124,11 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 			fmt.Fprintln(diagnostics, err)
 			return 2
 		}
-		report, err := v1import.ValidateWorkforceRoster(ctx, config, env("KYBERN_IMPORT_DATABASE_URL"))
+		operation := v1import.ValidateWorkforceRoster
+		if args[0] == "apply-workforce-roster" {
+			operation = v1import.ApplyWorkforceRoster
+		}
+		report, err := operation(ctx, config, env("KYBERN_IMPORT_DATABASE_URL"))
 		if json.NewEncoder(out).Encode(report) != nil {
 			return 1
 		}

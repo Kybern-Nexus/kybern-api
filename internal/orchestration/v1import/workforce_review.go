@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"strings"
@@ -72,7 +73,7 @@ func VerifyWorkforceRoster(raw, signature []byte, key ed25519.PublicKey, now tim
 }
 
 func (c WorkforceRosterReview) validate(now time.Time) error {
-	if c.Version != 1 || c.Scope != WorkforceRosterScope || !canonicalUUID(c.RunID) || !canonicalUUID(c.Namespace) || !canonicalUUID(c.ActorID) || !rehearsalDatabase(c.TargetDatabase) || now.IsZero() || c.CutoverAt.IsZero() || c.CutoverAt.After(now) || !c.ExpiresAt.After(now) || len(c.Members) == 0 || len(c.Members) > 1000 {
+	if (c.Version != 1 && c.Version != 2) || c.Scope != WorkforceRosterScope || !canonicalUUID(c.RunID) || !canonicalUUID(c.Namespace) || !canonicalUUID(c.ActorID) || !rehearsalDatabase(c.TargetDatabase) || now.IsZero() || c.CutoverAt.IsZero() || c.CutoverAt.After(now) || !c.ExpiresAt.After(now) || len(c.Members) == 0 || len(c.Members) > 1000 {
 		return ErrConfig
 	}
 	seen := map[string]bool{}
@@ -133,12 +134,15 @@ type WorkforceRosterReport struct {
 	Members               int    `json:"members"`
 	ArmMemberships        int    `json:"arm_memberships"`
 	RecordsWritten        int    `json:"records_written"`
+	ImportedMembers       int    `json:"imported_members"`
+	ReplayedMembers       int    `json:"replayed_members"`
 	AccessGranted         bool   `json:"access_granted"`
 	FullMigrationComplete bool   `json:"full_migration_complete"`
 }
 
 // ValidateWorkforceRoster is a snapshot preflight, never a reservation or write
-// authorization. A future apply must recheck all conditions in its transaction.
+// authorization. Apply rechecks conditions in its transaction; version 2 also
+// recognizes exact historical receipts without restoring current live state.
 func ValidateWorkforceRoster(ctx context.Context, v VerifiedWorkforceRoster, targetURL string) (WorkforceRosterReport, error) {
 	report := WorkforceRosterReport{Scope: WorkforceRosterScope, Status: "blocked"}
 	c := v.config
@@ -156,6 +160,9 @@ func ValidateWorkforceRoster(ctx context.Context, v VerifiedWorkforceRoster, tar
 	defer db.Close()
 	guard := Config{ActorID: c.ActorID, TargetDatabase: c.TargetDatabase, ExpiresAt: c.ExpiresAt}
 	permissions := []string{identity.PermissionImportLegacyPrincipals, workforceaccess.PermissionManageMembers, workforceaccess.PermissionManageArmMemberships}
+	if c.Version == 2 {
+		permissions = append(permissions, workforce.PermissionImportLegacyRoster)
+	}
 	count := 0
 	err = db.WithinTransaction(ctx, func(tx database.Transaction) error {
 		if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`); err != nil {
@@ -171,15 +178,20 @@ func ValidateWorkforceRoster(ctx context.Context, v VerifiedWorkforceRoster, tar
 			if err != nil {
 				return ErrUnavailable
 			}
-			if !imported || r.Status == workforce.MemberStatusActive && !eligible {
+			if !imported {
 				return ErrConflict
 			}
 			m := c.member(r)
-			exists, err := workforce.LegacyRelationshipExists(ctx, tx, m.UserID, m.ID)
-			if err != nil {
-				return ErrUnavailable
+			var exists bool
+			if c.Version == 2 {
+				exists, err = workforce.CheckLegacyRosterMember(ctx, tx, c.legacyMember(r))
+			} else {
+				exists, err = workforce.LegacyRelationshipExists(ctx, tx, m.UserID, m.ID)
 			}
-			if exists {
+			if err != nil {
+				return workforceImportError(err)
+			}
+			if c.Version == 1 && exists || !exists && r.Status == workforce.MemberStatusActive && !eligible {
 				return ErrConflict
 			}
 			count += len(r.Arms)
@@ -193,4 +205,13 @@ func ValidateWorkforceRoster(ctx context.Context, v VerifiedWorkforceRoster, tar
 	report.Members = len(c.Members)
 	report.ArmMemberships = count
 	return report, nil
+}
+
+func (c WorkforceRosterReview) legacyMember(r WorkforceMemberReview) workforce.LegacyRosterMember {
+	m := c.member(r)
+	p := workforce.LegacyRosterMember{Member: m, EvidenceDigest: sha256.Sum256([]byte(r.EvidenceRef))}
+	for _, a := range r.Arms {
+		p.Arms = append(p.Arms, c.arm(m, a))
+	}
+	return p
 }

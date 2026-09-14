@@ -2,8 +2,10 @@ package identity
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
+	"github.com/jackc/pgx/v5"
 )
 
 // InspectLegacySubject exposes only migration provenance and current activation
@@ -17,4 +19,21 @@ func InspectLegacySubject(ctx context.Context, tx database.Transaction, id UserI
 		return false, false, ErrRepositoryUnavailable
 	}
 	return imported, activationEligible, nil
+}
+
+// LockLegacySubject holds account state stable while an importing transaction
+// decides whether to activate a staff relationship. It writes no Identity data.
+func LockLegacySubject(ctx context.Context, tx database.Transaction, id UserID) (bool, bool, error) {
+	if tx == nil {
+		return false, false, ErrRepositoryUnavailable
+	}
+	var locked string
+	err := tx.QueryRow(ctx, `SELECT id::text FROM auth.users WHERE id=$1::uuid FOR UPDATE`, id).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, ErrRepositoryUnavailable
+	}
+	return InspectLegacySubject(ctx, tx, id)
 }

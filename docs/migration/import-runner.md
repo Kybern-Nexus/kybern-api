@@ -68,7 +68,7 @@ Cutover time bounds imported timestamps; expiry bounds use of the approval.
 
 Only target names beginning `kybern_rehearsal_` or the integration harness's
 `kybern_test_` are accepted, and source and target names must differ. V2 must
-be clean at schema version 37; later schema changes must explicitly revalidate
+be clean at schema version 38; later schema changes must explicitly revalidate
 the adapter. The ordinary `kybern_v2` development database is not an import
 target. Database names are an operator guard, not a replacement for database
 permissions and trusted connection configuration. Source metadata and hashes

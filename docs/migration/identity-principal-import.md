@@ -11,7 +11,7 @@ not the completion of MIG-003. No new HTTP endpoint is exposed.
 1. Follow the [principal-review procedure](identity-principal-review.md) against
    the pinned, trusted V1 snapshot (clean migration 32). Use read-only source
    credentials. Do not edit the source database or V1 repository.
-2. Apply the tracked migrations to an isolated V2 target (clean migration 37).
+2. Apply the tracked migrations to an isolated V2 target (clean migration 38).
    Accepted names begin `kybern_rehearsal_` or `kybern_test_`; source and target
    must differ. The ordinary `kybern_v2` development database is rejected.
 3. Through the normal reviewed authorization process, give the active migration
