@@ -21,6 +21,7 @@ const usage = `Usage:
   import-v1 validate CONFIG.json SIGNATURE.base64
   import-v1 apply CONFIG.json SIGNATURE.base64
   import-v1 inspect-identity
+  import-v1 inspect-academy-cohorts CUTOVER_RFC3339
   import-v1 validate-identity REVIEW.json SIGNATURE.base64
   import-v1 apply-identity REVIEW.json SIGNATURE.base64
   import-v1 audit-identity-readiness REVIEW.json SIGNATURE.base64
@@ -45,6 +46,8 @@ validate-workforce-roster checks an explicit signed staff roster against importe
 Identity subjects and Workforce conflicts, read-only. Signed roster version 2
 explicitly permits apply-workforce-roster: atomic historical staff import with
 immutable receipts and safe replay, without messages or product grants.
+inspect-academy-cohorts reports bounded aggregate V1 cohort readiness and a
+snapshot checksum; it creates no cohorts/courses and does not archive routing data.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
@@ -88,6 +91,22 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		return 0
 	}
 	rolesMode := len(args) > 0 && (args[0] == "validate-identity-roles" || args[0] == "apply-identity-roles")
+	if len(args) == 2 && args[0] == "inspect-academy-cohorts" {
+		cutover, err := time.Parse(time.RFC3339Nano, args[1])
+		if err != nil || cutover.IsZero() || cutover.After(time.Now()) {
+			fmt.Fprintln(diagnostics, "invalid cutover timestamp")
+			return 2
+		}
+		report, err := v1import.InspectAcademyCohorts(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		if json.NewEncoder(out).Encode(report) != nil {
+			return 1
+		}
+		return 0
+	}
 	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
 	rosterMode := len(args) > 0 && (args[0] == "validate-workforce-roster" || args[0] == "apply-workforce-roster")
 	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode) {
