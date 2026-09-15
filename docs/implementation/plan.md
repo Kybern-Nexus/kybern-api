@@ -330,7 +330,12 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Atomic reviewed Workforce roster import with safe replay**.
+Current increment: **Read-only Academy cohort source-readiness inspection**.
+The operator CLI reports aggregate cohort-state/input issues and a snapshot
+checksum before the signed Academy catalogue review, without inventing missing
+course ownership, tuition, capacity or scheduling fields.
+See [Academy cohort inspection](../migration/academy-cohort-inspection.md).
+The Workforce roster import increment is merged:
 Signed version-2 rosters import staff relationships and business arms with
 immutable receipts and an atomic journal; old version-1 reviews remain read-only.
 No invitations, lifecycle events, or product grants are emitted by the import.
