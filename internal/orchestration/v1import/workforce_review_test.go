@@ -51,7 +51,7 @@ func TestWorkforceRosterContract(t *testing.T) {
 		"production":              func(c *WorkforceRosterReview) { c.TargetDatabase = "kybern_v2" },
 		"future":                  func(c *WorkforceRosterReview) { c.CutoverAt = time.Now().Add(time.Minute) },
 		"expired":                 func(c *WorkforceRosterReview) { c.ExpiresAt = time.Now() },
-		"version":                 func(c *WorkforceRosterReview) { c.Version = 2 },
+		"version":                 func(c *WorkforceRosterReview) { c.Version = 3 },
 		"scope":                   func(c *WorkforceRosterReview) { c.Scope = IdentityScope },
 		"empty":                   func(c *WorkforceRosterReview) { c.Members = nil },
 		"duplicate user":          func(c *WorkforceRosterReview) { c.Members = append(c.Members, c.Members[0]) },

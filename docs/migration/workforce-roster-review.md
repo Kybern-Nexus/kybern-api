@@ -3,8 +3,9 @@
 `import-v1 validate-workforce-roster ROSTER.json SIGNATURE.base64` validates an
 explicit external roster against a migrated rehearsal database. This increment
 is **read-only**. It does not provision staff, reserve identifiers, grant roles,
-send invitations, enqueue events, or complete MIG-003. There is no roster apply
-command yet. No migration is needed because no schema or stored data changes.
+send invitations, enqueue events, or complete MIG-003. The separate
+[version-2 apply command](workforce-roster-import.md) now imports reviewed staff;
+an existing version-1 signature never authorizes writes.
 
 ## Why an explicit roster
 
@@ -56,7 +57,7 @@ not a reconstruction of every historical lifecycle event.
 ## Execution and safety
 
 Set `KYBERN_IMPORT_DATABASE_URL` to an isolated `kybern_rehearsal_*` or
-`kybern_test_*` database with schema 37, clean. No V1 connection is used by this
+`kybern_test_*` database with schema 38, clean. No V1 connection is used by this
 command. It opens a repeatable-read, read-only transaction and requires all of:
 
 - `identity.legacy_import.apply`
@@ -65,7 +66,9 @@ command. It opens a repeatable-read, read-only transaction and requires all of:
 
 These permissions are evaluated for the signed actor using Identity authorization.
 They are not granted by this tool. Use the approved migration operator/key workflow.
-Any existing Workforce relationship for the subject, even ended, or collision
+Version 2 additionally requires `workforce.legacy_import.apply` and validates
+exact receipt-backed replay. Version 1 still rejects
+any existing Workforce relationship for the subject, even ended, or collision
 with the proposed member ID blocks the roster. Existing records are never adopted.
 
 Success reports `validated_read_only`, aggregate member/arm counts,
@@ -73,8 +76,9 @@ Success reports `validated_read_only`, aggregate member/arm counts,
 Failure reports `blocked` and sanitized errors, not roster fields. Exit 2 means
 invalid invocation/signature/configuration; exit 1 means operational/preflight
 failure. Preflight is a point-in-time observation: persistence must recheck all
-conditions and add immutable receipts, replay handling, and transactional writes
-in a subsequent increment. CMP/client/project access stays outside this scope.
+conditions. The separate version-2 apply implementation supplies immutable
+receipts, replay handling, and transactional writes. CMP/client/project access
+stays outside this scope.
 
 ## Verification
 
