@@ -75,7 +75,9 @@ additional local run uses the unchanged pinned V1 SQL migrations for the fixture
 No SQL migration or HTTP surface is added, so this is executable/database testing,
 not browser verification.
 
-Next work must bind the content snapshot to explicit curriculum approval and
-instructor-assignment history, resolve flagged source content and archive/session/
+The subsequent [signed review](academy-curriculum-review.md) binds the content
+snapshot to new migration-time approval and instructor assignment decisions;
+V1 does not contain that audit history. Remaining work must resolve flagged
+source content and archive/session/
 assignment decisions, then implement reviewed persistence. MIG-003 stays In
 Progress; neither this command nor catalogue preflight grants instructor access.

@@ -94,5 +94,7 @@ Tests exercise the actual compiled CLI against temporary PostgreSQL source and
 target databases with database-enforced read-only connections, compare table
 fingerprints, and cover repeated validation, invalid configuration, ownership
 references, missing actor permission, source drift, wrong target and collisions.
-Curriculum content/lifecycle, historical instructor assignment evidence, routing
-archive handling and actual catalogue persistence remain separate work.
+The subsequent [curriculum review](academy-curriculum-review.md) validates new
+migration-time approval and instructor assignments, not invented historical
+events. Routing archive handling and actual catalogue persistence remain
+separate work.
