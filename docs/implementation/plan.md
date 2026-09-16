@@ -330,13 +330,15 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Signed read-only Academy catalogue review**.
-The operator CLI binds reviewed schedules, capacity, explicit pricing/payment
-terms and imported owner references to the cohort snapshot. It checks model
-bounds and target collisions without creating catalogue rows or granting access.
-Curriculum approval, instructor access verification and actual import remain
-separate work. See [Academy catalogue review](../migration/academy-catalogue-review.md).
-The preceding source-readiness inspection is merged.
+Current increment: **Read-only Academy curriculum source inspection**.
+The operator CLI checks week ordering, materials, timestamps and separate
+archive/session/assignment review inputs, without creating or approving content.
+See [Academy curriculum inspection](../migration/academy-curriculum-inspection.md).
+Signed Academy catalogue preflight is merged. It validates reviewed schedules,
+capacity, pricing/payment terms and imported owner references without writes.
+Curriculum approval, instructor assignment history/access and actual import
+remain separate work. See [Academy catalogue review](../migration/academy-catalogue-review.md).
+The preceding cohort source-readiness inspection is also merged.
 See [Academy cohort inspection](../migration/academy-cohort-inspection.md).
 The Workforce roster import increment is merged:
 Signed version-2 rosters import staff relationships and business arms with
