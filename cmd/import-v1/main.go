@@ -22,6 +22,7 @@ const usage = `Usage:
   import-v1 apply CONFIG.json SIGNATURE.base64
   import-v1 inspect-identity
   import-v1 inspect-academy-cohorts CUTOVER_RFC3339
+  import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
   import-v1 validate-identity REVIEW.json SIGNATURE.base64
   import-v1 apply-identity REVIEW.json SIGNATURE.base64
   import-v1 audit-identity-readiness REVIEW.json SIGNATURE.base64
@@ -48,6 +49,8 @@ explicitly permits apply-workforce-roster: atomic historical staff import with
 immutable receipts and safe replay, without messages or product grants.
 inspect-academy-cohorts reports bounded aggregate V1 cohort readiness and a
 snapshot checksum; it creates no cohorts/courses and does not archive routing data.
+validate-academy-catalogue binds that snapshot to reviewed schedules, pricing and
+owner references, read-only. It does not approve curricula or instructor access.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
@@ -109,12 +112,13 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	}
 	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
 	rosterMode := len(args) > 0 && (args[0] == "validate-workforce-roster" || args[0] == "apply-workforce-roster")
-	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode) {
+	catalogueMode := len(args) > 0 && args[0] == "validate-academy-catalogue"
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
 	limit := v1import.MaxConfigBytes
-	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode || catalogueMode {
 		limit = v1import.MaxIdentityReviewBytes
 	}
 	raw, err := readBounded(args[1], limit)
@@ -136,6 +140,22 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if err != nil {
 		fmt.Fprintln(diagnostics, "invalid review key encoding")
 		return 2
+	}
+	if catalogueMode {
+		config, err := v1import.VerifyAcademyCatalogue(raw, signature, ed25519.PublicKey(key), time.Now())
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 2
+		}
+		report, err := v1import.ValidateAcademyCatalogue(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		if json.NewEncoder(out).Encode(report) != nil {
+			return 1
+		}
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		return 0
 	}
 	if rosterMode {
 		config, err := v1import.VerifyWorkforceRoster(raw, signature, ed25519.PublicKey(key), time.Now())
