@@ -190,6 +190,14 @@ from that cohort's V1 weeks. It is published while the cohort is onboarding or
 active and archived when the cohort is completed. This course is a real V2
 record, not a permanent global course shared by future cohorts.
 
+V1 has no curriculum approval or instructor-assignment audit history. The
+approved migration policy is to obtain new, explicit migration-time administrator
+approval and instructor assignments, preserving original week/material timestamps.
+Do not use historical course dates or the generic timestamp-fallback rule to
+fabricate these new decisions. Current instructor eligibility and administrator
+authority must be checked; the author cannot approve their own curriculum.
+See [migration-time curriculum approval](academy-curriculum-review.md).
+
 ## Deliberate non-operational imports
 
 The current V2 schema has no first-class operational destination for the

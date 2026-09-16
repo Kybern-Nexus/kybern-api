@@ -24,6 +24,7 @@ const usage = `Usage:
   import-v1 inspect-academy-cohorts CUTOVER_RFC3339
   import-v1 inspect-academy-curriculum CUTOVER_RFC3339
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
+  import-v1 validate-academy-curriculum REVIEW.json SIGNATURE.base64
   import-v1 validate-identity REVIEW.json SIGNATURE.base64
   import-v1 apply-identity REVIEW.json SIGNATURE.base64
   import-v1 audit-identity-readiness REVIEW.json SIGNATURE.base64
@@ -130,12 +131,13 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
 	rosterMode := len(args) > 0 && (args[0] == "validate-workforce-roster" || args[0] == "apply-workforce-roster")
 	catalogueMode := len(args) > 0 && args[0] == "validate-academy-catalogue"
-	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode) {
+	curriculumMode := len(args) > 0 && args[0] == "validate-academy-curriculum"
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
 	limit := v1import.MaxConfigBytes
-	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode || catalogueMode {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode || catalogueMode || curriculumMode {
 		limit = v1import.MaxIdentityReviewBytes
 	}
 	raw, err := readBounded(args[1], limit)
@@ -157,6 +159,22 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if err != nil {
 		fmt.Fprintln(diagnostics, "invalid review key encoding")
 		return 2
+	}
+	if curriculumMode {
+		config, err := v1import.VerifyAcademyCurriculumReview(raw, signature, ed25519.PublicKey(key), time.Now())
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 2
+		}
+		report, err := v1import.ValidateAcademyCurriculumReview(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		if json.NewEncoder(out).Encode(report) != nil {
+			return 1
+		}
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		return 0
 	}
 	if catalogueMode {
 		config, err := v1import.VerifyAcademyCatalogue(raw, signature, ed25519.PublicKey(key), time.Now())
