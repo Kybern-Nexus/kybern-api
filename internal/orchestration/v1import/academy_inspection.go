@@ -42,6 +42,10 @@ type AcademyCohortInspection struct {
 // emits no names, source IDs, routing values or per-person data. Counters describe
 // missing/invalid input, not approval to create courses or activate enrollments.
 func InspectAcademyCohorts(ctx context.Context, sourceURL string, cutover time.Time) (AcademyCohortInspection, error) {
+	return inspectAcademyCohortRows(ctx, sourceURL, cutover, nil)
+}
+
+func inspectAcademyCohortRows(ctx context.Context, sourceURL string, cutover time.Time, visit func(legacyCohort) error) (AcademyCohortInspection, error) {
 	if cutover.IsZero() || cutover.After(time.Now()) {
 		return AcademyCohortInspection{}, ErrConfig
 	}
@@ -87,6 +91,11 @@ func InspectAcademyCohorts(ctx context.Context, sourceURL string, cutover time.T
 		digest.Write(raw)
 		digest.Write([]byte("\n"))
 		inspectLegacyCohort(r, cutover, seen, &report)
+		if visit != nil {
+			if err := visit(r); err != nil {
+				return AcademyCohortInspection{}, err
+			}
+		}
 	}
 	if rows.Err() != nil {
 		return AcademyCohortInspection{}, ErrSource
