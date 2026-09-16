@@ -14,6 +14,21 @@ func ValidateLegacyCohortName(name string) error {
 	return validateText("cohort_name", strings.TrimSpace(name), true, maxNameLength)
 }
 
+// ValidateLegacyCurriculumWeek checks source content without manufacturing IDs.
+func ValidateLegacyCurriculumWeek(position int, title string) error {
+	if position < 1 || position > MaximumCurriculumWeeks {
+		return ErrInvalidModel
+	}
+	return validateText("curriculum_week_title", strings.TrimSpace(title), true, maximumCurriculumWeekTitle)
+}
+
+func ValidateLegacyCurriculumLink(title, link string) error {
+	if err := validateText("curriculum_material_title", strings.TrimSpace(title), true, maximumCurriculumMaterialName); err != nil {
+		return err
+	}
+	return validateMaterialURL(strings.TrimSpace(link))
+}
+
 // ValidateLegacyClassDuration shares class-session bounds without creating a
 // fictional scheduled class to validate a reviewed catalogue default.
 func ValidateLegacyClassDuration(minutes int) error {
