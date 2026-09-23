@@ -34,12 +34,12 @@ func TestAcademyCurriculumReviewSignatures(t *testing.T) {
 		"self review": func(c *AcademyCurriculumReview) {
 			c.Catalogue.Cohorts[0].Course.CurriculumAuthorID = c.Catalogue.ActorID
 		},
-		"missing cohort":   func(c *AcademyCurriculumReview) { c.Approvals = nil },
-		"extra cohort":     func(c *AcademyCurriculumReview) { c.Approvals = append(c.Approvals, c.Approvals[0]) },
-		"bad hash":         func(c *AcademyCurriculumReview) { c.CurriculumSHA256 = "wrong" },
-		"bad source count": func(c *AcademyCurriculumReview) { c.CurriculumRows = 0 },
-		"wrong scope":      func(c *AcademyCurriculumReview) { c.Scope = "academy_catalogue" },
-		"write version":    func(c *AcademyCurriculumReview) { c.Version = 2 },
+		"missing cohort":      func(c *AcademyCurriculumReview) { c.Approvals = nil },
+		"extra cohort":        func(c *AcademyCurriculumReview) { c.Approvals = append(c.Approvals, c.Approvals[0]) },
+		"bad hash":            func(c *AcademyCurriculumReview) { c.CurriculumSHA256 = "wrong" },
+		"bad source count":    func(c *AcademyCurriculumReview) { c.CurriculumRows = 0 },
+		"wrong scope":         func(c *AcademyCurriculumReview) { c.Scope = "academy_catalogue" },
+		"unsupported version": func(c *AcademyCurriculumReview) { c.Version = 3 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := curriculumReviewConfig()

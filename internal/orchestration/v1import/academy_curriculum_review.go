@@ -36,8 +36,9 @@ type AcademyCurriculumApproval struct {
 }
 
 type VerifiedAcademyCurriculumReview struct {
-	config   AcademyCurriculumReview
-	verified bool
+	config              AcademyCurriculumReview
+	verified            bool
+	raw, signature, key []byte
 }
 
 func VerifyAcademyCurriculumReview(raw, signature []byte, key ed25519.PublicKey, now time.Time) (VerifiedAcademyCurriculumReview, error) {
@@ -50,11 +51,11 @@ func VerifyAcademyCurriculumReview(raw, signature []byte, key ed25519.PublicKey,
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || c.validate(now) != nil {
 		return VerifiedAcademyCurriculumReview{}, ErrConfig
 	}
-	return VerifiedAcademyCurriculumReview{config: c, verified: true}, nil
+	return VerifiedAcademyCurriculumReview{config: c, verified: true, raw: bytes.Clone(raw), signature: bytes.Clone(signature), key: bytes.Clone(key)}, nil
 }
 
 func (c AcademyCurriculumReview) validate(now time.Time) error {
-	if c.Version != 1 || c.Scope != "academy_curriculum_review" || c.ApprovalKind != "migration_time" || c.Catalogue.validate(now) != nil || !c.ApprovedAt.After(c.Catalogue.CutoverAt) || c.ApprovedAt.After(now) || !c.ApprovedAt.Before(c.Catalogue.ExpiresAt) || c.CurriculumRows < 1 || c.CurriculumRows > 10000 || len(c.Approvals) != len(c.Catalogue.Cohorts) {
+	if (c.Version != 1 && c.Version != 2) || c.Scope != "academy_curriculum_review" || c.ApprovalKind != "migration_time" || c.Catalogue.validate(now) != nil || !c.ApprovedAt.After(c.Catalogue.CutoverAt) || c.ApprovedAt.After(now) || !c.ApprovedAt.Before(c.Catalogue.ExpiresAt) || c.CurriculumRows < 1 || c.CurriculumRows > 10000 || len(c.Approvals) != len(c.Catalogue.Cohorts) {
 		return ErrConfig
 	}
 	h, err := hex.DecodeString(c.CurriculumSHA256)
@@ -96,6 +97,7 @@ type AcademyCurriculumReviewReport struct {
 	MigrationApprovalValidated      bool   `json:"migration_approval_validated"`
 	HistoricalApprovalReconstructed bool   `json:"historical_approval_reconstructed"`
 	ApprovalRecordWritten           bool   `json:"approval_record_written"`
+	ApprovalRecordReplayed          bool   `json:"approval_record_replayed"`
 	InstructorAccessGranted         bool   `json:"instructor_access_granted"`
 	TargetWritten                   bool   `json:"target_written"`
 	FullMigrationComplete           bool   `json:"full_migration_complete"`

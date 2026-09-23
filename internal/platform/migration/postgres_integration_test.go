@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 38})
+	}), migration.State{Version: 39})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -98,6 +98,9 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
+	}), migration.State{Version: 39})
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 1,
 	}), migration.State{Version: 38})
 	assertWorkforceImportStorage(t, ctx, database, true)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
@@ -306,7 +309,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 38})
+	}), migration.State{Version: 39})
 	assertWorkforceImportStorage(t, ctx, database, true)
 	assertIdentityRoleImportStorage(t, ctx, database, true)
 	assertIdentityImportStorage(t, ctx, database, true)

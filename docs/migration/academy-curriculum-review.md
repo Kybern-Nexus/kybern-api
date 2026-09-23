@@ -17,13 +17,15 @@ trusted base64 Ed25519 public key in `KYBERN_IMPORT_REVIEW_KEY`. The whole revie
 is signed as exact bytes. Follow [key custody/signing](import-runner.md); an
 actor UUID alone is not evidence that a person approved a curriculum. The
 trusted signing process must authenticate the named administrator and retain
-the referenced approval evidence. No apply command exists for this version.
+the referenced approval evidence. Version 1 remains read-only. Separately signed
+version 2 permits [approval evidence recording](academy-approval-records.md),
+not catalogue or instructor-assignment import.
 
 ## Signed contract
 
 Top-level fields are:
 
-- `version`: 1; `scope`: `academy_curriculum_review`;
+- `version`: 1 (read-only) or 2 (recording opt-in); `scope`: `academy_curriculum_review`;
   `approval_kind`: `migration_time`.
 - `approved_at`: the actual migration approval time, strictly after source
   cutover, not in the future, and before the approval expiry.
@@ -48,8 +50,9 @@ The source must have valid, nonempty, contiguous curriculum content for every
 cohort. Invalid weeks/materials, gaps, unknown owners, stale checksums or empty
 cohorts block validation. Source timestamps are inspected, never rewritten.
 Reviews are bounded to 2 MiB, 1,000 cohorts and 10,000 weeks, and reject duplicate,
-unknown or trailing JSON. Version 2 and historical `assigned_at`/approval fields
-are not supported and cannot authorize writes.
+unknown or trailing JSON. Historical `assigned_at`/approval fields are not
+supported. Only version 2 with the separate recording permission authorizes
+approval-ledger writes; neither version authorizes catalogue writes.
 
 ## Current authority and scope
 
@@ -96,6 +99,8 @@ and signed-but-invalid curriculum layout. Unit tests cover signatures, explicit
 assent, self-review, roles, dates, source bounds and ambiguous JSON. The real CLI
 also runs against a fixture built from unchanged pinned V1 SQL migrations.
 
-No SQL migration or HTTP endpoint is added, so verification is CLI/database-based,
-not browser-based. Actual persistence, archive handling and subsequent migration
-adapters remain pending; MIG-003 remains In Progress.
+The read-only command adds no HTTP surface; verification is CLI/database-based,
+not browser-based. Recording now uses tracked migration 39, as described in the
+[approval-ledger guide](academy-approval-records.md). Actual catalogue persistence,
+archive handling and subsequent migration adapters remain pending; MIG-003
+remains In Progress.

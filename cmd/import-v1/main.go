@@ -25,6 +25,7 @@ const usage = `Usage:
   import-v1 inspect-academy-curriculum CUTOVER_RFC3339
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-curriculum REVIEW.json SIGNATURE.base64
+  import-v1 record-academy-approval REVIEW.json SIGNATURE.base64
   import-v1 validate-identity REVIEW.json SIGNATURE.base64
   import-v1 apply-identity REVIEW.json SIGNATURE.base64
   import-v1 audit-identity-readiness REVIEW.json SIGNATURE.base64
@@ -131,7 +132,7 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
 	rosterMode := len(args) > 0 && (args[0] == "validate-workforce-roster" || args[0] == "apply-workforce-roster")
 	catalogueMode := len(args) > 0 && args[0] == "validate-academy-catalogue"
-	curriculumMode := len(args) > 0 && args[0] == "validate-academy-curriculum"
+	curriculumMode := len(args) > 0 && (args[0] == "validate-academy-curriculum" || args[0] == "record-academy-approval")
 	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
@@ -166,7 +167,12 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 			fmt.Fprintln(diagnostics, err)
 			return 2
 		}
-		report, err := v1import.ValidateAcademyCurriculumReview(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		var report v1import.AcademyCurriculumReviewReport
+		if args[0] == "record-academy-approval" {
+			report, err = v1import.RecordAcademyApproval(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		} else {
+			report, err = v1import.ValidateAcademyCurriculumReview(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		}
 		if json.NewEncoder(out).Encode(report) != nil {
 			return 1
 		}

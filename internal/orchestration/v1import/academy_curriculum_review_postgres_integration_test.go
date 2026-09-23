@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/migration"
+
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
 	"github.com/Kybern-Nexus/kybern-api/migrations"
 	"github.com/google/uuid"
@@ -185,4 +188,155 @@ func TestAcademyCurriculumReviewCommandAgainstPostgreSQL(t *testing.T) {
 	}
 	c.CurriculumSHA256 = content.Snapshot.SHA256
 	run(false)
+	// Recording is separate from preflight and requires a newly signed version 2.
+	if _, err := sp.Exec(ctx, `UPDATE public.cohort_weeks SET week_number=1`); err != nil {
+		t.Fatal(err)
+	}
+	content, err = InspectAcademyCurriculum(ctx, source.URL(), c.Catalogue.CutoverAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.CurriculumSHA256 = content.Snapshot.SHA256
+	record := func(want string) {
+		t.Helper()
+		raw, _ := json.Marshal(c)
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(sig, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(secret, raw))), 0600); err != nil {
+			t.Fatal(err)
+		}
+		before := fingerprint()
+		cmd := exec.CommandContext(ctx, binary, "record-academy-approval", path, sig)
+		cmd.Env = append([]string{}, env...)
+		for i, s := range cmd.Env {
+			if strings.HasPrefix(s, "KYBERN_IMPORT_DATABASE_URL=") {
+				cmd.Env[i] = "KYBERN_IMPORT_DATABASE_URL=" + target.URL()
+			}
+		}
+		var out, diag bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &diag
+		err := cmd.Run()
+		if (err == nil) != (want != "") {
+			t.Fatalf("record %q: %v %s %s", want, err, out.String(), diag.String())
+		}
+		if before != fingerprint() {
+			t.Fatal("recording changed operational state")
+		}
+		if want != "" {
+			var r AcademyCurriculumReviewReport
+			if json.Unmarshal(out.Bytes(), &r) != nil || r.Status != want || r.ApprovalRecordWritten != (want == "approval_recorded") || r.ApprovalRecordReplayed != (want == "approval_replayed") || r.TargetWritten != (want == "approval_recorded") || r.InstructorAccessGranted || r.FullMigrationComplete {
+				t.Fatalf("record report %s", out.String())
+			}
+		}
+	}
+	record("")
+	c.Version = 2
+	record("")
+	if _, err := tp.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM auth.roles r,auth.permissions p WHERE r.role_key='migration.reviewer' AND p.permission_key='academy.legacy_approval.record'`); err != nil {
+		t.Fatal(err)
+	}
+	// A database write failure must leave no receipt behind.
+	if _, err := tp.Exec(ctx, `CREATE FUNCTION academy.fail_test_approval() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END $$; CREATE TRIGGER fail_test_approval BEFORE INSERT ON academy.migration_approvals FOR EACH ROW EXECUTE FUNCTION academy.fail_test_approval()`); err != nil {
+		t.Fatal(err)
+	}
+	record("")
+	var count int
+	if err := tp.QueryRow(ctx, `SELECT count(*) FROM academy.migration_approvals`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("partial record %d %v", count, err)
+	}
+	if _, err := tp.Exec(ctx, `DROP TRIGGER fail_test_approval ON academy.migration_approvals; DROP FUNCTION academy.fail_test_approval()`); err != nil {
+		t.Fatal(err)
+	}
+	record("approval_recorded")
+	record("approval_replayed")
+	var stored, storedSig, storedKey []byte
+	if err := tp.QueryRow(ctx, `SELECT review_bytes,signature,review_key FROM academy.migration_approvals WHERE run_id=$1`, c.Catalogue.RunID).Scan(&stored, &storedSig, &storedKey); err != nil || !ed25519.Verify(storedKey, stored, storedSig) {
+		t.Fatalf("stored evidence %v", err)
+	}
+	if _, err := tp.Exec(ctx, `UPDATE academy.migration_approvals SET review_bytes=review_bytes`); err == nil {
+		t.Fatal("receipt mutated")
+	}
+	if _, err := tp.Exec(ctx, `DELETE FROM academy.migration_approvals`); err == nil {
+		t.Fatal("receipt deleted")
+	}
+	original := c.Approvals[0].EvidenceRef
+	c.Approvals[0].EvidenceRef = "migration/changed"
+	record("")
+	c.Approvals[0].EvidenceRef = original
+	if _, err := tp.Exec(ctx, `UPDATE auth.users SET status='suspended' WHERE id=$1`, owner); err != nil {
+		t.Fatal(err)
+	}
+	record("")
+	if _, err := tp.Exec(ctx, `UPDATE auth.users SET status='active' WHERE id=$1`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := tp.WithinTransaction(ctx, func(tx database.Transaction) error {
+		if _, err := tx.Exec(ctx, `LOCK TABLE auth.users IN ROW EXCLUSIVE MODE`); err != nil {
+			return err
+		}
+		record("") // The bounded SHARE-lock wait must fail, not bypass eligibility locking.
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Two independent executable processes race to record a fresh run.
+	c.Catalogue.RunID = uuid.NewString()
+	raw, _ := json.Marshal(c)
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sig, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(secret, raw))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan string, 2)
+	beforeConcurrent := fingerprint()
+	for n := 0; n < 2; n++ {
+		go func() {
+			cmd := exec.CommandContext(ctx, binary, "record-academy-approval", path, sig)
+			cmd.Env = append([]string{}, env...)
+			for i, s := range cmd.Env {
+				if strings.HasPrefix(s, "KYBERN_IMPORT_DATABASE_URL=") {
+					cmd.Env[i] = "KYBERN_IMPORT_DATABASE_URL=" + target.URL()
+				}
+			}
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				results <- "failed"
+				return
+			}
+			var r AcademyCurriculumReviewReport
+			if json.Unmarshal(out, &r) != nil {
+				results <- "invalid output"
+				return
+			}
+			results <- r.Status
+		}()
+	}
+	statuses := map[string]int{}
+	statuses[<-results]++
+	statuses[<-results]++
+	if statuses["approval_recorded"] != 1 || statuses["approval_replayed"] != 1 || beforeConcurrent != fingerprint() {
+		t.Fatalf("concurrent record: %v", statuses)
+	}
+	if err := tp.QueryRow(ctx, `SELECT count(*) FROM academy.migration_approvals`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("count %d %v", count, err)
+	}
+	// Reversible schema change, including populated metadata, leaves live data alone.
+	before := fingerprint()
+	engine, err := migration.New(target.URL(), migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	if state, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 1}); err != nil || state.Version != 38 {
+		t.Fatalf("down %+v %v", state, err)
+	}
+	if before != fingerprint() {
+		t.Fatal("down changed live records")
+	}
+	if state, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionUp}); err != nil || state.Version != 39 {
+		t.Fatalf("up %+v %v", state, err)
+	}
 }
