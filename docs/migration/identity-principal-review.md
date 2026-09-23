@@ -36,7 +36,7 @@ archives, and payment-derived verification remain future MIG-003 work.
 4. Have the designated reviewer sign the exact JSON file bytes with Ed25519.
    Use the same detached base64 signature and separately trusted
    `KYBERN_IMPORT_REVIEW_KEY` procedure as the contacts importer.
-5. Set `KYBERN_IMPORT_DATABASE_URL` to a clean schema-version-38 rehearsal
+5. Set `KYBERN_IMPORT_DATABASE_URL` to a clean schema-version-39 rehearsal
    database. The active reviewing actor must have the existing administrator
    onboarding permission `identity.admin.invite`, with no mandatory password
    change pending. This gate authorizes the admin-only read preflight; it does

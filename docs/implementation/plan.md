@@ -330,7 +330,11 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Signed migration-time Academy curriculum approval review**.
+Current increment: **Durable migration-time Academy approval evidence**.
+Version-2 signed reviews and a separate write permission record immutable
+approval evidence with exact replay, without importing catalogue or assignments.
+See [Academy approval records](../migration/academy-approval-records.md).
+The preceding read-only signed curriculum review is merged.
 The user-approved policy records new migration-time decisions rather than
 inventing V1 approval/assignment history. Read-only signed validation requires
 explicit administrator assent and current instructor eligibility; it creates
@@ -340,7 +344,7 @@ The curriculum source-inspection increment is merged.
 See [Academy curriculum inspection](../migration/academy-curriculum-inspection.md).
 Signed Academy catalogue preflight is merged. It validates reviewed schedules,
 capacity, pricing/payment terms and imported owner references without writes.
-Durable approval/assignment recording and actual import remain separate work.
+Instructor-assignment recording and actual catalogue import remain separate work.
 See [Academy catalogue review](../migration/academy-catalogue-review.md).
 The preceding cohort source-readiness inspection is also merged.
 See [Academy cohort inspection](../migration/academy-cohort-inspection.md).

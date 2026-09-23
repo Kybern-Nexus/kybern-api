@@ -100,8 +100,17 @@ func assertAcademyStorage(
 	if err != nil {
 		t.Fatalf("collect Academy tables: %v", err)
 	}
-	if !slices.Equal(gotTables, academyTables) {
-		t.Errorf("Academy tables = %v, want %v", gotTables, academyTables)
+	wantTables := slices.Clone(academyTables)
+	var version int
+	if err := database.QueryRow(ctx, `SELECT version FROM public.schema_migrations`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version >= 39 {
+		wantTables = append(wantTables, "migration_approvals")
+		slices.Sort(wantTables)
+	}
+	if !slices.Equal(gotTables, wantTables) {
+		t.Errorf("Academy tables = %v, want %v", gotTables, wantTables)
 	}
 	assertAcademyColumnShapes(t, ctx, database)
 	assertAcademyIndexes(t, ctx, database)

@@ -57,7 +57,7 @@ not a reconstruction of every historical lifecycle event.
 ## Execution and safety
 
 Set `KYBERN_IMPORT_DATABASE_URL` to an isolated `kybern_rehearsal_*` or
-`kybern_test_*` database with schema 38, clean. No V1 connection is used by this
+`kybern_test_*` database with schema 39, clean. No V1 connection is used by this
 command. It opens a repeatable-read, read-only transaction and requires all of:
 
 - `identity.legacy_import.apply`

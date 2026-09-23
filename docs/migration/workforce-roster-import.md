@@ -17,7 +17,7 @@ external evidence, not instructor/admin labels.
 ## Operator workflow
 
 1. Complete Identity principal import and review account readiness.
-2. Apply tracked migrations through **38** to an isolated `kybern_rehearsal_*`
+2. Apply tracked migrations through **39** to an isolated `kybern_rehearsal_*`
    target. The ordinary `kybern_v2` database is never a roster import target.
 3. Explicitly authorize the signed operator with `identity.legacy_import.apply`,
    `workforce.member.manage`, `workforce.arm_membership.manage`, and the new

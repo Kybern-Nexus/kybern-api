@@ -8,6 +8,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// LockMigrationAuthorization stabilizes authorization during a short operator
+// write transaction. The caller must bound lock waits.
+func LockMigrationAuthorization(ctx context.Context, tx database.Transaction) error {
+	if tx == nil {
+		return ErrRepositoryUnavailable
+	}
+	_, err := tx.Exec(ctx, `LOCK TABLE auth.users,auth.roles,auth.role_permissions,auth.role_assignments,auth.permissions IN SHARE MODE`)
+	if err != nil {
+		return ErrRepositoryUnavailable
+	}
+	return nil
+}
+
 // InspectLegacySubject exposes only migration provenance and current activation
 // eligibility. A receipt is not a role, credential, or proof of authentication.
 func InspectLegacySubject(ctx context.Context, tx database.Transaction, id UserID) (imported, activationEligible bool, err error) {
