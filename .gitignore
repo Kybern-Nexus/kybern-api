@@ -12,5 +12,9 @@ tmp/
 *.out
 *.test
 
+# Restricted migration artifacts must stay outside version control.
+*.karchive
+.archive-*.pending
+
 .idea/
 .vscode/
