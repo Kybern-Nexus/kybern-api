@@ -105,3 +105,6 @@ tree `7963bd08d15a4603fd9a97c52ca65ae7fdfd3f30`. The normal local target stayed
 at schema 39 with dirty=false and zero approval rows; no temporary test databases
 remained. V1 was unchanged. GitHub publication and exact-head CI evidence are
 tracked on issue #71; a local test result is not production migration completion.
+The compiled CLI test also passes with CI's generic source fixture (text IDs).
+Its test setup uses typed-compatible quoted ID predicates, so both that fixture
+and the actual V1 integer-ID schema exercise the same assertions.
