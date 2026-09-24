@@ -39,7 +39,7 @@ func TestAcademyCurriculumReviewSignatures(t *testing.T) {
 		"bad hash":            func(c *AcademyCurriculumReview) { c.CurriculumSHA256 = "wrong" },
 		"bad source count":    func(c *AcademyCurriculumReview) { c.CurriculumRows = 0 },
 		"wrong scope":         func(c *AcademyCurriculumReview) { c.Scope = "academy_catalogue" },
-		"unsupported version": func(c *AcademyCurriculumReview) { c.Version = 4 },
+		"unsupported version": func(c *AcademyCurriculumReview) { c.Version = 5 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := curriculumReviewConfig()

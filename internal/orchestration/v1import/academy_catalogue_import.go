@@ -27,9 +27,15 @@ type academyImportCandidate struct {
 // configuration as an existing version-2 approval. Neither review nor recording
 // permission alone silently upgrades an earlier signature to access grants.
 func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumReview, sourceURL, targetURL string) (AcademyCurriculumReviewReport, error) {
+	return ApplyAcademyCatalogueWithArchive(ctx, v, sourceURL, targetURL, "", nil)
+}
+
+// ApplyAcademyCatalogueWithArchive additionally accepts explicitly signed v4
+// proof. V3 keeps its original fail-closed behavior, even with archive options.
+func ApplyAcademyCatalogueWithArchive(ctx context.Context, v VerifiedAcademyCurriculumReview, sourceURL, targetURL, archiveDirectory string, encryptionKey []byte) (AcademyCurriculumReviewReport, error) {
 	r := AcademyCurriculumReviewReport{Status: "blocked", ApprovalKind: "migration_time"}
 	c := v.config
-	if !v.verified || c.Version != 3 || c.validate(time.Now()) != nil {
+	if !v.verified || (c.Version != 3 && c.Version != 4) || c.validate(time.Now()) != nil {
 		return r, ErrConfig
 	}
 	r.RunID = c.Catalogue.RunID
@@ -40,6 +46,7 @@ func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumRevie
 		byID[co.SourceID] = co
 	}
 	var catalogue []catalogueCandidate
+	var archiveRecords []archiveRecord
 	si, err := inspectAcademyCohortRows(ctx, sourceURL, c.Catalogue.CutoverAt, func(s legacyCohort) error {
 		if s.ID == nil {
 			return ErrSource
@@ -54,6 +61,9 @@ func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumRevie
 			return e
 		}
 		catalogue = append(catalogue, p)
+		if s.TelegramChatID != nil {
+			archiveRecords = append(archiveRecords, archiveRecord{Entity: "cohorts", SourceID: *s.ID, Field: "telegram_chat_id", Value: *s.TelegramChatID})
+		}
 		return nil
 	})
 	if err != nil {
@@ -65,6 +75,9 @@ func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumRevie
 	weeks := map[string][]legacyCurriculumWeek{}
 	ci, err := inspectAcademyCurriculumRows(ctx, sourceURL, c.Catalogue.CutoverAt, func(w legacyCurriculumWeek) error {
 		weeks[stringValue(w.CohortID)] = append(weeks[stringValue(w.CohortID)], w)
+		if w.Transcript != nil {
+			archiveRecords = append(archiveRecords, archiveRecord{Entity: "cohort_weeks", SourceID: stringValue(w.ID), CohortID: stringValue(w.CohortID), Field: "transcript", Value: *w.Transcript})
+		}
 		return nil
 	})
 	if err != nil {
@@ -80,8 +93,17 @@ func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumRevie
 	r.DueDateReviewRows = ci.DueDateReviewRows
 	// This adapter never acknowledges data it cannot preserve. Those rows need
 	// their restricted-archive/session/assignment adapters before apply is safe.
-	if r.RoutingArchiveRows+r.TranscriptArchiveRows+r.RecordingReviewRows+r.AssignmentReviewRows+r.DueDateReviewRows != 0 {
+	if r.RecordingReviewRows+r.AssignmentReviewRows+r.DueDateReviewRows != 0 || (c.Version == 3 && r.RoutingArchiveRows+r.TranscriptArchiveRows != 0) {
 		return r, ErrSource
+	}
+	checkArchive := func() error {
+		if c.Version == 4 {
+			return verifyCatalogueArchive(c, archiveDirectory, encryptionKey, v.key, archiveRecords, time.Now())
+		}
+		return nil
+	}
+	if err := checkArchive(); err != nil {
+		return r, err
 	}
 	var candidates []academyImportCandidate
 	for _, p := range catalogue {
@@ -112,7 +134,10 @@ func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumRevie
 					return e
 				}
 			}
-			return c.validate(time.Now())
+			if e := c.validate(time.Now()); e != nil {
+				return e
+			}
+			return checkArchive()
 		}
 		if e := check(); e != nil {
 			return e
@@ -127,6 +152,7 @@ func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumRevie
 		}
 		expected := c
 		expected.Version = 2
+		expected.Archive = nil
 		a, _ := json.Marshal(expected)
 		b, _ := json.Marshal(prior.config)
 		if !bytes.Equal(a, b) {
@@ -136,7 +162,7 @@ func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumRevie
 			return ErrUnavailable
 		}
 		journal := migration.NewImportJournal(tx)
-		digest := sha256.Sum256(append([]byte("kybern/academy-catalogue/apply/v3\x00"), v.raw...))
+		digest := sha256.Sum256(append([]byte("kybern/academy-catalogue/apply/v"+strconv.Itoa(c.Version)+"\x00"), v.raw...))
 		progress, e := journal.Start(ctx, migration.ImportIntent{RunID: c.Catalogue.RunID, Scope: "academy_catalogue", Digest: digest, SourceRows: int64(len(candidates)), BatchSize: len(candidates)})
 		if e != nil {
 			return journalError(e)
@@ -225,6 +251,7 @@ func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumRevie
 	r.Cohorts = len(candidates)
 	r.Weeks = ci.Snapshot.Rows
 	r.MigrationApprovalValidated = true
+	r.ArchiveProofVerified = c.Version == 4
 	r.TargetWritten = !replayed
 	r.InstructorAccessGranted = !replayed
 	r.InstructorEligibilityVerified = !replayed
