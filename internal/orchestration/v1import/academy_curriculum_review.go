@@ -55,7 +55,7 @@ func VerifyAcademyCurriculumReview(raw, signature []byte, key ed25519.PublicKey,
 }
 
 func (c AcademyCurriculumReview) validate(now time.Time) error {
-	if (c.Version != 1 && c.Version != 2) || c.Scope != "academy_curriculum_review" || c.ApprovalKind != "migration_time" || c.Catalogue.validate(now) != nil || !c.ApprovedAt.After(c.Catalogue.CutoverAt) || c.ApprovedAt.After(now) || !c.ApprovedAt.Before(c.Catalogue.ExpiresAt) || c.CurriculumRows < 1 || c.CurriculumRows > 10000 || len(c.Approvals) != len(c.Catalogue.Cohorts) {
+	if (c.Version != 1 && c.Version != 2 && c.Version != 3) || c.Scope != "academy_curriculum_review" || c.ApprovalKind != "migration_time" || c.Catalogue.validate(now) != nil || !c.ApprovedAt.After(c.Catalogue.CutoverAt) || c.ApprovedAt.After(now) || !c.ApprovedAt.Before(c.Catalogue.ExpiresAt) || c.CurriculumRows < 1 || c.CurriculumRows > 10000 || len(c.Approvals) != len(c.Catalogue.Cohorts) {
 		return ErrConfig
 	}
 	h, err := hex.DecodeString(c.CurriculumSHA256)

@@ -26,6 +26,7 @@ const usage = `Usage:
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-curriculum REVIEW.json SIGNATURE.base64
   import-v1 record-academy-approval REVIEW.json SIGNATURE.base64
+  import-v1 apply-academy-catalogue REVIEW.json SIGNATURE.base64
   import-v1 validate-identity REVIEW.json SIGNATURE.base64
   import-v1 apply-identity REVIEW.json SIGNATURE.base64
   import-v1 audit-identity-readiness REVIEW.json SIGNATURE.base64
@@ -54,6 +55,10 @@ inspect-academy-cohorts reports bounded aggregate V1 cohort readiness and a
 snapshot checksum; it creates no cohorts/courses and does not archive routing data.
 validate-academy-catalogue binds that snapshot to reviewed schedules, pricing and
 owner references, read-only. It does not approve curricula or instructor access.
+record-academy-approval stores signed version-2 migration-time approval evidence.
+apply-academy-catalogue requires a separate version-3 signature and matching
+recorded approval. It atomically imports the catalogue and instructor access;
+unsupported archive/session/assignment obligations block this rehearsal stage.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
@@ -132,7 +137,7 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
 	rosterMode := len(args) > 0 && (args[0] == "validate-workforce-roster" || args[0] == "apply-workforce-roster")
 	catalogueMode := len(args) > 0 && args[0] == "validate-academy-catalogue"
-	curriculumMode := len(args) > 0 && (args[0] == "validate-academy-curriculum" || args[0] == "record-academy-approval")
+	curriculumMode := len(args) > 0 && (args[0] == "validate-academy-curriculum" || args[0] == "record-academy-approval" || args[0] == "apply-academy-catalogue")
 	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
@@ -168,7 +173,9 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 			return 2
 		}
 		var report v1import.AcademyCurriculumReviewReport
-		if args[0] == "record-academy-approval" {
+		if args[0] == "apply-academy-catalogue" {
+			report, err = v1import.ApplyAcademyCatalogue(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		} else if args[0] == "record-academy-approval" {
 			report, err = v1import.RecordAcademyApproval(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 		} else {
 			report, err = v1import.ValidateAcademyCurriculumReview(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))

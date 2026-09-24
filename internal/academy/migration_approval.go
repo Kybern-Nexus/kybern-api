@@ -14,6 +14,20 @@ import (
 
 const PermissionRecordMigrationApproval = "academy.legacy_approval.record"
 
+// ReadMigrationApproval returns immutable evidence, not authorization to write.
+func ReadMigrationApproval(ctx context.Context, tx database.Transaction, runID string) (raw, signature, key []byte, err error) {
+	if tx == nil || validateUserID("run_id", UserID(runID)) != nil {
+		return nil, nil, nil, ErrInvalidModel
+	}
+	err = tx.QueryRow(ctx, `SELECT review_bytes,signature,review_key FROM academy.migration_approvals WHERE run_id=$1::uuid`, runID).Scan(&raw, &signature, &key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = ErrAdministrationConflict
+	} else if err != nil {
+		err = ErrAcademyRepositoryFailure
+	}
+	return
+}
+
 // RecordMigrationApproval stores the exact verified attestation. The caller must
 // validate its business meaning and hold current authorization stable. A receipt
 // is neither a course assignment nor authority for subsequent catalogue writes.

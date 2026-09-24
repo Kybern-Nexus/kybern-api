@@ -19,7 +19,9 @@ actor UUID alone is not evidence that a person approved a curriculum. The
 trusted signing process must authenticate the named administrator and retain
 the referenced approval evidence. Version 1 remains read-only. Separately signed
 version 2 permits [approval evidence recording](academy-approval-records.md),
-not catalogue or instructor-assignment import.
+not catalogue or instructor-assignment import. Separately signed version 3 is
+reserved for the [atomic catalogue importer](academy-catalogue-import.md), which
+requires matching recorded version-2 evidence and current authorization.
 
 ## Signed contract
 

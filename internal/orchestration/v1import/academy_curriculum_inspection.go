@@ -44,6 +44,12 @@ type AcademyCurriculumInspection struct {
 // InspectAcademyCurriculum observes source structure only. It does not infer
 // approval, ownership, assignment definitions, recording matches or access.
 func InspectAcademyCurriculum(ctx context.Context, sourceURL string, cutover time.Time) (AcademyCurriculumInspection, error) {
+	return inspectAcademyCurriculumRows(ctx, sourceURL, cutover, nil)
+}
+
+// The visitor observes exactly the rows included in the digest, never a second
+// query of mutable source content. Callers must validate the final report.
+func inspectAcademyCurriculumRows(ctx context.Context, sourceURL string, cutover time.Time, visit func(legacyCurriculumWeek) error) (AcademyCurriculumInspection, error) {
 	if cutover.IsZero() || cutover.After(time.Now()) {
 		return AcademyCurriculumInspection{}, ErrConfig
 	}
@@ -133,6 +139,11 @@ func InspectAcademyCurriculum(ctx context.Context, sourceURL string, cutover tim
 		r.Snapshot.Rows++
 		cohortsWithRows[stringValue(w.CohortID)] = true
 		inspectCurriculumWeek(w, cutover, parents, positions, seen, &r)
+		if visit != nil {
+			if err := visit(w); err != nil {
+				return AcademyCurriculumInspection{}, err
+			}
+		}
 	}
 	if rows.Err() != nil {
 		return AcademyCurriculumInspection{}, ErrSource
