@@ -330,7 +330,13 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Atomic Academy catalogue persistence** (implemented; local verification passed).
+Current increment: **Restricted Academy archive artifacts** (implemented; local verification passed).
+The user approved encrypted migration-administrator-only archives with a fixed
+180-day retention period. Local export, verification and expired-file cleanup
+preserve routing/transcript values without operational imports. Production
+storage/scheduling and catalogue archive-proof consumption remain separate work.
+See [Restricted Academy archives](../migration/academy-restricted-archive.md).
+The preceding **Atomic Academy catalogue persistence** increment is merged (PR #180).
 Separately signed version-3 reviews consume matching durable approval and import
 cohorts, courses, assignments and approved curriculum atomically with mappings
 and a replay-safe journal. Unsupported archive/session/assignment obligations
@@ -350,7 +356,7 @@ The curriculum source-inspection increment is merged.
 See [Academy curriculum inspection](../migration/academy-curriculum-inspection.md).
 Signed Academy catalogue preflight is merged. It validates reviewed schedules,
 capacity, pricing/payment terms and imported owner references without writes.
-Instructor-assignment recording and catalogue persistence are the current increment.
+Instructor-assignment recording and catalogue persistence are merged.
 See [Academy catalogue review](../migration/academy-catalogue-review.md).
 The preceding cohort source-readiness inspection is also merged.
 See [Academy cohort inspection](../migration/academy-cohort-inspection.md).

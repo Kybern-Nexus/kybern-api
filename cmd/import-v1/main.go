@@ -27,6 +27,9 @@ const usage = `Usage:
   import-v1 validate-academy-curriculum REVIEW.json SIGNATURE.base64
   import-v1 record-academy-approval REVIEW.json SIGNATURE.base64
   import-v1 apply-academy-catalogue REVIEW.json SIGNATURE.base64
+  import-v1 archive-academy REVIEW.json SIGNATURE.base64
+  import-v1 verify-academy-archive RUN_ID
+  import-v1 purge-academy-archive RUN_ID
   import-v1 validate-identity REVIEW.json SIGNATURE.base64
   import-v1 apply-identity REVIEW.json SIGNATURE.base64
   import-v1 audit-identity-readiness REVIEW.json SIGNATURE.base64
@@ -59,11 +62,17 @@ record-academy-approval stores signed version-2 migration-time approval evidence
 apply-academy-catalogue requires a separate version-3 signature and matching
 recorded approval. It atomically imports the catalogue and instructor access;
 unsupported archive/session/assignment obligations block this rehearsal stage.
+archive-academy exports only reviewed routing values and transcripts into an
+encrypted owner-only local archive with an explicit 180-day signed retention.
+verify-academy-archive checks integrity without printing source content.
+purge-academy-archive removes only an authenticated archive whose deadline passed.
 
 Environment:
   KYBERN_V1_DATABASE_URL       Read-only V1 snapshot connection
   KYBERN_IMPORT_DATABASE_URL   Migrated rehearsal target connection
   KYBERN_IMPORT_REVIEW_KEY     Trusted Ed25519 public key (base64)
+  KYBERN_IMPORT_ARCHIVE_KEY    Separate random 32-byte encryption key (base64)
+  KYBERN_IMPORT_ARCHIVE_DIR    Existing private directory (mode 0700)
 
 This command does not perform a full V1 migration or production cutover.
 `
@@ -102,6 +111,24 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		return 0
 	}
 	rolesMode := len(args) > 0 && (args[0] == "validate-identity-roles" || args[0] == "apply-identity-roles")
+	if len(args) == 2 && (args[0] == "verify-academy-archive" || args[0] == "purge-academy-archive") {
+		key, e := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_ARCHIVE_KEY"))
+		trusted, e2 := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_REVIEW_KEY"))
+		if e != nil || e2 != nil || len(key) != 32 || len(trusted) != ed25519.PublicKeySize {
+			fmt.Fprintln(diagnostics, "invalid archive key configuration")
+			return 2
+		}
+		defer clear(key)
+		r, e := v1import.MaintainAcademyArchive(env("KYBERN_IMPORT_ARCHIVE_DIR"), args[1], key, trusted, args[0] == "purge-academy-archive")
+		if json.NewEncoder(out).Encode(r) != nil {
+			return 1
+		}
+		if e != nil {
+			fmt.Fprintln(diagnostics, e)
+			return 1
+		}
+		return 0
+	}
 	if len(args) == 2 && args[0] == "inspect-academy-curriculum" {
 		cutover, err := time.Parse(time.RFC3339Nano, args[1])
 		if err != nil || cutover.IsZero() || cutover.After(time.Now()) {
@@ -137,8 +164,9 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	readinessMode := len(args) > 0 && args[0] == "audit-identity-readiness"
 	rosterMode := len(args) > 0 && (args[0] == "validate-workforce-roster" || args[0] == "apply-workforce-roster")
 	catalogueMode := len(args) > 0 && args[0] == "validate-academy-catalogue"
+	archiveMode := len(args) > 0 && args[0] == "archive-academy"
 	curriculumMode := len(args) > 0 && (args[0] == "validate-academy-curriculum" || args[0] == "record-academy-approval" || args[0] == "apply-academy-catalogue")
-	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode) {
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode && !archiveMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
@@ -165,6 +193,28 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if err != nil {
 		fmt.Fprintln(diagnostics, "invalid review key encoding")
 		return 2
+	}
+	if archiveMode {
+		v, e := v1import.VerifyAcademyArchiveReview(raw, signature, ed25519.PublicKey(key), time.Now())
+		if e != nil {
+			fmt.Fprintln(diagnostics, e)
+			return 2
+		}
+		encryptionKey, e := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_ARCHIVE_KEY"))
+		if e != nil || len(encryptionKey) != 32 {
+			fmt.Fprintln(diagnostics, "invalid archive key configuration")
+			return 2
+		}
+		defer clear(encryptionKey)
+		r, e := v1import.ArchiveAcademy(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"), env("KYBERN_IMPORT_ARCHIVE_DIR"), encryptionKey)
+		if json.NewEncoder(out).Encode(r) != nil {
+			return 1
+		}
+		if e != nil {
+			fmt.Fprintln(diagnostics, e)
+			return 1
+		}
+		return 0
 	}
 	if curriculumMode {
 		config, err := v1import.VerifyAcademyCurriculumReview(raw, signature, ed25519.PublicKey(key), time.Now())

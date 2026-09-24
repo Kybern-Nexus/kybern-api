@@ -45,6 +45,12 @@ the row count, checksum, retention classification, and access policy for every
 named archive. A discard action must include only counts, never the discarded
 secret or digest.
 
+The user approved **180-day**, encrypted, migration-administrator-only retention
+for the Academy routing/transcript archive on 2026-09-24. See the
+[local artifact contract](academy-restricted-archive.md) for exact deadlines,
+key custody, cleanup and production-rollout prerequisites. This policy does not
+implicitly authorize exporting other archive categories.
+
 ## Required reviewed migration input
 
 ETL must refuse to start until a signed, versioned run configuration supplies:
