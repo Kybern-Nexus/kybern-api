@@ -25,6 +25,7 @@ type AcademyCurriculumReview struct {
 	CurriculumRows   int64                       `json:"curriculum_rows"`
 	CurriculumSHA256 string                      `json:"curriculum_sha256"`
 	Approvals        []AcademyCurriculumApproval `json:"approvals"`
+	Archive          *AcademyArchiveProof        `json:"archive,omitempty"`
 }
 
 type AcademyCurriculumApproval struct {
@@ -55,7 +56,14 @@ func VerifyAcademyCurriculumReview(raw, signature []byte, key ed25519.PublicKey,
 }
 
 func (c AcademyCurriculumReview) validate(now time.Time) error {
-	if (c.Version != 1 && c.Version != 2 && c.Version != 3) || c.Scope != "academy_curriculum_review" || c.ApprovalKind != "migration_time" || c.Catalogue.validate(now) != nil || !c.ApprovedAt.After(c.Catalogue.CutoverAt) || c.ApprovedAt.After(now) || !c.ApprovedAt.Before(c.Catalogue.ExpiresAt) || c.CurriculumRows < 1 || c.CurriculumRows > 10000 || len(c.Approvals) != len(c.Catalogue.Cohorts) {
+	if (c.Version < 1 || c.Version > 4) || c.Scope != "academy_curriculum_review" || c.ApprovalKind != "migration_time" || c.Catalogue.validate(now) != nil || !c.ApprovedAt.After(c.Catalogue.CutoverAt) || c.ApprovedAt.After(now) || !c.ApprovedAt.Before(c.Catalogue.ExpiresAt) || c.CurriculumRows < 1 || c.CurriculumRows > 10000 || len(c.Approvals) != len(c.Catalogue.Cohorts) {
+		return ErrConfig
+	}
+	if c.Version == 4 {
+		if c.Archive == nil || c.Archive.validate() != nil {
+			return ErrConfig
+		}
+	} else if c.Archive != nil {
 		return ErrConfig
 	}
 	h, err := hex.DecodeString(c.CurriculumSHA256)
@@ -101,6 +109,7 @@ type AcademyCurriculumReviewReport struct {
 	InstructorAccessGranted         bool   `json:"instructor_access_granted"`
 	TargetWritten                   bool   `json:"target_written"`
 	FullMigrationComplete           bool   `json:"full_migration_complete"`
+	ArchiveProofVerified            bool   `json:"archive_proof_verified"`
 	RoutingArchiveRows              int64  `json:"routing_archive_rows"`
 	TranscriptArchiveRows           int64  `json:"transcript_archive_rows"`
 	RecordingReviewRows             int64  `json:"recording_review_rows"`

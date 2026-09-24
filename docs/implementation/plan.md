@@ -330,11 +330,15 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Restricted Academy archive artifacts** (implemented; local verification passed).
+Current increment: **Academy catalogue archive-proof binding** (implemented; local verification passed).
+Separately signed version-4 apply reviews bind an exact encrypted archive to the
+reviewed catalogue source and compare every preserved routing/transcript value.
+Existing version-3 signatures and session/assignment blockers remain unchanged.
+The restricted archive increment is merged (PR #181).
 The user approved encrypted migration-administrator-only archives with a fixed
 180-day retention period. Local export, verification and expired-file cleanup
 preserve routing/transcript values without operational imports. Production
-storage/scheduling and catalogue archive-proof consumption remain separate work.
+storage/scheduling remain separate rollout work.
 See [Restricted Academy archives](../migration/academy-restricted-archive.md).
 The preceding **Atomic Academy catalogue persistence** increment is merged (PR #180).
 Separately signed version-3 reviews consume matching durable approval and import

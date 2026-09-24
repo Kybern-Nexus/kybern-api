@@ -59,9 +59,10 @@ snapshot checksum; it creates no cohorts/courses and does not archive routing da
 validate-academy-catalogue binds that snapshot to reviewed schedules, pricing and
 owner references, read-only. It does not approve curricula or instructor access.
 record-academy-approval stores signed version-2 migration-time approval evidence.
-apply-academy-catalogue requires a separate version-3 signature and matching
+apply-academy-catalogue requires a separate version-3 or version-4 signature and matching
 recorded approval. It atomically imports the catalogue and instructor access;
-unsupported archive/session/assignment obligations block this rehearsal stage.
+version-4 requires exact signed archive proof and archive key/directory settings;
+version-3 archive obligations and all session/assignment obligations block apply.
 archive-academy exports only reviewed routing values and transcripts into an
 encrypted owner-only local archive with an explicit 180-day signed retention.
 verify-academy-archive checks integrity without printing source content.
@@ -224,7 +225,13 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		}
 		var report v1import.AcademyCurriculumReviewReport
 		if args[0] == "apply-academy-catalogue" {
-			report, err = v1import.ApplyAcademyCatalogue(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+			encryptionKey, decodeErr := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_ARCHIVE_KEY"))
+			if decodeErr != nil {
+				clear(encryptionKey)
+				encryptionKey = nil
+			}
+			defer clear(encryptionKey)
+			report, err = v1import.ApplyAcademyCatalogueWithArchive(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"), env("KYBERN_IMPORT_ARCHIVE_DIR"), encryptionKey)
 		} else if args[0] == "record-academy-approval" {
 			report, err = v1import.RecordAcademyApproval(ctx, config, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 		} else {

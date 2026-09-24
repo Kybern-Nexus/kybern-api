@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -19,6 +21,11 @@ import (
 )
 
 func TestAcademyCatalogueImportCommandAgainstPostgreSQL(t *testing.T) {
+	t.Run("without_archive", func(t *testing.T) { testAcademyCatalogueImport(t, false) })
+	t.Run("with_archive_proof", func(t *testing.T) { testAcademyCatalogueImport(t, true) })
+}
+
+func testAcademyCatalogueImport(t *testing.T, withArchive bool) {
 	ctx := t.Context()
 	source := newSourceFixture(t)
 	target := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
@@ -86,6 +93,9 @@ func TestAcademyCatalogueImportCommandAgainstPostgreSQL(t *testing.T) {
 	sourceSQL(`TRUNCATE public.cohorts,public.cohort_weeks CASCADE`)
 	sourceSQL(`INSERT INTO public.cohorts(id,name,status,created_at) VALUES(1,'Private active','active',$1),(2,'Private graduated','graduated',$1)`, second.Course.CreatedAt)
 	sourceSQL(`INSERT INTO public.cohort_weeks(id,cohort_id,week_number,title,materials,created_at,updated_at) VALUES(1,1,1,'Private week','[{"title":"Guide","url":"https://example.test/guide"}]',$1,$1),(2,2,1,'Old week','[]',NULL,NULL)`, c.Catalogue.CutoverAt.Add(-time.Hour))
+	if withArchive {
+		sourceSQL(`UPDATE public.cohorts SET telegram_chat_id='private-routing' WHERE id='1'; UPDATE public.cohort_weeks SET transcript=CASE WHEN id='1' THEN E'Private transcript —\nline two' ELSE '' END`)
+	}
 	refresh := func() {
 		t.Helper()
 		s, e := InspectAcademyCohorts(ctx, source.URL(), c.Catalogue.CutoverAt)
@@ -137,11 +147,11 @@ func TestAcademyCatalogueImportCommandAgainstPostgreSQL(t *testing.T) {
 		if (e == nil) != success {
 			t.Fatalf("%s success=%t: %v %s", mode, success, e, out)
 		}
-		if bytes.Contains(out, []byte("Private week")) || bytes.Contains(out, []byte(owner("1"))) {
+		if bytes.Contains(out, []byte("Private week")) || bytes.Contains(out, []byte("Private transcript")) || bytes.Contains(out, []byte("private-routing")) || bytes.Contains(out, []byte(owner("1"))) {
 			t.Fatal("private output")
 		}
 		var r AcademyCurriculumReviewReport
-		if success && json.Unmarshal(out, &r) != nil {
+		if e := json.NewDecoder(bytes.NewReader(out)).Decode(&r); success && e != nil {
 			t.Fatalf("report %s", out)
 		}
 		return r
@@ -162,6 +172,93 @@ func TestAcademyCatalogueImportCommandAgainstPostgreSQL(t *testing.T) {
 	c.Version = 2
 	run("record-academy-approval", true)
 	c.Version = 3
+	if withArchive {
+		// Existing apply signatures still refuse archived fields.
+		run("apply-academy-catalogue", false)
+		zero()
+		ac, encryptionKey, _, _ := archiveReviewFixture(t)
+		ac.Config = c.Catalogue.Config
+		ac.RunID = uuid.NewString()
+		ac.Scope, ac.Version = AcademyArchiveScope, 1
+		ac.CurriculumRows, ac.CurriculumSHA256 = c.CurriculumRows, c.CurriculumSHA256
+		raw, _ := json.Marshal(ac)
+		v, err := VerifyAcademyArchiveReview(raw, ed25519.Sign(secret, raw), key, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		archiveDir := privateArchiveDir(t)
+		ar, err := ArchiveAcademy(ctx, v, source.URL()+"&default_transaction_read_only=on", target.URL(), archiveDir, encryptionKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Version = 4
+		c.Archive = &AcademyArchiveProof{RunID: ac.RunID, SHA256: ar.SHA256}
+		run("apply-academy-catalogue", false) // no directory or encryption key
+		zero()
+		env = append(env, "KYBERN_IMPORT_ARCHIVE_DIR="+archiveDir, "KYBERN_IMPORT_ARCHIVE_KEY="+base64.StdEncoding.EncodeToString(encryptionKey))
+		artifact := filepath.Join(archiveDir, ac.RunID+".karchive")
+		if err := os.Rename(artifact, artifact+".held"); err != nil {
+			t.Fatal(err)
+		}
+		run("apply-academy-catalogue", false)
+		zero()
+		if err := os.Rename(artifact+".held", artifact); err != nil {
+			t.Fatal(err)
+		}
+		digest := c.Archive.SHA256
+		c.Archive.SHA256 = strings.Repeat("0", 64)
+		run("apply-academy-catalogue", false)
+		zero()
+		c.Archive.SHA256 = digest
+		// Even a key holder who re-encrypts and obtains a signature over a new
+		// ciphertext checksum cannot replace a source transcript unnoticed.
+		originalFile, err := os.ReadFile(artifact)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := unsealArchive(encryptionKey, originalFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload archivePayload
+		if json.Unmarshal(plain, &payload) != nil {
+			t.Fatal("invalid fixture archive")
+		}
+		payload.Records[1].Value = "forged transcript"
+		forgedPlain, _ := json.Marshal(payload)
+		forged, err := sealArchive(encryptionKey, forgedPlain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(artifact, forged, 0600); err != nil {
+			t.Fatal(err)
+		}
+		h := sha256.Sum256(forged)
+		c.Archive.SHA256 = hex.EncodeToString(h[:])
+		run("apply-academy-catalogue", false)
+		zero()
+		if err := os.WriteFile(artifact, originalFile, 0600); err != nil {
+			t.Fatal(err)
+		}
+		c.Archive.SHA256 = digest
+		// Still report and block session/assignment obligations before archive
+		// consumption, even after signing the changed source snapshot.
+		for _, field := range []string{"recording_url", "assignment_instructions", "assignment_due_date"} {
+			value := "'https://example.test/recording'"
+			if field == "assignment_due_date" {
+				value = "'2020-01-01T00:00:00Z'"
+			}
+			sourceSQL("UPDATE public.cohort_weeks SET " + field + "=" + value + " WHERE id='1'")
+			refresh()
+			blocked := run("apply-academy-catalogue", false)
+			if blocked.RecordingReviewRows+blocked.AssignmentReviewRows+blocked.DueDateReviewRows == 0 {
+				t.Fatal("missing obligation report")
+			}
+			zero()
+			sourceSQL("UPDATE public.cohort_weeks SET " + field + "=NULL WHERE id='1'")
+			refresh()
+		}
+	}
 	original := c.Catalogue.Cohorts[0].Course.Name
 	c.Catalogue.Cohorts[0].Course.Name = "Unapproved"
 	run("apply-academy-catalogue", false)
@@ -177,7 +274,11 @@ func TestAcademyCatalogueImportCommandAgainstPostgreSQL(t *testing.T) {
 	refresh()
 	run("apply-academy-catalogue", false)
 	zero()
-	sourceSQL(`UPDATE public.cohort_weeks SET transcript=NULL WHERE id='1'`)
+	if withArchive {
+		sourceSQL(`UPDATE public.cohort_weeks SET transcript=E'Private transcript —\nline two' WHERE id='1'`)
+	} else {
+		sourceSQL(`UPDATE public.cohort_weeks SET transcript=NULL WHERE id='1'`)
+	}
 	refresh()
 	execSQL(`CREATE FUNCTION academy.fail_import_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$; CREATE TRIGGER fail_import_test BEFORE INSERT ON academy.curriculum_materials FOR EACH ROW EXECUTE FUNCTION academy.fail_import_test()`)
 	run("apply-academy-catalogue", false)
@@ -205,6 +306,9 @@ func TestAcademyCatalogueImportCommandAgainstPostgreSQL(t *testing.T) {
 	var r1, r2 AcademyCurriculumReviewReport
 	if json.Unmarshal(out1.Bytes(), &r1) != nil || json.Unmarshal(out2.Bytes(), &r2) != nil || r1.TargetWritten == r2.TargetWritten {
 		t.Fatalf("not import+replay %s / %s", &out1, &out2)
+	}
+	if r1.ArchiveProofVerified != withArchive || r2.ArchiveProofVerified != withArchive {
+		t.Fatal("wrong archive proof result")
 	}
 	var valid bool
 	if e := tp.QueryRow(ctx, `SELECT (SELECT count(*) FROM academy.cohorts)=2 AND (SELECT count(*) FROM academy.courses WHERE status='published')=1 AND (SELECT count(*) FROM academy.courses WHERE status='archived')=1 AND (SELECT count(*) FROM academy.course_instructor_assignments)=3 AND (SELECT count(*) FROM academy.curriculum_versions WHERE status='approved')=2 AND (SELECT count(*) FROM academy.curriculum_reviews)=2 AND (SELECT count(*) FROM academy.curriculum_weeks)=2 AND (SELECT count(*) FROM academy.curriculum_materials)=1 AND (SELECT count(*) FROM shared.legacy_id_mappings WHERE created_by_run_id=$1::uuid)=8 AND (SELECT count(*) FROM shared.outbox_events)=0`, c.Catalogue.RunID).Scan(&valid); e != nil || !valid {

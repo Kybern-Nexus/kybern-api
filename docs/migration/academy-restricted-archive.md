@@ -136,9 +136,11 @@ command is provided by this increment.
 
 ## Scope and verification
 
-The catalogue importer still blocks nonzero archive obligations. Consuming an
-archive as migration proof requires a later explicit binding/reconciliation
-increment; merely having a file must not silently bypass that protection.
+The catalogue importer accepts nonzero routing/transcript obligations only with
+an explicitly signed version-4 [archive proof](academy-catalogue-import.md#archive-proof).
+It verifies the exact encrypted file, signed policy and every source-derived
+archive record. Version 3 still blocks those obligations; merely having a file
+does not bypass protection or authorize import.
 Recordings, assignments, other restricted V1 fields and production storage are
 not implemented here. `full_migration_complete=false`; MIG-003 stays In Progress.
 

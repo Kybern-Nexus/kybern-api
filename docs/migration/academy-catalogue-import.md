@@ -19,6 +19,13 @@ approval time, source digests, ownership, schedules and pricing, must match the
 recorded review. Versions 1 and 2 cannot invoke this write path. No old signature
 is implicitly upgraded to an instructor-access grant.
 
+For source routing IDs or transcripts, use **version 4** instead of 3 and add
+`archive: {"run_id":"<archive UUID>","sha256":"<ciphertext SHA-256>"}` before
+obtaining the new signature. All other values must still match the recorded
+version-2 approval. Versions 1–3 reject an archive proof field. A version-4
+review without proof fails; merely setting archive environment variables never
+upgrades a version-3 review. See [archive proof](#archive-proof).
+
 Use the existing `KYBERN_V1_DATABASE_URL`, `KYBERN_IMPORT_DATABASE_URL`, and
 `KYBERN_IMPORT_REVIEW_KEY` environment variables. The target must be an isolated
 `kybern_rehearsal_*` or `kybern_test_*` database at tracked schema **39**, clean.
@@ -49,12 +56,56 @@ cohorts receive archived courses at that same migration-time decision; other
 supported cohort states receive published courses. Existing reviewed cohort
 schedule/state dates remain unchanged.
 
-**Any routing archive, transcript archive, recording, assignment-instruction or
-assignment-due-date obligation blocks this adapter before writes.** Those need
-their corresponding preservation/mapping adapters; do not delete or strip source
+**Recording, assignment-instruction and assignment-due-date obligations still
+block this adapter before writes. Version 3 also blocks routing/transcript
+obligations; version 4 requires verified archive proof for them.** Outstanding
+fields need their preservation/mapping adapters; do not delete or strip source
 fields to bypass the blocker. The aggregate report identifies outstanding row
 counts. This restriction means the command is not yet suitable for an arbitrary
 full V1 dataset, even when its catalogue content is otherwise valid.
+
+## Archive proof
+
+First export and retain the [restricted archive](academy-restricted-archive.md).
+Sign its exact ciphertext checksum and run ID into the version-4 apply review.
+Supply `KYBERN_IMPORT_ARCHIVE_DIR` and `KYBERN_IMPORT_ARCHIVE_KEY` with the same
+private directory/key custody controls used for export. The existing trusted
+`KYBERN_IMPORT_REVIEW_KEY` must verify both the catalogue and archive reviews.
+
+Import decrypts the exact file, verifies the embedded signature and fixed
+180-day policy, and compares **every archived field, source ID, parent ID and
+value** with the already hashed source rows, including Unicode, newlines and
+empty strings. Matching counts alone are insufficient. Omitted, additional or
+substituted records fail even if correctly re-encrypted with a new checksum.
+The archive must match actor, namespace, source revision/tree, source and target
+database names, cutover and both snapshot counts/checksums. Its run ID can differ
+from the catalogue run ID. Archive expiry is not extended by import or replay.
+
+Export-review authority is checked at archive creation; current retention is
+checked at import time. Import separately requires its current, unexpired apply
+review and recorded approval. An expired export review does not invalidate a
+still-retained archive. Unlike offline purge, consumption requires the current
+source pin. Missing files, wrong keys/checksums, untrusted signatures, unsafe
+permissions and expired archives block both initial import and completed replay.
+
+Proof is checked before opening the target, again under authorization locks, and
+again before transaction completion. The journal binds the signed proof through
+the version-4 apply digest; version-3 digest/replay compatibility is unchanged.
+No plaintext archive contents enter operational tables or the journal. No new
+schema is needed. Keep exact signed artifacts under existing operator custody.
+
+The filesystem and PostgreSQL are **not one distributed transaction**. A proof
+check establishes availability at verification time, not a permanent storage
+lease or a guarantee against later privileged deletion. Do not run file cleanup
+or replacement concurrently with import. Supervised retention, protected storage,
+key custody and backup expiry remain rollout requirements. Expiry/purge after
+commit does not remove imported catalogue data, but it prevents this exact replay;
+a later reconciliation workflow must not recreate archives to reset retention.
+
+Successful v4 import/replay reports `archive_proof_verified=true`. Routing and
+transcript counters remain source counts, not unresolved obligations in that
+successful result. Errors never claim proof success. This proves preservation
+only for routing IDs and transcripts, not recordings, assignments or full V1.
 
 ## Atomicity and replay
 
@@ -108,3 +159,15 @@ tracked on issue #71; a local test result is not production migration completion
 The compiled CLI test also passes with CI's generic source fixture (text IDs).
 Its test setup uses typed-compatible quoted ID predicates, so both that fixture
 and the actual V1 integer-ID schema exercise the same assertions.
+
+Archive-proof verification on 2026-09-24 also passed `make check`, the full
+race-enabled PostgreSQL/Redis integration suite, and reversible migration tests.
+The compiled CLI lifecycle now runs both without archives (v3) and with explicit
+proof (v4) in CI and actual-V1-SQL fixture modes. Missing files/keys, mismatched
+checksums, re-encrypted substituted transcripts, source drift and unsupported
+recording/assignment/due-date obligations fail before any partial target writes.
+Both variants test injected rollback, concurrent import/replay and preservation
+of operational changes. Focused proof tests additionally cover metadata binding,
+wrong signing/encryption keys, omitted/extra/duplicate records, exact retention
+expiry, and still-retained archives after export-review expiry. Only synthetic
+archive data was used; no actual operational V1 source was migrated.
