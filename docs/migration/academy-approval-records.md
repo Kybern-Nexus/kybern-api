@@ -60,7 +60,7 @@ records. **Export/retain authorized audit evidence before a deliberate downgrade
 Re-up creates an empty ledger; recovery does not automatically restore approvals.
 Never use downgrade/re-up to conceal or replace an existing attestation.
 
-The future catalogue importer must explicitly consume matching durable approval,
-revalidate source/authority and atomically create its domain rows, mappings and
-import receipts. This command grants no instructor access and leaves
+The separately signed [version-3 catalogue importer](academy-catalogue-import.md)
+consumes matching durable approval, revalidates source/authority and atomically
+creates its domain rows, mappings and import receipts. This recording command grants no instructor access and leaves
 `full_migration_complete=false`. MIG-003 remains In Progress.

@@ -330,7 +330,13 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Durable migration-time Academy approval evidence**.
+Current increment: **Atomic Academy catalogue persistence** (implemented; local verification passed).
+Separately signed version-3 reviews consume matching durable approval and import
+cohorts, courses, assignments and approved curriculum atomically with mappings
+and a replay-safe journal. Unsupported archive/session/assignment obligations
+block writes; this is not full Academy migration completion.
+See [Academy catalogue import](../migration/academy-catalogue-import.md).
+The preceding **Durable migration-time Academy approval evidence** increment is merged.
 Version-2 signed reviews and a separate write permission record immutable
 approval evidence with exact replay, without importing catalogue or assignments.
 See [Academy approval records](../migration/academy-approval-records.md).
@@ -344,7 +350,7 @@ The curriculum source-inspection increment is merged.
 See [Academy curriculum inspection](../migration/academy-curriculum-inspection.md).
 Signed Academy catalogue preflight is merged. It validates reviewed schedules,
 capacity, pricing/payment terms and imported owner references without writes.
-Instructor-assignment recording and actual catalogue import remain separate work.
+Instructor-assignment recording and catalogue persistence are the current increment.
 See [Academy catalogue review](../migration/academy-catalogue-review.md).
 The preceding cohort source-readiness inspection is also merged.
 See [Academy cohort inspection](../migration/academy-cohort-inspection.md).
