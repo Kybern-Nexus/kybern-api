@@ -23,6 +23,7 @@ const usage = `Usage:
   import-v1 inspect-identity
   import-v1 inspect-academy-cohorts CUTOVER_RFC3339
   import-v1 inspect-academy-curriculum CUTOVER_RFC3339
+  import-v1 inspect-academy-assignments CUTOVER_RFC3339
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-curriculum REVIEW.json SIGNATURE.base64
   import-v1 record-academy-approval REVIEW.json SIGNATURE.base64
@@ -59,6 +60,8 @@ snapshot checksum; it creates no cohorts/courses and does not archive routing da
 validate-academy-catalogue binds that snapshot to reviewed schedules, pricing and
 owner references, read-only. It does not approve curricula or instructor access.
 record-academy-approval stores signed version-2 migration-time approval evidence.
+inspect-academy-assignments inventories definition/submission review needs without
+writing assignments, checking enrollment or approving grades and files.
 apply-academy-catalogue requires a separate version-3 or version-4 signature and matching
 recorded approval. It atomically imports the catalogue and instructor access;
 version-4 requires exact signed archive proof and archive key/directory settings;
@@ -130,13 +133,18 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		}
 		return 0
 	}
-	if len(args) == 2 && args[0] == "inspect-academy-curriculum" {
+	if len(args) == 2 && (args[0] == "inspect-academy-curriculum" || args[0] == "inspect-academy-assignments") {
 		cutover, err := time.Parse(time.RFC3339Nano, args[1])
 		if err != nil || cutover.IsZero() || cutover.After(time.Now()) {
 			fmt.Fprintln(diagnostics, "invalid cutover timestamp")
 			return 2
 		}
-		report, err := v1import.InspectAcademyCurriculum(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
+		var report any
+		if args[0] == "inspect-academy-assignments" {
+			report, err = v1import.InspectAcademyAssignments(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
+		} else {
+			report, err = v1import.InspectAcademyCurriculum(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
+		}
 		if err != nil {
 			fmt.Fprintln(diagnostics, err)
 			return 1
