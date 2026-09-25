@@ -330,7 +330,11 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Academy catalogue archive-proof binding** (implemented; local verification passed).
+Current increment: **Academy assignment source inspection** (implemented; local verification passed).
+Read-only inventory identifies synthesized definition candidates, submission
+relationships and unresolved grading/media/schedule review without target writes.
+See [Assignment inspection](../migration/academy-assignment-inspection.md).
+The catalogue archive-proof increment is merged (PR #182).
 Separately signed version-4 apply reviews bind an exact encrypted archive to the
 reviewed catalogue source and compare every preserved routing/transcript value.
 Existing version-3 signatures and session/assignment blockers remain unchanged.
