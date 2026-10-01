@@ -121,10 +121,10 @@ openapi-compat:
 check: fmt-check vet openapi-validate test build
 
 dev-gateway:
-	go run ./cmd/api-gateway
+	@set -a; [ -f .env ] && . .env; set +a; go run ./cmd/api-gateway
 
 dev-worker:
-	go run ./cmd/worker
+	@set -a; [ -f .env ] && . .env; set +a; go run ./cmd/worker
 
 migrate-up:
 	go run ./cmd/migrate up

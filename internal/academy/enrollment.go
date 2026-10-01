@@ -52,6 +52,12 @@ type Enrollment struct {
 	UpdatedAt              time.Time
 }
 
+type LearnerEnrollment struct {
+	Enrollment Enrollment
+	Course     Course
+	Cohort     Cohort
+}
+
 func NewEnrollment(id EnrollmentID, application Application, createdAt time.Time) (Enrollment, error) {
 	if err := application.Validate(); err != nil {
 		return Enrollment{}, err

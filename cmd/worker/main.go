@@ -21,6 +21,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification/resend"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/outbox"
 	platformworker "github.com/Kybern-Nexus/kybern-api/internal/platform/worker"
 )
@@ -55,15 +56,33 @@ func main() {
 	)
 	defer stop()
 
+	var sender notification.Sender
+	emailConfig, emailEnabled, err := resend.Load(os.Getenv)
+	if err != nil {
+		logger.Error("invalid email notification configuration", "error", err)
+		os.Exit(1)
+	}
+	if emailEnabled {
+		sender, err = resend.New(emailConfig, nil)
+		if err != nil {
+			logger.Error("email sender initialization failed", "error", err)
+			os.Exit(1)
+		}
+	} else {
+		logger.Warn(
+			"outbound notification delivery disabled",
+			"reason", "a notification adapter is not configured",
+		)
+	}
+
 	registry := platformworker.NewRegistry()
-	if err := registerHandlers(registry, db, notificationDependencies{}); err != nil {
+	if err := registerHandlers(registry, db, notificationDependencies{
+		sender:              sender,
+		consultingRecipient: os.Getenv("CONSULTING_NOTIFICATION_RECIPIENT"),
+	}); err != nil {
 		logger.Error("worker handler registration failed", "error", err)
 		os.Exit(1)
 	}
-	logger.Warn(
-		"outbound notification delivery disabled",
-		"reason", "a notification adapter is not configured",
-	)
 
 	workerID := os.Getenv("WORKER_ID")
 	if workerID == "" {

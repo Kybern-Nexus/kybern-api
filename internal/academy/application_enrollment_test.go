@@ -445,3 +445,50 @@ func (stub *applicationEnrollmentStoreStub) ActivateEnrollmentFromPayment(_ cont
 	stub.enrollment = enrollment
 	return enrollment, nil
 }
+func (stub *applicationEnrollmentStoreStub) ListEnrollmentsByUser(_ context.Context, _ UserID, _ int) ([]Enrollment, error) {
+	if stub.enrollment.ID == "" {
+		return []Enrollment{}, nil
+	}
+	return []Enrollment{stub.enrollment}, nil
+}
+func (stub *applicationEnrollmentStoreStub) ListLearnerEnrollments(_ context.Context, _ UserID, _ int) ([]LearnerEnrollment, error) {
+	if stub.enrollment.ID == "" {
+		return []LearnerEnrollment{}, nil
+	}
+	return []LearnerEnrollment{{
+		Enrollment: stub.enrollment,
+		Course:     stub.course,
+		Cohort:     stub.cohort,
+	}}, nil
+}
+
+func TestApplicationEnrollmentService_ListLearnerEnrollments(t *testing.T) {
+	cohort := newTestCohort(t)
+	course := newPublishedTestCourse(t)
+	enrollment := newTestEnrollment(t)
+
+	store := &applicationEnrollmentStoreStub{
+		cohort:     cohort,
+		course:     course,
+		enrollment: enrollment,
+	}
+	identity := &applicationEnrollmentIdentityStub{}
+	service := newApplicationEnrollmentServiceForTest(t, store, identity, nil, administrationClockStub{now: enrollment.UpdatedAt.Add(time.Minute)})
+
+	enrollments, err := service.ListLearnerEnrollments(context.Background(), enrollment.UserID, 10)
+	if err != nil {
+		t.Fatalf("ListLearnerEnrollments error: %v", err)
+	}
+	if len(enrollments) != 1 {
+		t.Fatalf("expected 1 enrollment, got %d", len(enrollments))
+	}
+	if enrollments[0].Enrollment.ID != enrollment.ID {
+		t.Fatalf("expected enrollment id %s, got %s", enrollment.ID, enrollments[0].Enrollment.ID)
+	}
+	if enrollments[0].Course.ID != course.ID {
+		t.Fatalf("expected course id %s, got %s", course.ID, enrollments[0].Course.ID)
+	}
+	if enrollments[0].Cohort.ID != cohort.ID {
+		t.Fatalf("expected cohort id %s, got %s", cohort.ID, enrollments[0].Cohort.ID)
+	}
+}

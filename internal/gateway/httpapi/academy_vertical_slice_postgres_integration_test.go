@@ -220,7 +220,14 @@ func TestAcademyVerticalSliceHTTPAgainstPostgreSQL(t *testing.T) {
 	if err != nil || activeEnrollment.Status != academy.EnrollmentStatusActive || pendingEnrollment.ID != activeEnrollment.ID {
 		t.Fatalf("activate vertical enrollment = %+v, %v", activeEnrollment, err)
 	}
+
+	myEnrollments := serveAcademyRequest(t, mux, http.MethodGet, "/v1/academy/enrollments/me", "", applicantCookie, "")
+	if myEnrollments.Code != http.StatusOK || !strings.Contains(myEnrollments.Body.String(), string(activeEnrollment.ID)) || !strings.Contains(myEnrollments.Body.String(), course.Name) {
+		t.Fatalf("my enrollments HTTP = %d %s", myEnrollments.Code, myEnrollments.Body.String())
+	}
+
 	adminCookie := &http.Cookie{Name: DefaultLocalSessionCookieName, Value: testSessionSecret}
+
 	warned := serveAcademyRequest(t, mux, http.MethodPost,
 		"/v1/admin/academy/enrollments/"+string(activeEnrollment.ID)+"/disciplinary-actions",
 		`{"type":"warning","reason":"Live authenticated warning verification."}`,
