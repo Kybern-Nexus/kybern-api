@@ -66,3 +66,12 @@ func (d *Delivery) DeliverEmailVerification(ctx context.Context, v identity.Emai
 func (d *Delivery) DeliverPasswordSetup(ctx context.Context, v identity.PasswordSetupDelivery) error {
 	return d.send(ctx, v.UserID, v.Email, "identity.password_setup.v1", v.Token, v.ExpiresAt)
 }
+
+// DeliverApplicantAccess sends the one-time link that establishes the
+// application-only browser session. It is deliberately a distinct template
+// from ordinary email verification: the link returns to the Academy
+// application journey and can safely confirm either a first-time email
+// verification or a returning applicant-access token.
+func (d *Delivery) DeliverApplicantAccess(ctx context.Context, v identity.ApplicantAccessDelivery) error {
+	return d.send(ctx, v.UserID, v.Email, "academy.applicant_access.v1", v.Token, v.ExpiresAt)
+}
