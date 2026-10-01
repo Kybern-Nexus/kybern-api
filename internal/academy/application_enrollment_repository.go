@@ -933,6 +933,67 @@ func (store *PostgreSQLApplicationEnrollmentStore) ListEnrollmentsByUser(
 	return store.listEnrollments(ctx, "user_id", userID, limit)
 }
 
+func (store *PostgreSQLApplicationEnrollmentStore) ListLearnerEnrollments(
+	ctx context.Context,
+	userID UserID,
+	limit int,
+) ([]LearnerEnrollment, error) {
+	if err := store.available(); err != nil {
+		return nil, err
+	}
+	if err := validateUserID("user_id", userID); err != nil {
+		return nil, err
+	}
+	if err := validateAdministrationListLimit(limit); err != nil {
+		return nil, err
+	}
+	query := `SELECT ` + enrollmentProjection + `
+		FROM academy.enrollments
+		WHERE user_id = $1::uuid
+		ORDER BY
+			CASE status
+				WHEN 'active' THEN 0
+				WHEN 'completed' THEN 1
+				WHEN 'pending' THEN 2
+				ELSE 3
+			END,
+			updated_at DESC, id
+		LIMIT $2`
+	rows, err := store.db.Query(ctx, query, userID, limit)
+	if err != nil {
+		return nil, mapApplicationEnrollmentReadError("list learner enrollments", err)
+	}
+	defer rows.Close()
+	enrollments := make([]Enrollment, 0)
+	for rows.Next() {
+		enrollment, scanErr := scanEnrollment(rows)
+		if scanErr != nil {
+			return nil, mapApplicationEnrollmentReadError("decode learner enrollment", scanErr)
+		}
+		enrollments = append(enrollments, enrollment)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapApplicationEnrollmentReadError("iterate learner enrollments", err)
+	}
+	result := make([]LearnerEnrollment, 0, len(enrollments))
+	for _, e := range enrollments {
+		course, courseErr := store.FindCourse(ctx, e.CourseID)
+		if courseErr != nil {
+			return nil, courseErr
+		}
+		cohort, cohortErr := store.FindCohort(ctx, e.CohortID)
+		if cohortErr != nil {
+			return nil, cohortErr
+		}
+		result = append(result, LearnerEnrollment{
+			Enrollment: e,
+			Course:     course,
+			Cohort:     cohort,
+		})
+	}
+	return result, nil
+}
+
 func (store *PostgreSQLApplicationEnrollmentStore) ListEnrollmentsByCourse(
 	ctx context.Context,
 	courseID CourseID,

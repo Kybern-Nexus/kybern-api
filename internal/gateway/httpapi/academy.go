@@ -43,6 +43,7 @@ type AcademyApplicationUseCases interface {
 	SubmitApplicationForPayment(context.Context, academy.ApplicationMutationInput) (academy.ApplicationSubmission, error)
 	RenewApplication(context.Context, academy.ApplicationMutationInput) (academy.Application, academy.SeatReservation, error)
 	WithdrawApplication(context.Context, academy.ApplicationMutationInput) (academy.Application, error)
+	ListLearnerEnrollments(context.Context, academy.UserID, int) ([]academy.LearnerEnrollment, error)
 }
 
 type AcademyCatalogUseCases interface {
@@ -417,6 +418,7 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/withdraw", http.HandlerFunc(api.withdrawApplication), true)
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/checkout", http.HandlerFunc(api.initializeCheckout), true)
 	api.applicationRoute(mux, "POST /v1/academy/enrollments/{enrollmentID}/installment-checkout", http.HandlerFunc(api.initializeInstallmentCheckout), true)
+	api.applicationRoute(mux, "GET /v1/academy/enrollments/me", http.HandlerFunc(api.listMyEnrollments), false)
 	if api.billingSummary != nil {
 		api.applicationRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/billing", http.HandlerFunc(api.getEnrollmentBilling), false)
 	}
@@ -450,6 +452,8 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	}
 	mux.HandleFunc("/v1/academy/applications/progress", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("/v1/academy/applications/{applicationID}/draft", methodNotAllowed(http.MethodPut))
+	mux.HandleFunc("/v1/academy/enrollments/me", methodNotAllowed(http.MethodGet))
+
 	if api.billingSummary != nil {
 		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/billing", methodNotAllowed(http.MethodGet))
 	}
@@ -1346,6 +1350,24 @@ func (api *AcademyAPI) withdrawApplication(w http.ResponseWriter, r *http.Reques
 	}
 	api.logMutation(r, "withdraw_application", actor, "application_id", application.ID)
 	WriteSuccess(w, http.StatusOK, applicationResponse(application))
+}
+
+func (api *AcademyAPI) listMyEnrollments(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, _, _ := parsePage(w, r)
+	enrollments, err := api.applications.ListLearnerEnrollments(r.Context(), actor, limit)
+	if err != nil {
+		api.writeError(w, r, "list_my_enrollments", err)
+		return
+	}
+	items := make([]any, 0, len(enrollments))
+	for _, item := range enrollments {
+		items = append(items, learnerEnrollmentResponse(item))
+	}
+	WriteSuccess(w, http.StatusOK, map[string]any{"enrollments": items})
 }
 
 func (api *AcademyAPI) initializeCheckout(w http.ResponseWriter, r *http.Request) {
@@ -2650,4 +2672,20 @@ func progressResponse(value academy.ApplicationProgress) map[string]any {
 }
 func submissionResponse(value academy.ApplicationSubmission) map[string]any {
 	return map[string]any{"application": applicationResponse(value.Application), "profile": profileResponse(value.Profile), "reservation": reservationResponse(value.Reservation), "nextAction": academy.ApplicationNextActionPaymentRequired}
+}
+
+func learnerEnrollmentResponse(value academy.LearnerEnrollment) map[string]any {
+	return map[string]any{
+		"id":            value.Enrollment.ID,
+		"applicationId": value.Enrollment.ApplicationID,
+		"cohortId":      value.Enrollment.CohortID,
+		"courseId":      value.Enrollment.CourseID,
+		"status":        value.Enrollment.Status,
+		"paymentLocked": value.Enrollment.PaymentLockID != nil,
+		"activatedAt":   value.Enrollment.ActivatedAt,
+		"createdAt":     value.Enrollment.CreatedAt,
+		"updatedAt":     value.Enrollment.UpdatedAt,
+		"course":        courseResponse(value.Course),
+		"cohort":        cohortResponse(value.Cohort),
+	}
 }

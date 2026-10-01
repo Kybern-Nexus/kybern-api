@@ -1451,7 +1451,29 @@ paths:
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "502": { description: Paystack rejected the initialization request. }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/me:
+    get:
+      tags: [Applications]
+      operationId: listMyEnrollments
+      summary: Read the authenticated learner's active, completed, or pending enrollments
+      security:
+        - sessionCookie: []
+        - applicantCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: List of learner enrollments enriched with course and cohort metadata.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LearnerEnrollmentListSuccess" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/enrollments/{enrollmentID}/billing:
+
     parameters:
       - name: enrollmentID
         in: path
@@ -4952,7 +4974,24 @@ components:
         activatedAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    LearnerEnrollment:
+      type: object
+      additionalProperties: false
+      required: [id, applicationId, cohortId, courseId, status, paymentLocked, createdAt, updatedAt, course, cohort]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        applicationId: { $ref: "#/components/schemas/UUID" }
+        cohortId: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        status: { type: string, enum: [pending, active, suspended, completed, cancelled, disqualified] }
+        paymentLocked: { type: boolean }
+        activatedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        course: { $ref: "#/components/schemas/Course" }
+        cohort: { $ref: "#/components/schemas/Cohort" }
     IssueDisciplinaryActionRequest:
+
       type: object
       additionalProperties: false
       required: [type, reason]
@@ -6082,7 +6121,21 @@ components:
       additionalProperties: false
       required: [data]
       properties: { data: { $ref: "#/components/schemas/ApplicationProgress" } }
+    LearnerEnrollmentListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [enrollments]
+          properties:
+            enrollments:
+              type: array
+              items: { $ref: "#/components/schemas/LearnerEnrollment" }
     CohortListSuccess:
+
       type: object
       additionalProperties: false
       required: [data, meta]

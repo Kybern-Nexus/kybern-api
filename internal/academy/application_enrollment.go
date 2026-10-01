@@ -90,6 +90,7 @@ type ApplicationEnrollmentStore interface {
 	FindEnrollment(context.Context, EnrollmentID) (Enrollment, error)
 	FindEnrollmentByApplication(context.Context, ApplicationID) (Enrollment, error)
 	ListEnrollmentsByUser(context.Context, UserID, int) ([]Enrollment, error)
+	ListLearnerEnrollments(context.Context, UserID, int) ([]LearnerEnrollment, error)
 	ListEnrollmentsByCourse(context.Context, CourseID, int) ([]Enrollment, error)
 	UpdateEnrollment(context.Context, Enrollment, time.Time, UserID) (Enrollment, error)
 	ActivateEnrollmentFromPayment(context.Context, Enrollment, time.Time, BillingEventID) (Enrollment, error)
@@ -911,6 +912,27 @@ func (service *ApplicationEnrollmentService) CompleteEnrollment(ctx context.Cont
 }
 func (service *ApplicationEnrollmentService) CancelEnrollment(ctx context.Context, input EnrollmentMutationInput) (Enrollment, error) {
 	return service.changeEnrollment(ctx, input, EnrollmentStatusCancelled)
+}
+
+func (service *ApplicationEnrollmentService) ListLearnerEnrollments(
+	ctx context.Context,
+	actorID UserID,
+	limit int,
+) ([]LearnerEnrollment, error) {
+	if err := service.available(); err != nil {
+		return nil, err
+	}
+	if err := validateUserID("actor_id", actorID); err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	enrollments, err := service.store.ListLearnerEnrollments(ctx, actorID, limit)
+	if err != nil {
+		return nil, service.storeFailure("list learner enrollments", err)
+	}
+	return enrollments, nil
 }
 
 func (service *ApplicationEnrollmentService) changeEnrollment(ctx context.Context, input EnrollmentMutationInput, next EnrollmentStatus) (Enrollment, error) {

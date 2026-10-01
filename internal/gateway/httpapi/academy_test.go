@@ -134,7 +134,58 @@ func TestAcademyAPIApplicantAccessResponsesAreNotCacheable(t *testing.T) {
 	}
 }
 
+func TestAcademyAPI_ListMyEnrollments(t *testing.T) {
+	enrollmentID := academy.EnrollmentID("88000000-0000-4000-8000-000000000001")
+	cohortID := academy.CohortID("82000000-0000-4000-8000-000000000001")
+	courseID := academy.CourseID("83000000-0000-4000-8000-000000000001")
+	stub := &academyAPIStub{
+		learnerEnrollments: []academy.LearnerEnrollment{
+			{
+				Enrollment: academy.Enrollment{
+					ID:       enrollmentID,
+					UserID:   academyAPIUserID,
+					CohortID: cohortID,
+					CourseID: courseID,
+					Status:   academy.EnrollmentStatusActive,
+				},
+				Course: academy.Course{
+					ID:          courseID,
+					CohortID:    cohortID,
+					Code:        "backend-engineering",
+					Name:        "Backend Engineering",
+					Description: "Comprehensive backend systems",
+				},
+				Cohort: academy.Cohort{
+					ID:   cohortID,
+					Code: "cohort-two",
+					Name: "Cohort Two",
+				},
+			},
+		},
+	}
+	api := newAcademyAPIForTest(t, stub)
+	mux := http.NewServeMux()
+	if err := api.Register(mux); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/v1/academy/enrollments/me", nil)
+	request.AddCookie(&http.Cookie{Name: DefaultLocalSessionCookieName, Value: testSessionSecret})
+	recorder := httptest.NewRecorder()
+
+	mux.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	if !strings.Contains(body, string(enrollmentID)) || !strings.Contains(body, "backend-engineering") || !strings.Contains(body, "Cohort Two") {
+		t.Fatalf("unexpected response body: %s", body)
+	}
+}
+
 func newAcademyAPIForTest(t *testing.T, stub *academyAPIStub) *AcademyAPI {
+
 	t.Helper()
 	var logs bytes.Buffer
 	middleware := newTestSessionMiddleware(t, &logs, &sessionVerifierStub{principal: gatewayauth.Principal{UserID: string(academyAPIUserID), SessionID: sessionMiddlewareSessionID}})
@@ -147,13 +198,14 @@ func newAcademyAPIForTest(t *testing.T, stub *academyAPIStub) *AcademyAPI {
 }
 
 type academyAPIStub struct {
-	cohorts           academy.PublicCatalogPage[academy.Cohort]
-	courses           academy.PublicCatalogPage[academy.Course]
-	checkout          billing.PaymentInitialization
-	err               error
-	checkoutActor     academy.UserID
-	startActor        academy.UserID
-	createCourseCalls int
+	cohorts            academy.PublicCatalogPage[academy.Cohort]
+	courses            academy.PublicCatalogPage[academy.Course]
+	checkout           billing.PaymentInitialization
+	learnerEnrollments []academy.LearnerEnrollment
+	err                error
+	checkoutActor      academy.UserID
+	startActor         academy.UserID
+	createCourseCalls  int
 }
 
 func (stub *academyAPIStub) ListPublicCohorts(context.Context, int, int, time.Time) (academy.PublicCatalogPage[academy.Cohort], error) {
@@ -217,6 +269,9 @@ func (stub *academyAPIStub) Initialize(_ context.Context, actor academy.UserID, 
 func (stub *academyAPIStub) InitializeInstallment(_ context.Context, actor academy.UserID, _ academy.EnrollmentID) (billing.PaymentInitialization, error) {
 	stub.checkoutActor = actor
 	return stub.checkout, stub.err
+}
+func (stub *academyAPIStub) ListLearnerEnrollments(context.Context, academy.UserID, int) ([]academy.LearnerEnrollment, error) {
+	return stub.learnerEnrollments, stub.err
 }
 
 type applicantAccessStub struct {
