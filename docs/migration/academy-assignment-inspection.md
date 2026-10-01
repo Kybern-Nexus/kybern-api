@@ -73,6 +73,11 @@ The existing curriculum inspection still owns curriculum structure validation.
 
 ## What remains before import
 
+For completed work, the user-approved [read-only history policy and signed
+review](academy-assignment-history-review.md) supersede plans to synthesize live
+assignment/grading events. The following live-definition requirements apply only
+to a separately reviewed ongoing-work migration, not legacy history.
+
 All results remain `review_required`, even with zero diagnostic reasons or zero
 rows. `definitions_approved`, `enrollment_verified`, `files_verified`,
 `target_written`, and `full_migration_complete` are always false.
