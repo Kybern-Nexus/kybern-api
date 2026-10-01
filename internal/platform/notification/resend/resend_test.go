@@ -142,6 +142,96 @@ func TestSendActionTemplates(t *testing.T) {
 	}
 }
 
+func TestSendEnrollmentConfirmedTemplate(t *testing.T) {
+	t.Run("with password setup action", func(t *testing.T) {
+		m := testMessage(t, "academy.enrollment.confirmed.v1")
+		m.Action.Kind = "identity.password_setup.v1"
+		m.Parameters = map[string]string{"course_name": "Distributed Systems"}
+		var capturedURL, capturedSubject string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var p struct {
+				Subject, Text string
+			}
+			_ = json.NewDecoder(r.Body).Decode(&p)
+			capturedSubject = p.Subject
+			for _, line := range strings.Split(p.Text, "\n") {
+				if strings.HasPrefix(line, "https://") {
+					capturedURL = line
+				}
+			}
+			_, _ = io.WriteString(w, `{"id":"`+uuid.NewString()+`"}`)
+		}))
+		defer server.Close()
+		sender, err := New(testConfig(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sender.endpoint = server.URL + "/emails"
+		if err := sender.Send(t.Context(), m); err != nil {
+			t.Fatal(err)
+		}
+		if capturedSubject != "Welcome to Distributed Systems - Set up your password" {
+			t.Fatalf("unexpected subject: %s", capturedSubject)
+		}
+		u, err := url.Parse(capturedURL)
+		if err != nil || u.Path != "/auth/set-password" {
+			t.Fatalf("unexpected action link path: %v", capturedURL)
+		}
+		frag, _ := url.ParseQuery(u.Fragment)
+		if frag.Get("token") != m.Action.Secret.Encoded() {
+			t.Fatalf("missing or incorrect token fragment in %v", capturedURL)
+		}
+	})
+
+	t.Run("without action for existing identity", func(t *testing.T) {
+		m := testMessage(t, "academy.enrollment.confirmed.v1")
+		m.Action = nil
+		m.Parameters = map[string]string{"course_name": "Distributed Systems"}
+		var capturedURL, capturedSubject string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var p struct {
+				Subject, Text string
+			}
+			_ = json.NewDecoder(r.Body).Decode(&p)
+			capturedSubject = p.Subject
+			for _, line := range strings.Split(p.Text, "\n") {
+				if strings.HasPrefix(line, "https://") {
+					capturedURL = line
+				}
+			}
+			_, _ = io.WriteString(w, `{"id":"`+uuid.NewString()+`"}`)
+		}))
+		defer server.Close()
+		sender, err := New(testConfig(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sender.endpoint = server.URL + "/emails"
+		if err := sender.Send(t.Context(), m); err != nil {
+			t.Fatal(err)
+		}
+		if capturedSubject != "Enrollment confirmed: Distributed Systems" {
+			t.Fatalf("unexpected subject: %s", capturedSubject)
+		}
+		u, err := url.Parse(capturedURL)
+		if err != nil || u.Path != "/auth/login" || u.Fragment != "" {
+			t.Fatalf("unexpected link without action: %v", capturedURL)
+		}
+	})
+
+	t.Run("invalid action kind rejected", func(t *testing.T) {
+		m := testMessage(t, "academy.enrollment.confirmed.v1")
+		m.Action.Kind = "identity.email_verification.v1"
+		sender, err := New(testConfig(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sender.Send(t.Context(), m); !errors.Is(err, notification.ErrInvalidMessage) {
+			t.Fatalf("expected ErrInvalidMessage, got %v", err)
+		}
+	})
+}
+
 func TestSendFailureBoundsAndNoRedirect(t *testing.T) {
 	for name, result := range map[string]struct {
 		status int

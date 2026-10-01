@@ -107,44 +107,246 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 	if s.Ready(ctx) != nil {
 		return notification.ErrDeliveryUnavailable
 	}
-	if m.Validate() != nil || m.Action == nil || !m.Action.ExpiresAt.After(time.Now()) {
+	if m.Validate() != nil {
 		return notification.ErrInvalidMessage
 	}
-	subject, path := "", ""
+	if m.Action != nil && !m.Action.ExpiresAt.After(time.Now()) {
+		return notification.ErrInvalidMessage
+	}
+	type emailContent struct {
+		subject    string
+		headline   string
+		bodyText   string
+		path       string
+		buttonText string
+		metadata   [][2]string
+	}
+
+	var content emailContent
 	switch m.Template {
 	case "identity.email_verification.v1":
-		subject, path = "Verify your Kybern email", "/verify-email"
+		if m.Action == nil || m.Action.Kind != m.Template {
+			return notification.ErrInvalidMessage
+		}
+		content = emailContent{
+			subject:    "Verify your Kybern email",
+			headline:   "Verify your email address",
+			bodyText:   "Thank you for joining Kybern. Please verify your email address to complete your account setup and ensure your security credentials are protected.",
+			path:       "/verify-email",
+			buttonText: "Verify Email",
+		}
 	case "identity.password_reset.v1":
-		subject, path = "Reset your Kybern password", "/reset-password"
+		if m.Action == nil || m.Action.Kind != m.Template {
+			return notification.ErrInvalidMessage
+		}
+		content = emailContent{
+			subject:    "Reset your Kybern password",
+			headline:   "Reset your password",
+			bodyText:   "We received a request to reset the password for your Kybern account. Click the button below to choose a new password.",
+			path:       "/reset-password",
+			buttonText: "Reset Password",
+		}
 	case "identity.password_setup.v1":
-		subject, path = "Set up your Kybern password", "/set-password"
+		if m.Action == nil || m.Action.Kind != m.Template {
+			return notification.ErrInvalidMessage
+		}
+		content = emailContent{
+			subject:    "Set up your Kybern password",
+			headline:   "Set up your password",
+			bodyText:   "Your Kybern account has been created. Click the button below to choose a secure password and activate your access.",
+			path:       "/set-password",
+			buttonText: "Set Up Password",
+		}
 	case "identity.invitation.v1":
-		subject, path = "Your Kybern invitation", "/accept-invitation"
+		if m.Action == nil || m.Action.Kind != m.Template {
+			return notification.ErrInvalidMessage
+		}
+		content = emailContent{
+			subject:    "Your Kybern invitation",
+			headline:   "You have been invited to Kybern",
+			bodyText:   "You have been invited to join Kybern. Click the button below to accept your invitation and configure your account.",
+			path:       "/accept-invitation",
+			buttonText: "Accept Invitation",
+		}
 	case "academy.applicant_access.v1":
-		subject, path = "Continue your Kybern Academy application", "/apply/confirm"
+		if m.Action == nil || m.Action.Kind != m.Template {
+			return notification.ErrInvalidMessage
+		}
+		content = emailContent{
+			subject:    "Continue your Kybern Academy application",
+			headline:   "Continue your application",
+			bodyText:   "Welcome back. Use the secure link below to resume and complete your Kybern Academy admission application.",
+			path:       "/apply/confirm",
+			buttonText: "Continue Application",
+		}
+	case "academy.enrollment.confirmed.v1":
+		courseName := m.Parameters["course_name"]
+		cohortName := m.Parameters["cohort_name"]
+		startsAt := m.Parameters["cohort_starts_at"]
+
+		var meta [][2]string
+		if courseName != "" {
+			meta = append(meta, [2]string{"Course", courseName})
+		}
+		if cohortName != "" {
+			meta = append(meta, [2]string{"Cohort", cohortName})
+		}
+		if startsAt != "" {
+			if t, err := time.Parse(time.RFC3339, startsAt); err == nil {
+				startsAt = t.Format("January 2, 2006")
+			}
+			meta = append(meta, [2]string{"Starts", startsAt})
+		}
+
+		if m.Action != nil {
+			if m.Action.Kind != "identity.password_setup.v1" {
+				return notification.ErrInvalidMessage
+			}
+			subject := "Welcome to Kybern Academy - Set up your password"
+			if courseName != "" {
+				subject = "Welcome to " + courseName + " - Set up your password"
+			}
+			content = emailContent{
+				subject:    subject,
+				headline:   "Your enrollment is confirmed!",
+				bodyText:   "Welcome to Kybern Academy! Your payment has been received and your seat is confirmed. To access your learner workspace, coursework, and cohort materials, please set up your account password below.",
+				path:       "/set-password",
+				buttonText: "Set Up Your Password",
+				metadata:   meta,
+			}
+		} else {
+			subject := "Welcome to Kybern Academy"
+			if courseName != "" {
+				subject = "Enrollment confirmed: " + courseName
+			}
+			content = emailContent{
+				subject:    subject,
+				headline:   "Your enrollment is confirmed!",
+				bodyText:   "Welcome back! Your payment has been received and your enrollment is confirmed. Log in to your learner workspace to view your upcoming schedule and materials.",
+				path:       "/login",
+				buttonText: "Go to Learner Dashboard",
+				metadata:   meta,
+			}
+		}
 	default:
 		return notification.ErrInvalidMessage
 	}
-	if m.Action.Kind != m.Template {
-		return notification.ErrInvalidMessage
-	}
+
 	u, _ := url.Parse(s.config.ActionBaseURL)
-	u.Path = strings.TrimRight(u.Path, "/") + path
+	u.Path = strings.TrimRight(u.Path, "/") + content.path
 	u.RawPath = ""
-	// Fragments do not reach frontend servers or referrer headers. The frontend
-	// must remove the fragment and POST the token to the matching Identity route.
-	u.Fragment = "token=" + url.QueryEscape(m.Action.Secret.Encoded())
-	link := u.String()
-	expiry := m.Action.ExpiresAt.UTC().Format(time.RFC3339)
-	plain := subject + "\n\nOpen this link to continue:\n" + link + "\n\nThis one-time link expires at " + expiry + ". If you did not request this, ignore this email."
-	markup := "<p>" + html.EscapeString(subject) + "</p><p><a href=\"" + html.EscapeString(link) + "\">Continue securely</a></p><p>This one-time link expires at " + html.EscapeString(expiry) + ". If you did not request this, ignore this email.</p>"
+
+	var plain strings.Builder
+	plain.WriteString(content.subject)
+	plain.WriteString("\n\n")
+	plain.WriteString(content.bodyText)
+	plain.WriteString("\n\n")
+	if len(content.metadata) > 0 {
+		for _, item := range content.metadata {
+			plain.WriteString(item[0])
+			plain.WriteString(": ")
+			plain.WriteString(item[1])
+			plain.WriteString("\n")
+		}
+		plain.WriteString("\n")
+	}
+
+	var link string
+	var expiry string
+	if m.Action != nil {
+		u.Fragment = "token=" + url.QueryEscape(m.Action.Secret.Encoded())
+		link = u.String()
+		expiry = m.Action.ExpiresAt.UTC().Format(time.RFC3339)
+		plain.WriteString("Open this link to continue:\n")
+		plain.WriteString(link)
+		plain.WriteString("\n\nThis one-time link expires at ")
+		plain.WriteString(expiry)
+		plain.WriteString(". If you did not request this, ignore this email.\n")
+	} else {
+		link = u.String()
+		plain.WriteString("Open this link to continue:\n")
+		plain.WriteString(link)
+		plain.WriteString("\n")
+	}
+	plain.WriteString("\n— Kybern Academy")
+
+	var metadataHTML strings.Builder
+	if len(content.metadata) > 0 {
+		metadataHTML.WriteString(`<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin-bottom:24px;border:1px solid #334155;border-radius:8px;background-color:#0f172a;border-spacing:0;overflow:hidden;">`)
+		for _, item := range content.metadata {
+			metadataHTML.WriteString(`<tr><td style="padding:10px 16px;color:#94a3b8;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #1e293b;width:35%;">`)
+			metadataHTML.WriteString(html.EscapeString(item[0]))
+			metadataHTML.WriteString(`</td><td style="padding:10px 16px;color:#f8fafc;font-size:14px;font-weight:500;border-bottom:1px solid #1e293b;">`)
+			metadataHTML.WriteString(html.EscapeString(item[1]))
+			metadataHTML.WriteString(`</td></tr>`)
+		}
+		metadataHTML.WriteString(`</table>`)
+	}
+
+	var actionHTML strings.Builder
+	actionHTML.WriteString(`<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 28px 0;"><tr><td><a href="`)
+	actionHTML.WriteString(html.EscapeString(link))
+	actionHTML.WriteString(`" style="display:inline-block;background-color:#ca8a04;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;font-weight:700;text-decoration:none;padding:12px 28px;border-radius:6px;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,0.2);">`)
+	actionHTML.WriteString(html.EscapeString(content.buttonText))
+	actionHTML.WriteString(`</a></td></tr></table>`)
+
+	var footerNoticeHTML string
+	if m.Action != nil {
+		footerNoticeHTML = `<p style="margin:0 0 12px 0;color:#94a3b8;font-size:13px;line-height:1.5;">This one-time link expires at <strong style="color:#cbd5e1;">` + html.EscapeString(expiry) + `</strong>. If you did not request this, you can safely ignore this email.</p>` +
+			`<p style="margin:0;color:#64748b;font-size:12px;line-height:1.4;word-break:break-all;">Direct link fallback: <a href="` + html.EscapeString(link) + `" style="color:#38bdf8;text-decoration:none;">` + html.EscapeString(link) + `</a></p>`
+	} else {
+		footerNoticeHTML = `<p style="margin:0;color:#64748b;font-size:12px;line-height:1.4;word-break:break-all;">Direct link: <a href="` + html.EscapeString(link) + `" style="color:#38bdf8;text-decoration:none;">` + html.EscapeString(link) + `</a></p>`
+	}
+
+	markup := `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>` + html.EscapeString(content.subject) + `</title>
+</head>
+<body style="margin:0;padding:0;background-color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+  <div style="background-color:#0f172a;padding:40px 16px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;width:100%;">
+      <tr>
+        <td style="background-color:#1e293b;border:1px solid #334155;border-radius:10px;padding:32px 32px 28px 32px;color:#f8fafc;">
+          <!-- Brand Badge -->
+          <div style="margin-bottom:24px;">
+            <span style="display:inline-block;background-color:#ca8a04;color:#0f172a;font-weight:800;font-size:12px;padding:4px 8px;border-radius:4px;letter-spacing:0.06em;text-transform:uppercase;">Kybern</span>
+            <span style="color:#f8fafc;font-weight:700;font-size:15px;margin-left:8px;vertical-align:middle;">Academy</span>
+          </div>
+          <!-- Headline -->
+          <h1 style="color:#f8fafc;font-size:22px;font-weight:700;line-height:1.3;margin:0 0 16px 0;">` + html.EscapeString(content.headline) + `</h1>
+          <!-- Body text -->
+          <p style="color:#cbd5e1;font-size:15px;line-height:1.6;margin:0 0 20px 0;">` + html.EscapeString(content.bodyText) + `</p>
+          <!-- Metadata (if present) -->
+          ` + metadataHTML.String() + `
+          <!-- CTA Button -->
+          ` + actionHTML.String() + `
+          <!-- Divider -->
+          <div style="height:1px;background-color:#334155;margin:24px 0 20px 0;"></div>
+          <!-- Security / Expiry Notice -->
+          ` + footerNoticeHTML + `
+        </td>
+      </tr>
+      <tr>
+        <td style="padding-top:20px;text-align:center;color:#64748b;font-size:12px;line-height:1.5;">
+          Kybern Academy &bull; Engineering Excellence &amp; Applied Computing<br>
+          Rigorous education for modern software engineers.
+        </td>
+      </tr>
+    </table>
+  </div>
+</body>
+</html>`
+
 	payload := struct {
 		From    string   `json:"from"`
 		To      []string `json:"to"`
 		Subject string   `json:"subject"`
 		Text    string   `json:"text"`
 		HTML    string   `json:"html"`
-	}{s.config.From, []string{m.Recipient}, subject, plain, markup}
+	}{s.config.From, []string{m.Recipient}, content.subject, plain.String(), markup}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return notification.ErrInvalidMessage
