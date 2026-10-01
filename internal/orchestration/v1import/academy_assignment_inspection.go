@@ -71,6 +71,12 @@ type assignmentSourceSubmission struct {
 // repeatable-read, read-only source transaction. In particular, it never reads
 // student credentials, contact details or recovery state.
 func InspectAcademyAssignments(ctx context.Context, sourceURL string, cutover time.Time) (AcademyAssignmentInspection, error) {
+	return inspectAcademyAssignmentRows(ctx, sourceURL, cutover, nil, nil)
+}
+
+// Visitors observe exactly the hashed rows. They must not write or treat any
+// collected row as verified until the complete inspection succeeds.
+func inspectAcademyAssignmentRows(ctx context.Context, sourceURL string, cutover time.Time, visitWeek func(assignmentSourceWeek), visitSubmission func(assignmentSourceSubmission)) (AcademyAssignmentInspection, error) {
 	if cutover.IsZero() || cutover.After(time.Now()) {
 		return AcademyAssignmentInspection{}, ErrConfig
 	}
@@ -142,6 +148,9 @@ func InspectAcademyAssignments(ctx context.Context, sourceURL string, cutover ti
 				}
 				if valid {
 					weeks[*w.ID] = w
+					if visitWeek != nil {
+						visitWeek(w)
+					}
 					r.Weeks++
 					if !cohorts[stringValue(w.CohortID)] {
 						r.Reasons["week_cohort_missing"]++
@@ -193,6 +202,9 @@ func InspectAcademyAssignments(ctx context.Context, sourceURL string, cutover ti
 					inspectAssignmentSubmission(s, cutover, &r, flag)
 					if bad {
 						r.InvalidSubmissionRows++
+					}
+					if visitSubmission != nil {
+						visitSubmission(s)
 					}
 				}
 			}

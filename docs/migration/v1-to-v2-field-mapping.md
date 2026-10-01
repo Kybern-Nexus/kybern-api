@@ -206,6 +206,16 @@ See [migration-time curriculum approval](academy-curriculum-review.md).
 
 ## Deliberate non-operational imports
 
+Completed assignment policy, approved 2026-09-25: preserve original definitions,
+submissions and results as read-only legacy history with separate migration
+provenance, not newly authored operational assignments or grades. Original scores
+and outcomes are not recalculated; historical attribution is not invented.
+Missing/conflicting evidence blocks review. The assignment rows in the field map
+describe the earlier operational destination and are superseded for **completed
+work** by [this policy](academy-assignment-history-review.md). Ongoing work,
+durable history storage, enrollment and media reconciliation remain separate
+work; signed validation alone authorizes no import.
+
 The current V2 schema has no first-class operational destination for the
 following V1 data:
 

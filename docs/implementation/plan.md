@@ -330,7 +330,12 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Academy assignment source inspection** (implemented; local verification passed).
+Current increment: **Signed completed-assignment history review** (implementation and verification).
+The user approved read-only legacy history with separate migration provenance;
+missing/conflicting evidence is held for review, never fabricated or regraded.
+This increment validates signed source decisions without importing history.
+See [Assignment history policy/review](../migration/academy-assignment-history-review.md).
+The assignment source inspection increment is merged (PR #183).
 Read-only inventory identifies synthesized definition candidates, submission
 relationships and unresolved grading/media/schedule review without target writes.
 See [Assignment inspection](../migration/academy-assignment-inspection.md).
