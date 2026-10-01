@@ -109,6 +109,7 @@ func main() {
 		os.Exit(1)
 	}
 	var identityDelivery httpapi.IdentityDelivery
+	var applicantAccessDelivery httpapi.ApplicantAccessDelivery
 	emailConfig, emailEnabled, err := resend.Load(os.Getenv)
 	if err != nil {
 		logger.Error("invalid Identity email configuration")
@@ -120,11 +121,13 @@ func main() {
 			logger.Error("Identity email sender initialization failed")
 			os.Exit(1)
 		}
-		identityDelivery, err = identitynotification.New(sender)
+		delivery, err := identitynotification.New(sender)
 		if err != nil {
 			logger.Error("Identity email delivery initialization failed")
 			os.Exit(1)
 		}
+		identityDelivery = delivery
+		applicantAccessDelivery = delivery
 	}
 	identityAPI, err := httpapi.NewIdentityAPI(
 		logger,
@@ -406,11 +409,13 @@ func main() {
 		logger.Error("Applicant access startup failed", "error", err)
 		os.Exit(1)
 	}
-	if err := academyAPI.ConfigureApplicantAccess(browserPolicy, applicantAccess, nil); err != nil {
+	if err := academyAPI.ConfigureApplicantAccess(browserPolicy, applicantAccess, applicantAccessDelivery); err != nil {
 		logger.Error("Applicant access HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
-	logger.Warn("Applicant access email delivery disabled", "reason", "a notification adapter is not configured")
+	if applicantAccessDelivery == nil {
+		logger.Warn("Applicant access email delivery disabled", "reason", "explicit email configuration is not enabled")
+	}
 	serverOptions = append(serverOptions, httpapi.WithAcademyAPI(academyAPI))
 	if cfg.RedisURL != "" {
 		redisClient, err := platformredis.Open(cfg.RedisURL)

@@ -96,7 +96,7 @@ func TestConfiguration(t *testing.T) {
 }
 
 func TestSendActionTemplates(t *testing.T) {
-	for kind, path := range map[string]string{"identity.email_verification.v1": "/verify-email", "identity.password_reset.v1": "/reset-password", "identity.password_setup.v1": "/set-password", "identity.invitation.v1": "/accept-invitation"} {
+	for kind, path := range map[string]string{"identity.email_verification.v1": "/verify-email", "identity.password_reset.v1": "/reset-password", "identity.password_setup.v1": "/set-password", "identity.invitation.v1": "/accept-invitation", "academy.applicant_access.v1": "/apply/confirm"} {
 		t.Run(kind, func(t *testing.T) {
 			m := testMessage(t, kind)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

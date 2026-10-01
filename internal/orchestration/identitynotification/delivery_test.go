@@ -50,6 +50,9 @@ func TestDeliveryMappingAndSanitization(t *testing.T) {
 		func() error {
 			return d.DeliverPasswordSetup(t.Context(), identity.PasswordSetupDelivery{UserID: u, Email: email, Token: token, ExpiresAt: expiry})
 		},
+		func() error {
+			return d.DeliverApplicantAccess(t.Context(), identity.ApplicantAccessDelivery{UserID: u, Email: email, Token: token, ExpiresAt: expiry})
+		},
 	} {
 		if err := send(); err != nil {
 			t.Fatal(err)

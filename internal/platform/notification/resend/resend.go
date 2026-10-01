@@ -120,6 +120,8 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		subject, path = "Set up your Kybern password", "/set-password"
 	case "identity.invitation.v1":
 		subject, path = "Your Kybern invitation", "/accept-invitation"
+	case "academy.applicant_access.v1":
+		subject, path = "Continue your Kybern Academy application", "/apply/confirm"
 	default:
 		return notification.ErrInvalidMessage
 	}
