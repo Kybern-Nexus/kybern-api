@@ -384,12 +384,12 @@ func grantEnrollmentAdministrationPermission(t *testing.T, ctx context.Context, 
 		Name: "Administer Academy enrollments", Description: "Controls post-activation Academy access.",
 		CreatedAt: base, UpdatedAt: base,
 	}
-	if _, err := repository.CreatePermission(ctx, permission); err != nil {
+	if _, err := repository.CreatePermission(ctx, permission); err != nil && !errors.Is(err, identity.ErrPermissionKeyAlreadyExists) && !errors.Is(err, identity.ErrPermissionAlreadyExists) {
 		t.Fatalf("create enrollment permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: academyAdminRoleID, PermissionID: permission.ID, GrantedAt: base.Add(2 * time.Second),
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant enrollment permission: %v", err)
 	}
 }

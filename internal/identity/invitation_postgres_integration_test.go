@@ -256,46 +256,81 @@ func setupInvitationAuthorization(
 	now time.Time,
 ) {
 	t.Helper()
-	roles := []identity.Role{
-		{ID: invitationOwnerRoleID, Key: "platform.owner", Name: "Platform owner", Description: "Invites privileged users.", System: true, CreatedAt: now, UpdatedAt: now},
-		{ID: invitationAdminRoleID, Key: identity.PrivilegedRoleAdministrator, Name: "Platform administrator", Description: "Administers the platform.", System: true, CreatedAt: now, UpdatedAt: now},
-		{ID: invitationInstructorRoleID, Key: identity.PrivilegedRoleInstructor, Name: "Academy instructor", Description: "Delivers Academy learning.", System: true, CreatedAt: now, UpdatedAt: now},
-	}
-	for _, role := range roles {
-		if _, err := repository.CreateRole(ctx, role); err != nil {
-			t.Fatalf("create invitation role %q: %v", role.Key, err)
+	if _, err := repository.FindRoleByKey(ctx, identity.PrivilegedRoleAdministrator); err != nil {
+		if _, err := repository.CreateRole(ctx, identity.Role{
+			ID: invitationAdminRoleID, Key: identity.PrivilegedRoleAdministrator, Name: "Platform administrator",
+			Description: "Administers the platform.", System: true, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatalf("create admin role: %v", err)
 		}
 	}
-	permissions := []identity.Permission{
-		{ID: inviteAdminPermissionID, Key: identity.PermissionInviteAdministrator, Name: "Invite administrators", Description: "Invites platform administrators.", CreatedAt: now, UpdatedAt: now},
-		{ID: inviteInstructorPermID, Key: identity.PermissionInviteInstructor, Name: "Invite instructors", Description: "Invites Academy instructors.", CreatedAt: now, UpdatedAt: now},
-		{ID: instructorCapabilityID, Key: "academy.course.manage", Name: "Manage courses", Description: "Manages Academy courses.", CreatedAt: now, UpdatedAt: now},
+	instructorRole, err := repository.FindRoleByKey(ctx, identity.PrivilegedRoleInstructor)
+	if err != nil {
+		instructorRole, err = repository.CreateRole(ctx, identity.Role{
+			ID: invitationInstructorRoleID, Key: identity.PrivilegedRoleInstructor, Name: "Academy instructor",
+			Description: "Delivers Academy learning.", System: true, CreatedAt: now, UpdatedAt: now,
+		})
+		if err != nil {
+			t.Fatalf("create instructor role: %v", err)
+		}
 	}
-	for _, permission := range permissions {
-		if _, err := repository.CreatePermission(ctx, permission); err != nil {
-			t.Fatalf("create invitation permission %q: %v", permission.Key, err)
+	ownerRole, err := repository.FindRoleByKey(ctx, "platform.owner")
+	if err != nil {
+		ownerRole, err = repository.CreateRole(ctx, identity.Role{
+			ID: invitationOwnerRoleID, Key: "platform.owner", Name: "Platform owner",
+			Description: "Invites privileged users.", System: true, CreatedAt: now, UpdatedAt: now,
+		})
+		if err != nil {
+			t.Fatalf("create owner role: %v", err)
+		}
+	}
+	inviteAdminPerm, err := repository.FindPermissionByKey(ctx, identity.PermissionInviteAdministrator)
+	if err != nil {
+		inviteAdminPerm, err = repository.CreatePermission(ctx, identity.Permission{
+			ID: inviteAdminPermissionID, Key: identity.PermissionInviteAdministrator, Name: "Invite administrators", Description: "Invites platform administrators.", CreatedAt: now, UpdatedAt: now,
+		})
+		if err != nil {
+			t.Fatalf("create invite admin permission: %v", err)
+		}
+	}
+	inviteInstructorPerm, err := repository.FindPermissionByKey(ctx, identity.PermissionInviteInstructor)
+	if err != nil {
+		inviteInstructorPerm, err = repository.CreatePermission(ctx, identity.Permission{
+			ID: inviteInstructorPermID, Key: identity.PermissionInviteInstructor, Name: "Invite instructors", Description: "Invites Academy instructors.", CreatedAt: now, UpdatedAt: now,
+		})
+		if err != nil {
+			t.Fatalf("create invite instructor permission: %v", err)
+		}
+	}
+	instructorCapability, err := repository.FindPermissionByKey(ctx, "academy.course.manage")
+	if err != nil {
+		instructorCapability, err = repository.CreatePermission(ctx, identity.Permission{
+			ID: instructorCapabilityID, Key: "academy.course.manage", Name: "Manage courses", Description: "Manages Academy courses.", CreatedAt: now, UpdatedAt: now,
+		})
+		if err != nil {
+			t.Fatalf("create course manage permission: %v", err)
 		}
 	}
 	for _, permissionID := range []identity.PermissionID{
-		inviteAdminPermissionID, inviteInstructorPermID,
+		inviteAdminPerm.ID, inviteInstructorPerm.ID,
 	} {
 		if _, err := repository.GrantPermission(ctx, identity.RolePermission{
-			RoleID: invitationOwnerRoleID, PermissionID: permissionID, GrantedAt: now,
-		}); err != nil {
+			RoleID: ownerRole.ID, PermissionID: permissionID, GrantedAt: now,
+		}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 			t.Fatalf("grant owner invitation permission: %v", err)
 		}
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
-		RoleID:       invitationInstructorRoleID,
-		PermissionID: instructorCapabilityID,
+		RoleID:       instructorRole.ID,
+		PermissionID: instructorCapability.ID,
 		GrantedAt:    now,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor capability: %v", err)
 	}
 	if _, err := repository.AssignRole(ctx, identity.RoleAssignment{
 		ID: invitationOwnerAssignID, UserID: inviterID,
-		RoleID: invitationOwnerRoleID, GrantedAt: now,
-	}); err != nil {
+		RoleID: ownerRole.ID, GrantedAt: now,
+	}); err != nil && !errors.Is(err, identity.ErrRoleAlreadyAssigned) {
 		t.Fatalf("assign owner role: %v", err)
 	}
 }

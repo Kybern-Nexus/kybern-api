@@ -88,7 +88,7 @@ func createAuthorizationRole(
 ) identity.Role {
 	t.Helper()
 	role := identity.Role{
-		ID: id, Key: "academy.instructor", Name: "Academy instructor",
+		ID: id, Key: "test.authorization.role", Name: "Test authorization role",
 		Description: "Manages Academy learning delivery.", System: true,
 		CreatedAt: createdAt, UpdatedAt: createdAt,
 	}

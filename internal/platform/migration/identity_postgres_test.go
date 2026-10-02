@@ -351,7 +351,7 @@ func assertIdentityConstraints(
 	_, err = database.Exec(
 		ctx,
 		`INSERT INTO auth.roles (id, role_key, name)
-		 VALUES ($1::uuid, 'academy.instructor', 'Academy instructor')`,
+		 VALUES ($1::uuid, 'test.operator', 'Test operator')`,
 		testRoleID,
 	)
 	if err != nil {
