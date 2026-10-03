@@ -30,6 +30,10 @@ type FinancialSourceReport struct {
 // ReconcileFinancialSource reads only the pinned V1 financial evidence. Its
 // hashes bind raw source values but public output is restricted to aggregates.
 func ReconcileFinancialSource(ctx context.Context, sourceURL string, cutover time.Time) (FinancialSourceReport, error) {
+	return inspectFinancialSource(ctx, sourceURL, cutover, nil)
+}
+
+func inspectFinancialSource(ctx context.Context, sourceURL string, cutover time.Time, visit func(billing.LegacyFinancialSource)) (FinancialSourceReport, error) {
 	if cutover.IsZero() || cutover.After(time.Now()) {
 		return FinancialSourceReport{}, ErrConfig
 	}
@@ -119,6 +123,9 @@ func ReconcileFinancialSource(ctx context.Context, sourceURL string, cutover tim
 	r := FinancialSourceReport{Snapshot: Snapshot{Scope: FinancialSourceScope, SourceCommit: pin.Commit, MigrationTree: pin.MigrationTree, Database: name, Rows: int64(len(source.Payments) + len(source.WaitlistPayments)), SHA256: hex.EncodeToString(digest.Sum(nil))}, CutoverAt: cutover.UTC(), Status: "source_discrepancies", Currency: billing.CurrencyNGN.String(), LegacySourceReconciliation: checks}
 	if checks.SourceChecksPassed {
 		r.Status = "source_checks_passed_pending_external_reconciliation"
+	}
+	if visit != nil {
+		visit(source)
 	}
 	return r, nil
 }

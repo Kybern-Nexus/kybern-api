@@ -330,14 +330,17 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **V1 financial source reconciliation** (implementation and verification).
-This read-only report compares V1 payment/student and waitlist ledgers to stored
-totals, checks cross-ledger references and paid-application evidence, and records
-financial blockers. Provider export/manual-payment evidence, reviewed tuition,
+Current increment: **Signed financial payment-evidence review** (implementation and verification).
+This read-only preflight binds approved normalized Paystack/manual evidence to
+every source ledger row, compares amount/currency/payer/reference and checks the
+reviewer's current Identity/Billing authority. It does not fetch/authenticate
+provider exports or create financial records. The source reconciliation is merged
+(PR #191). External authenticity review, reviewed tuition,
 installment obligations and V2 comparisons remain required before full financial
 reconciliation or enrollment persistence. MIG-003 remains In Progress while its
 financial prerequisite is implemented.
 See [Financial source reconciliation](../migration/financial-source-reconciliation.md).
+See [Signed financial evidence review](../migration/financial-evidence-review.md).
 The signed enrollment destination review is merged (PR #189), following source
 inspection (PR #187). It validates person/course/status candidates and explicit
 holds without creating operational records or certifying financial evidence.
