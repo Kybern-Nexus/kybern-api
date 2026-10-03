@@ -330,12 +330,13 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Academy enrollment source inspection** (implementation and verification).
-This is an aggregate, privacy-safe, read-only inventory of V1 cohort membership,
-student lifecycle/lock signals, and billing/payment relationships. It does not
-invent applications, reservations, roles, enrollments, balances, or payments;
-MIG-004 owns financial reconciliation and a later explicitly approved increment
-must define any live enrollment persistence.
+Current increment: **Signed Academy enrollment destination review** (implementation and verification).
+The source-inspection increment is merged (PR #187). Signed read-only review
+accounts for every legacy student, verifies candidate Identity/course mappings,
+holds unresolved states, and reports current account eligibility separately from
+the proposed enrollment state. Financial reconciliation and enrollment
+persistence remain required before importing students or granting access.
+See [Signed enrollment review](../migration/academy-enrollment-review.md).
 See [Academy enrollment source inspection](../migration/academy-enrollment-inspection.md).
 The assignment source inspection increment is merged (PR #183).
 Read-only inventory identifies synthesized definition candidates, submission
