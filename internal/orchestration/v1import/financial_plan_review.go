@@ -1,0 +1,158 @@
+package v1import
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"time"
+
+	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+)
+
+const FinancialPlanScope = "financial_obligation_allocation_review"
+
+type FinancialPlanReview struct {
+	Config
+	ReviewedAt          time.Time                          `json:"reviewed_at"`
+	PaymentReviewSHA256 string                             `json:"payment_review_sha256"`
+	TuitionReviewSHA256 string                             `json:"tuition_review_sha256"`
+	Obligations         []billing.LegacyObligationProposal `json:"obligations"`
+	Allocations         []billing.LegacyAllocationProposal `json:"allocations"`
+}
+type VerifiedFinancialPlanReview struct {
+	config   FinancialPlanReview
+	payments VerifiedFinancialEvidenceReview
+	tuition  VerifiedFinancialTuitionReview
+	verified bool
+}
+
+func sameFinancialSnapshot(a, b Config) bool {
+	return a.ActorID == b.ActorID && a.SourceDatabase == b.SourceDatabase && a.TargetDatabase == b.TargetDatabase && a.SourceCommit == b.SourceCommit && a.MigrationTree == b.MigrationTree && a.SourceRows == b.SourceRows && a.SourceSHA256 == b.SourceSHA256 && a.CutoverAt.Equal(b.CutoverAt)
+}
+
+func VerifyFinancialPlanReview(raw, signature []byte, key ed25519.PublicKey, p VerifiedFinancialEvidenceReview, t VerifiedFinancialTuitionReview, now time.Time) (VerifiedFinancialPlanReview, error) {
+	if len(raw) == 0 || len(raw) > MaxIdentityReviewBytes || len(key) != ed25519.PublicKeySize || len(signature) != ed25519.SignatureSize || !ed25519.Verify(key, raw, signature) || !uniqueFields(raw) || !p.verified || !t.verified || p.reviewKeySHA256 != sha256.Sum256(key) || t.reviewKeySHA256 != sha256.Sum256(key) {
+		return VerifiedFinancialPlanReview{}, ErrConfig
+	}
+	var c FinancialPlanReview
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	v := VerifiedFinancialPlanReview{payments: p, tuition: t, verified: true}
+	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF {
+		return VerifiedFinancialPlanReview{}, ErrConfig
+	}
+	v.config = c
+	if v.validate(now) != nil {
+		return VerifiedFinancialPlanReview{}, ErrConfig
+	}
+	return v, nil
+}
+func (v VerifiedFinancialPlanReview) validate(now time.Time) error {
+	c := v.config
+	b := c.Config
+	b.Scope = Scope
+	hash := func(s string) bool {
+		d, e := hex.DecodeString(s)
+		return e == nil && len(d) == 32 && hex.EncodeToString(d) == s
+	}
+	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || c.Version != 1 || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || int64(len(c.Allocations)) != c.SourceRows || len(c.Obligations) > 10000 {
+		return ErrConfig
+	}
+	for _, o := range c.Obligations {
+		if !canonicalUUID(o.SourceStudentID) || !validRosterEvidence(o.EvidenceRef) || o.AmountDueMinor <= 0 || o.Currency != billing.CurrencyNGN || o.CreatedAt.IsZero() || o.CreatedAt.After(c.CutoverAt) {
+			return ErrConfig
+		}
+	}
+	for _, a := range c.Allocations {
+		if !validRosterEvidence(a.EvidenceRef) {
+			return ErrConfig
+		}
+		switch a.Disposition {
+		case "allocate":
+			if !canonicalUUID(a.SourceStudentID) || a.HoldReason != "" {
+				return ErrConfig
+			}
+		case "hold":
+			if a.SourceStudentID != "" {
+				return ErrConfig
+			}
+			switch a.HoldReason {
+			case "destination_unresolved", "duplicate_review_required", "financial_review_pending":
+			default:
+				return ErrConfig
+			}
+		default:
+			return ErrConfig
+		}
+	}
+	return nil
+}
+
+type FinancialPlanReport struct {
+	RunID                        string `json:"run_id"`
+	Status                       string `json:"status"`
+	Obligations                  int    `json:"obligations"`
+	AllocatedPayments            int    `json:"allocated_payments"`
+	HeldPayments                 int    `json:"held_payments"`
+	Pending                      int    `json:"pending_obligations"`
+	Partial                      int    `json:"partial_obligations"`
+	Paid                         int    `json:"paid_obligations"`
+	HeldStudents                 int    `json:"held_students"`
+	InstallmentEvidenceRequired  int64  `json:"installment_evidence_required"`
+	PlanValidated                bool   `json:"plan_validated"`
+	ExternalAuthenticityVerified bool   `json:"external_authenticity_verified"`
+	InstallmentsVerified         bool   `json:"installments_verified"`
+	ReceiptsVerified             bool   `json:"receipts_verified"`
+	TargetCompared               bool   `json:"target_compared"`
+	FinanciallyReconciled        bool   `json:"financially_reconciled"`
+	TargetWritten                bool   `json:"target_written"`
+	FullMigrationComplete        bool   `json:"full_migration_complete"`
+}
+
+func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanReview, sourceURL, targetURL string) (FinancialPlanReport, error) {
+	r := FinancialPlanReport{Status: "blocked"}
+	if v.validate(time.Now()) != nil {
+		return r, ErrConfig
+	}
+	c := v.config
+	r.RunID = c.RunID
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if _, e := ValidateFinancialEvidenceReview(ctx, v.payments, sourceURL, targetURL); e != nil {
+		return r, e
+	}
+	tr, e := ValidateFinancialTuitionReview(ctx, v.tuition, sourceURL, targetURL)
+	if e != nil {
+		return r, e
+	}
+	var source billing.LegacyFinancialSource
+	s, e := inspectFinancialSource(ctx, sourceURL, c.CutoverAt, func(input billing.LegacyFinancialSource) { source = input })
+	if e != nil {
+		return r, e
+	}
+	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
+		return r, ErrSource
+	}
+	counts, e := billing.ValidateLegacyFinancialPlan(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.CutoverAt)
+	if e != nil {
+		return r, e
+	}
+	if v.validate(time.Now()) != nil {
+		return r, ErrConfig
+	}
+	r.Status = "financial_plan_validated_read_only"
+	r.Obligations = counts.Obligations
+	r.AllocatedPayments = counts.AllocatedPayments
+	r.HeldPayments = counts.HeldPayments
+	r.Pending = counts.Pending
+	r.Partial = counts.Partial
+	r.Paid = counts.Paid
+	r.HeldStudents = tr.Held
+	r.InstallmentEvidenceRequired = s.Reasons["installment_lock_evidence_required"]
+	r.PlanValidated = true
+	return r, nil
+}
