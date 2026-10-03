@@ -256,7 +256,7 @@ Goal: prove repeatable, reconciled migration before production cutover.
 | MIG-001 | Complete field-level V1-to-V2 mappings | DONE |
 | MIG-002 | Implement legacy-ID mapping storage | DONE |
 | MIG-003 | Build repeatable extract/transform/load tooling | IN PROGRESS |
-| MIG-004 | Build financial reconciliation reports | TODO |
+| MIG-004 | Build financial reconciliation reports | IN PROGRESS |
 | MIG-005 | Build media migration and validation manifest | TODO |
 | MIG-006 | Create sanitized rehearsal snapshot | TODO |
 | MIG-007 | Run first full migration rehearsal | TODO |
@@ -328,14 +328,19 @@ are not implemented inside `kybern-api`.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
-Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
+Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Signed Academy enrollment destination review** (implementation and verification).
-The source-inspection increment is merged (PR #187). Signed read-only review
-accounts for every legacy student, verifies candidate Identity/course mappings,
-holds unresolved states, and reports current account eligibility separately from
-the proposed enrollment state. Financial reconciliation and enrollment
-persistence remain required before importing students or granting access.
+Current increment: **V1 financial source reconciliation** (implementation and verification).
+This read-only report compares V1 payment/student and waitlist ledgers to stored
+totals, checks cross-ledger references and paid-application evidence, and records
+financial blockers. Provider export/manual-payment evidence, reviewed tuition,
+installment obligations and V2 comparisons remain required before full financial
+reconciliation or enrollment persistence. MIG-003 remains In Progress while its
+financial prerequisite is implemented.
+See [Financial source reconciliation](../migration/financial-source-reconciliation.md).
+The signed enrollment destination review is merged (PR #189), following source
+inspection (PR #187). It validates person/course/status candidates and explicit
+holds without creating operational records or certifying financial evidence.
 See [Signed enrollment review](../migration/academy-enrollment-review.md).
 See [Academy enrollment source inspection](../migration/academy-enrollment-inspection.md).
 The assignment source inspection increment is merged (PR #183).
@@ -393,4 +398,5 @@ The reviewed real Workforce roster rehearsal, enrollment-derived student roles,
 Academy, Billing, Content, archive, and media work remain part of MIG-003;
 isolated stage success is not a completed migration.
 
-Next queued task after MIG-003: **MIG-004 — Build financial reconciliation reports**
+Next dependency work: complete **MIG-004** financial evidence/target comparisons,
+then continue **MIG-003** application/enrollment and Billing persistence.
