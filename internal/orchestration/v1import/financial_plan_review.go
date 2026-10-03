@@ -17,11 +17,12 @@ const FinancialPlanScope = "financial_obligation_allocation_review"
 
 type FinancialPlanReview struct {
 	Config
-	ReviewedAt          time.Time                          `json:"reviewed_at"`
-	PaymentReviewSHA256 string                             `json:"payment_review_sha256"`
-	TuitionReviewSHA256 string                             `json:"tuition_review_sha256"`
-	Obligations         []billing.LegacyObligationProposal `json:"obligations"`
-	Allocations         []billing.LegacyAllocationProposal `json:"allocations"`
+	ReviewedAt           time.Time                           `json:"reviewed_at"`
+	PaymentReviewSHA256  string                              `json:"payment_review_sha256"`
+	TuitionReviewSHA256  string                              `json:"tuition_review_sha256"`
+	Obligations          []billing.LegacyObligationProposal  `json:"obligations"`
+	Allocations          []billing.LegacyAllocationProposal  `json:"allocations"`
+	InstallmentDecisions []billing.LegacyInstallmentDecision `json:"installment_decisions,omitempty"`
 }
 type VerifiedFinancialPlanReview struct {
 	config   FinancialPlanReview
@@ -55,12 +56,26 @@ func (v VerifiedFinancialPlanReview) validate(now time.Time) error {
 	c := v.config
 	b := c.Config
 	b.Scope = Scope
+	// The shared import config remains version 1. Version 2 adds an explicit
+	// installment decision for every obligation without upgrading old approvals.
+	b.Version = 1
 	hash := func(s string) bool {
 		d, e := hex.DecodeString(s)
 		return e == nil && len(d) == 32 && hex.EncodeToString(d) == s
 	}
-	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || c.Version != 1 || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || int64(len(c.Allocations)) != c.SourceRows || len(c.Obligations) > 10000 {
+	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || (c.Version != 1 && c.Version != 2) || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || int64(len(c.Allocations)) != c.SourceRows || len(c.Obligations) > 10000 {
 		return ErrConfig
+	}
+	if c.Version == 1 && len(c.InstallmentDecisions) != 0 || c.Version == 2 && len(c.InstallmentDecisions) != len(c.Obligations) {
+		return ErrConfig
+	}
+	for _, d := range c.InstallmentDecisions {
+		if !canonicalUUID(d.SourceStudentID) || !validRosterEvidence(d.EvidenceRef) {
+			return ErrConfig
+		}
+		if d.Plan != nil && d.Plan.Lock != nil && !validRosterEvidence(d.Plan.Lock.EvidenceRef) {
+			return ErrConfig
+		}
 	}
 	for _, o := range c.Obligations {
 		if !canonicalUUID(o.SourceStudentID) || !validRosterEvidence(o.EvidenceRef) || o.AmountDueMinor <= 0 || o.Currency != billing.CurrencyNGN || o.CreatedAt.IsZero() || o.CreatedAt.After(c.CutoverAt) {
@@ -106,6 +121,15 @@ type FinancialPlanReport struct {
 	PlanValidated                bool   `json:"plan_validated"`
 	ExternalAuthenticityVerified bool   `json:"external_authenticity_verified"`
 	InstallmentsVerified         bool   `json:"installments_verified"`
+	InstallmentReviewValidated   bool   `json:"installment_review_validated"`
+	InstallmentPlans             int    `json:"installment_plans"`
+	PendingInstallmentPlans      int    `json:"pending_installment_plans"`
+	ActiveInstallmentPlans       int    `json:"active_installment_plans"`
+	PaidInstallmentPlans         int    `json:"paid_installment_plans"`
+	FullPaymentDecisions         int    `json:"full_payment_decisions"`
+	OverdueInstallments          int    `json:"overdue_installments"`
+	PaymentLocks                 int    `json:"payment_locks"`
+	HeldInstallmentDecisions     int    `json:"held_installment_decisions"`
 	ReceiptsVerified             bool   `json:"receipts_verified"`
 	TargetCompared               bool   `json:"target_compared"`
 	FinanciallyReconciled        bool   `json:"financially_reconciled"`
@@ -141,8 +165,23 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 	if e != nil {
 		return r, e
 	}
+	var installmentCounts billing.LegacyInstallmentCounts
+	if c.Version == 2 {
+		var err error
+		installmentCounts, err = billing.ValidateLegacyInstallments(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.InstallmentDecisions, c.CutoverAt)
+		if err != nil {
+			return r, err
+		}
+	}
 	if v.validate(time.Now()) != nil {
 		return r, ErrConfig
+	}
+	if c.Version == 2 {
+		ic := installmentCounts
+		r.InstallmentPlans, r.PendingInstallmentPlans, r.ActiveInstallmentPlans, r.PaidInstallmentPlans = ic.Plans, ic.Pending, ic.Active, ic.Paid
+		r.FullPaymentDecisions, r.OverdueInstallments, r.PaymentLocks, r.HeldInstallmentDecisions = ic.FullPayment, ic.Overdue, ic.Locks, ic.Held
+		r.InstallmentReviewValidated = true
+		r.InstallmentsVerified = ic.Held == 0 && tr.Held == 0 && counts.HeldPayments == 0 && len(c.Obligations) > 0
 	}
 	r.Status = "financial_plan_validated_read_only"
 	r.Obligations = counts.Obligations
