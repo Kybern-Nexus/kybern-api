@@ -25,6 +25,7 @@ const usage = `Usage:
   import-v1 inspect-academy-curriculum CUTOVER_RFC3339
   import-v1 inspect-academy-assignments CUTOVER_RFC3339
   import-v1 inspect-academy-enrollments CUTOVER_RFC3339
+  import-v1 validate-academy-enrollments REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-assignment-history REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-curriculum REVIEW.json SIGNATURE.base64
@@ -179,13 +180,14 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	catalogueMode := len(args) > 0 && args[0] == "validate-academy-catalogue"
 	archiveMode := len(args) > 0 && args[0] == "archive-academy"
 	assignmentHistoryMode := len(args) > 0 && args[0] == "validate-academy-assignment-history"
+	enrollmentReviewMode := len(args) > 0 && args[0] == "validate-academy-enrollments"
 	curriculumMode := len(args) > 0 && (args[0] == "validate-academy-curriculum" || args[0] == "record-academy-approval" || args[0] == "apply-academy-catalogue")
-	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode && !archiveMode && !assignmentHistoryMode) {
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode && !archiveMode && !assignmentHistoryMode && !enrollmentReviewMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
 	limit := v1import.MaxConfigBytes
-	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode || catalogueMode || curriculumMode || assignmentHistoryMode {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode || catalogueMode || curriculumMode || assignmentHistoryMode || enrollmentReviewMode {
 		limit = v1import.MaxIdentityReviewBytes
 	}
 	raw, err := readBounded(args[1], limit)
@@ -207,6 +209,22 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if err != nil {
 		fmt.Fprintln(diagnostics, "invalid review key encoding")
 		return 2
+	}
+	if enrollmentReviewMode {
+		v, e := v1import.VerifyAcademyEnrollmentReview(raw, signature, ed25519.PublicKey(key), time.Now())
+		if e != nil {
+			fmt.Fprintln(diagnostics, e)
+			return 2
+		}
+		r, e := v1import.ValidateAcademyEnrollmentReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		if json.NewEncoder(out).Encode(r) != nil {
+			return 1
+		}
+		if e != nil {
+			fmt.Fprintln(diagnostics, e)
+			return 1
+		}
+		return 0
 	}
 	if assignmentHistoryMode {
 		v, e := v1import.VerifyAcademyAssignmentHistory(raw, signature, ed25519.PublicKey(key), time.Now())

@@ -44,6 +44,7 @@ type enrollmentSourceStudent struct {
 	Status         *string    `json:"status"`
 	CreatedAt      *time.Time `json:"created_at"`
 	ManuallyLocked *string    `json:"is_manually_locked"`
+	cohortPresent  bool
 }
 type enrollmentSourceBilling struct {
 	StudentID *string `json:"student_id"`
@@ -54,6 +55,10 @@ type enrollmentSourcePayment struct {
 }
 
 func InspectAcademyEnrollments(ctx context.Context, sourceURL string, cutover time.Time) (AcademyEnrollmentInspection, error) {
+	return inspectAcademyEnrollmentRows(ctx, sourceURL, cutover, nil)
+}
+
+func inspectAcademyEnrollmentRows(ctx context.Context, sourceURL string, cutover time.Time, visit func(enrollmentSourceStudent)) (AcademyEnrollmentInspection, error) {
 	if cutover.IsZero() || cutover.After(time.Now()) {
 		return AcademyEnrollmentInspection{}, ErrConfig
 	}
@@ -117,8 +122,12 @@ func InspectAcademyEnrollments(ctx context.Context, sourceURL string, cutover ti
 					return AcademyEnrollmentInspection{}, ErrSource
 				}
 				students[*v.ID] = true
+				v.cohortPresent = cohorts[stringValue(v.CohortID)]
 				r.Students++
 				inspectEnrollmentStudent(v, cohorts, cutover, &r)
+				if visit != nil {
+					visit(v)
+				}
 			case 2:
 				var v enrollmentSourceBilling
 				if json.Unmarshal([]byte(raw), &v) != nil || !canonicalUUID(stringValue(v.StudentID)) || billing[stringValue(v.StudentID)] {
