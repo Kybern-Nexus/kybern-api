@@ -54,6 +54,21 @@ func TestFinancialPlanReviewContract(t *testing.T) {
 	if e := verify(v2, p, tu); e != nil {
 		t.Fatal("signed version 2 rejected", e)
 	}
+	v3 := v2
+	v3.Version = 3
+	v3.ReceiptDecisions = []billing.LegacyReceiptDecision{{SourceTable: "payment_history", SourceID: "1", Disposition: "hold", HoldReason: "receipt_evidence_missing", EvidenceRef: "finance/receipt"}}
+	if e := verify(v3, p, tu); e != nil {
+		t.Fatal("signed receipt review rejected", e)
+	}
+	v3.Version = 2
+	if verify(v3, p, tu) != ErrConfig {
+		t.Fatal("v2 silently gained receipt approval")
+	}
+	v3.Version = 3
+	v3.ReceiptDecisions = nil
+	if verify(v3, p, tu) != ErrConfig {
+		t.Fatal("missing receipt coverage accepted")
+	}
 	v2raw, _ := json.Marshal(v2)
 	if _, err := VerifyFinancialPlanReview(append(v2raw, ' '), ed25519.Sign(priv, v2raw), pub, p, tu, time.Now()); err != ErrConfig {
 		t.Fatal("modified signed schedule accepted")

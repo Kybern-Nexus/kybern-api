@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 )
 
 const FinancialPlanScope = "financial_obligation_allocation_review"
@@ -23,6 +25,7 @@ type FinancialPlanReview struct {
 	Obligations          []billing.LegacyObligationProposal  `json:"obligations"`
 	Allocations          []billing.LegacyAllocationProposal  `json:"allocations"`
 	InstallmentDecisions []billing.LegacyInstallmentDecision `json:"installment_decisions,omitempty"`
+	ReceiptDecisions     []billing.LegacyReceiptDecision     `json:"receipt_decisions,omitempty"`
 }
 type VerifiedFinancialPlanReview struct {
 	config   FinancialPlanReview
@@ -63,11 +66,16 @@ func (v VerifiedFinancialPlanReview) validate(now time.Time) error {
 		d, e := hex.DecodeString(s)
 		return e == nil && len(d) == 32 && hex.EncodeToString(d) == s
 	}
-	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || (c.Version != 1 && c.Version != 2) || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || int64(len(c.Allocations)) != c.SourceRows || len(c.Obligations) > 10000 {
+	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || (c.Version < 1 || c.Version > 3) || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || int64(len(c.Allocations)) != c.SourceRows || len(c.Obligations) > 10000 {
 		return ErrConfig
 	}
-	if c.Version == 1 && len(c.InstallmentDecisions) != 0 || c.Version == 2 && len(c.InstallmentDecisions) != len(c.Obligations) {
+	if c.Version == 1 && len(c.InstallmentDecisions) != 0 || c.Version >= 2 && len(c.InstallmentDecisions) != len(c.Obligations) || c.Version < 3 && len(c.ReceiptDecisions) != 0 || c.Version == 3 && int64(len(c.ReceiptDecisions)) != c.SourceRows {
 		return ErrConfig
+	}
+	for _, d := range c.ReceiptDecisions {
+		if !validRosterEvidence(d.EvidenceRef) {
+			return ErrConfig
+		}
 	}
 	for _, d := range c.InstallmentDecisions {
 		if !canonicalUUID(d.SourceStudentID) || !validRosterEvidence(d.EvidenceRef) {
@@ -131,6 +139,10 @@ type FinancialPlanReport struct {
 	PaymentLocks                 int    `json:"payment_locks"`
 	HeldInstallmentDecisions     int    `json:"held_installment_decisions"`
 	ReceiptsVerified             bool   `json:"receipts_verified"`
+	ReceiptReviewValidated       bool   `json:"receipt_review_validated"`
+	HistoricalReceipts           int    `json:"historical_receipts"`
+	ProposedReissues             int    `json:"proposed_receipt_reissues"`
+	HeldReceipts                 int    `json:"held_receipts"`
 	TargetCompared               bool   `json:"target_compared"`
 	FinanciallyReconciled        bool   `json:"financially_reconciled"`
 	TargetWritten                bool   `json:"target_written"`
@@ -166,22 +178,55 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 		return r, e
 	}
 	var installmentCounts billing.LegacyInstallmentCounts
-	if c.Version == 2 {
+	if c.Version >= 2 {
 		var err error
 		installmentCounts, err = billing.ValidateLegacyInstallments(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.InstallmentDecisions, c.CutoverAt)
 		if err != nil {
 			return r, err
 		}
 	}
+	var receiptCounts billing.LegacyReceiptCounts
+	if c.Version == 3 {
+		receiptCounts, e = billing.ValidateLegacyReceipts(c.SourceDatabase, v.payments.evidence.Rows, c.Allocations, c.ReceiptDecisions, c.CutoverAt, c.ReviewedAt)
+		if e != nil {
+			return r, e
+		}
+		db, err := database.Open(ctx, targetURL)
+		if err != nil {
+			return r, ErrUnavailable
+		}
+		defer db.Close()
+		err = db.WithinTransaction(ctx, func(tx database.Transaction) error {
+			if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY; SET LOCAL statement_timeout='10s'`); err != nil {
+				return ErrUnavailable
+			}
+			for _, permission := range []string{identity.PermissionImportLegacyPrincipals, billing.PermissionRecordManualPayment} {
+				if err := checkTargetPermission(ctx, tx, c.Config, permission); err != nil {
+					return err
+				}
+			}
+			return billing.InspectLegacyReceiptNumbers(ctx, tx, c.ReceiptDecisions)
+		})
+		if err != nil {
+			return r, safeError(ctx, err)
+		}
+	}
 	if v.validate(time.Now()) != nil {
 		return r, ErrConfig
 	}
-	if c.Version == 2 {
+	if c.Version >= 2 {
 		ic := installmentCounts
 		r.InstallmentPlans, r.PendingInstallmentPlans, r.ActiveInstallmentPlans, r.PaidInstallmentPlans = ic.Plans, ic.Pending, ic.Active, ic.Paid
 		r.FullPaymentDecisions, r.OverdueInstallments, r.PaymentLocks, r.HeldInstallmentDecisions = ic.FullPayment, ic.Overdue, ic.Locks, ic.Held
 		r.InstallmentReviewValidated = true
 		r.InstallmentsVerified = ic.Held == 0 && tr.Held == 0 && counts.HeldPayments == 0 && len(c.Obligations) > 0
+	}
+	if c.Version == 3 {
+		r.ReceiptReviewValidated = true
+		r.HistoricalReceipts = receiptCounts.Historical
+		r.ProposedReissues = receiptCounts.Reissues
+		r.HeldReceipts = receiptCounts.Held
+		r.ReceiptsVerified = receiptCounts.Held == 0 && r.InstallmentsVerified
 	}
 	r.Status = "financial_plan_validated_read_only"
 	r.Obligations = counts.Obligations
