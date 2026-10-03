@@ -21,6 +21,14 @@ import (
 )
 
 func TestFinancialTuitionReviewCommandAgainstPostgreSQL(t *testing.T) {
+	runFinancialTuitionFixture(t, false)
+}
+
+func TestFinancialPlanReviewCommandAgainstPostgreSQL(t *testing.T) {
+	runFinancialTuitionFixture(t, true)
+}
+
+func runFinancialTuitionFixture(t *testing.T, plan bool) {
 	ctx := t.Context()
 	source := newSourceFixture(t)
 	target := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
@@ -220,6 +228,10 @@ func TestFinancialTuitionReviewCommandAgainstPostgreSQL(t *testing.T) {
 	}
 	grant()
 	r := run(true)
+	if plan {
+		testFinancialPlanCLI(t, c, created, binary, env, sp, tp)
+		return
+	}
 	if r.Candidates != 1 || r.Held != 1 || r.OutstandingBalances != 1 || r.AllStudentTuitionValidated {
 		t.Fatalf("wrong counts %+v", r)
 	}

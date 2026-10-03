@@ -29,9 +29,11 @@ type FinancialEvidenceDocument struct {
 	Rows    []billing.LegacyPaymentEvidence `json:"rows"`
 }
 type VerifiedFinancialEvidenceReview struct {
-	config   FinancialEvidenceReview
-	evidence FinancialEvidenceDocument
-	verified bool
+	reviewKeySHA256 [32]byte
+	reviewSHA256    string
+	config          FinancialEvidenceReview
+	evidence        FinancialEvidenceDocument
+	verified        bool
 }
 
 func VerifyFinancialEvidenceReview(raw, signature []byte, key ed25519.PublicKey, evidence []byte, now time.Time) (VerifiedFinancialEvidenceReview, error) {
@@ -59,7 +61,8 @@ func VerifyFinancialEvidenceReview(raw, signature []byte, key ed25519.PublicKey,
 		}
 		document.Rows[i].PayerEmailKey = email
 	}
-	return VerifiedFinancialEvidenceReview{config: c, evidence: document, verified: true}, nil
+	reviewDigest := sha256.Sum256(raw)
+	return VerifiedFinancialEvidenceReview{reviewKeySHA256: sha256.Sum256(key), reviewSHA256: hex.EncodeToString(reviewDigest[:]), config: c, evidence: document, verified: true}, nil
 }
 
 func (c FinancialEvidenceReview) validate(now time.Time) error {

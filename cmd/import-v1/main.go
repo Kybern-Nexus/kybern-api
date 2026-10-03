@@ -28,6 +28,7 @@ const usage = `Usage:
   import-v1 reconcile-financial-source CUTOVER_RFC3339
   import-v1 validate-financial-evidence REVIEW.json SIGNATURE.base64 EVIDENCE.json
   import-v1 validate-financial-tuition REVIEW.json SIGNATURE.base64
+  import-v1 validate-financial-plan PLAN.json SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 validate-academy-enrollments REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-assignment-history REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
@@ -94,6 +95,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) > 0 && args[0] == "validate-financial-plan" {
+		return runFinancialPlan(ctx, args, env, out, diagnostics)
+	}
 	if len(args) > 0 && args[0] == "validate-financial-tuition" {
 		return runFinancialTuition(ctx, args, env, out, diagnostics)
 	}
@@ -460,6 +464,61 @@ func runFinancialTuition(ctx context.Context, args []string, env func(string) st
 		return 2
 	}
 	r, e := v1import.ValidateFinancialTuitionReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	if json.NewEncoder(out).Encode(r) != nil {
+		return 1
+	}
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 1
+	}
+	return 0
+}
+
+func runFinancialPlan(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) != 8 {
+		fmt.Fprint(diagnostics, usage)
+		return 2
+	}
+	limits := []int{v1import.MaxIdentityReviewBytes, 256, v1import.MaxIdentityReviewBytes, 256, v1import.MaxFinancialEvidenceBytes, v1import.MaxIdentityReviewBytes, 256}
+	files := make([][]byte, len(limits))
+	for i, limit := range limits {
+		data, e := readBounded(args[i+1], limit)
+		if e != nil {
+			fmt.Fprintln(diagnostics, "cannot read bounded financial plan artifacts")
+			return 2
+		}
+		files[i] = data
+	}
+	key, e := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_REVIEW_KEY"))
+	if e != nil {
+		fmt.Fprintln(diagnostics, "invalid financial plan key configuration")
+		return 2
+	}
+	signatures := map[int][]byte{}
+	for _, i := range []int{1, 3, 6} {
+		sig, e := base64.StdEncoding.DecodeString(string(files[i]))
+		if e != nil {
+			fmt.Fprintln(diagnostics, "invalid financial plan signature encoding")
+			return 2
+		}
+		signatures[i] = sig
+	}
+	p, e := v1import.VerifyFinancialEvidenceReview(files[2], signatures[3], ed25519.PublicKey(key), files[4], time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	t, e := v1import.VerifyFinancialTuitionReview(files[5], signatures[6], ed25519.PublicKey(key), time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	v, e := v1import.VerifyFinancialPlanReview(files[0], signatures[1], ed25519.PublicKey(key), p, t, time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	r, e := v1import.ValidateFinancialPlanReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 	if json.NewEncoder(out).Encode(r) != nil {
 		return 1
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -26,8 +27,10 @@ type FinancialTuitionReview struct {
 	Students               []billing.LegacyTuitionDecision `json:"students"`
 }
 type VerifiedFinancialTuitionReview struct {
-	config   FinancialTuitionReview
-	verified bool
+	reviewKeySHA256 [32]byte
+	reviewSHA256    string
+	config          FinancialTuitionReview
+	verified        bool
 }
 
 func VerifyFinancialTuitionReview(raw, signature []byte, key ed25519.PublicKey, now time.Time) (VerifiedFinancialTuitionReview, error) {
@@ -40,7 +43,8 @@ func VerifyFinancialTuitionReview(raw, signature []byte, key ed25519.PublicKey, 
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || c.validate(now) != nil {
 		return VerifiedFinancialTuitionReview{}, ErrConfig
 	}
-	return VerifiedFinancialTuitionReview{config: c, verified: true}, nil
+	digest := sha256.Sum256(raw)
+	return VerifiedFinancialTuitionReview{reviewKeySHA256: sha256.Sum256(key), reviewSHA256: hex.EncodeToString(digest[:]), config: c, verified: true}, nil
 }
 func (c FinancialTuitionReview) validate(now time.Time) error {
 	b := c.Config
