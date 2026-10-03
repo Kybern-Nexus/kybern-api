@@ -320,7 +320,9 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 	var bodyHTML strings.Builder
 	for _, p := range paragraphs {
 		if strings.TrimSpace(p) != "" {
-			bodyHTML.WriteString(`<p style="color:#5f615a;font-size:13px;line-height:1.6;margin:0 0 14px 0;">` + html.EscapeString(p) + `</p>`)
+			bodyHTML.WriteString(`<p style="color:#5f615a;font-size:13px;line-height:1.6;margin:0 0 14px 0;">`)
+			bodyHTML.WriteString(html.EscapeString(p))
+			bodyHTML.WriteString(`</p>`)
 		}
 	}
 
