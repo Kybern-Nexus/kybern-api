@@ -30,7 +30,7 @@ func TestAcademyEnrollmentInspectionCommandAgainstPostgreSQL(t *testing.T) {
 			($2,'Private','Student','private@example.test','private-hash','private-student',1,'active',$1,false),
 			($3,'Private','Second','private-second@example.test','private-hash','private-second',1,'suspended',$1,true)`, []any{at.Add(-time.Hour), student, secondStudent}},
 		{`INSERT INTO public.student_billing(student_id,billing_status) VALUES($1,'good_standing')`, []any{student}},
-		{`INSERT INTO public.payment_history(student_id,amount_paid,gateway,reference_id,created_at) VALUES($1,1000,'paystack','private-reference',$2)`, []any{student, at.Add(-time.Hour)}},
+		{`INSERT INTO public.payment_history(student_id,amount_paid,gateway,reference_id,created_at) VALUES($1,1000,'paystack','private-reference',$2)`, []any{student, at.Add(-time.Hour).Format(time.RFC3339Nano)}},
 	} {
 		if _, err := pool.Exec(ctx, setup.query, setup.args...); err != nil {
 			t.Fatal(err)
