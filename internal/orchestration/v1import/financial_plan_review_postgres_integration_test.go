@@ -71,7 +71,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		if e := sp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(s)::text v FROM public.students s UNION ALL SELECT row_to_json(b)::text FROM public.student_billing b UNION ALL SELECT row_to_json(p)::text FROM public.payment_history p UNION ALL SELECT row_to_json(w)::text FROM public.waitlist w UNION ALL SELECT row_to_json(t)::text FROM public.waitlist_transactions t) s`).Scan(&a); e != nil {
 			t.Fatal(e)
 		}
-		if e := tp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(u)::text v FROM auth.users u UNION ALL SELECT row_to_json(p)::text FROM auth.role_permissions p UNION ALL SELECT row_to_json(c)::text FROM academy.courses c UNION ALL SELECT row_to_json(e)::text FROM academy.enrollments e UNION ALL SELECT row_to_json(p)::text FROM billing.payments p UNION ALL SELECT row_to_json(o)::text FROM shared.outbox_events o) s`).Scan(&b); e != nil {
+		if e := tp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(u)::text v FROM auth.users u UNION ALL SELECT row_to_json(p)::text FROM auth.role_permissions p UNION ALL SELECT row_to_json(c)::text FROM academy.courses c UNION ALL SELECT row_to_json(e)::text FROM academy.enrollments e UNION ALL SELECT row_to_json(p)::text FROM billing.payments p UNION ALL SELECT row_to_json(p)::text FROM billing.installment_plans p UNION ALL SELECT row_to_json(i)::text FROM billing.installments i UNION ALL SELECT row_to_json(l)::text FROM academy.enrollment_payment_locks l UNION ALL SELECT row_to_json(o)::text FROM shared.outbox_events o) s`).Scan(&b); e != nil {
 			t.Fatal(e)
 		}
 		return a + b
@@ -92,7 +92,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		if before != fingerprint() {
 			t.Fatal("plan changed database")
 		}
-		for _, private := range []string{c.ActorID, c.Students[0].SourceID, c.Students[0].UserID, c.Students[0].CourseID, "private-payment-ref", "private-student@example.test", "private-provider-1", "finance/obligation"} {
+		for _, private := range []string{c.ActorID, c.Students[0].SourceID, c.Students[0].UserID, c.Students[0].CourseID, "private-payment-ref", "private-student@example.test", "private-provider-1", "finance/obligation", "finance/historical-schedule", "finance/lock"} {
 			if strings.Contains(out.String()+diag.String(), private) {
 				t.Fatal("private plan leaked")
 			}
@@ -148,6 +148,90 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	if _, e := tp.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM auth.roles r,auth.permissions p WHERE r.role_key='migration.reviewer' AND p.permission_key='billing.payment.record' ON CONFLICT DO NOTHING`); e != nil {
 		t.Fatal(e)
 	}
+	// Version 2 requires explicit re-signing and does not upgrade v1 approvals.
+	plan.Version = 2
+	secondDue := created.AddDate(0, 0, 30)
+	plan.InstallmentDecisions = []billing.LegacyInstallmentDecision{{SourceStudentID: c.Students[0].SourceID, Disposition: "installments", EvidenceRef: "finance/historical-schedule", Plan: &billing.LegacyInstallmentSchedule{InitialAmountMinor: 10000, IntervalDays: 30, GraceDays: 3, CohortStartsAt: created, ActivatedAt: &created, Installments: []billing.LegacyInstallmentRow{{Sequence: 1, AmountDueMinor: 10000, DueAt: &created, PaidAt: &created}, {Sequence: 2, AmountDueMinor: 10000, DueAt: &secondDue}}}}}
+	write()
+	if r := run(true); !r.InstallmentReviewValidated || r.ActiveInstallmentPlans != 1 || r.InstallmentPlans != 1 {
+		t.Fatalf("missing schedule counts %+v", r)
+	}
+	run(true)
+	plan.InstallmentDecisions[0].Plan.InitialAmountMinor = 15000
+	plan.InstallmentDecisions[0].Plan.ActivatedAt = nil
+	plan.InstallmentDecisions[0].Plan.Installments = []billing.LegacyInstallmentRow{{Sequence: 1, AmountDueMinor: 15000}, {Sequence: 2, AmountDueMinor: 5000}}
+	write()
+	if r := run(true); r.PendingInstallmentPlans != 1 {
+		t.Fatal("partial initial contribution should stay pending")
+	}
+	plan.InstallmentDecisions[0].Plan.InitialAmountMinor = 10000
+	plan.InstallmentDecisions[0].Plan.ActivatedAt = &created
+	plan.InstallmentDecisions[0].Plan.Installments = []billing.LegacyInstallmentRow{{Sequence: 1, AmountDueMinor: 10000, DueAt: &created, PaidAt: &created}, {Sequence: 2, AmountDueMinor: 10000, DueAt: &secondDue}}
+	plan.InstallmentDecisions[0].Plan.Installments[1].DueAt = &created
+	write()
+	run(false)
+	plan.InstallmentDecisions[0].Plan.Installments[1].DueAt = &secondDue
+	plan.InstallmentDecisions[0].Plan.ActivatedAt = nil
+	write()
+	run(false)
+	plan.InstallmentDecisions[0].Disposition = "hold"
+	plan.InstallmentDecisions[0].HoldReason = "schedule_evidence_missing"
+	plan.InstallmentDecisions[0].Plan = nil
+	write()
+	if r := run(true); !r.InstallmentReviewValidated || r.HeldInstallmentDecisions != 1 || r.InstallmentsVerified {
+		t.Fatal("hold lost")
+	}
+	// Historical lock evidence is bound to a concrete uncovered overdue row.
+	old := c.CutoverAt.AddDate(0, 0, -60)
+	oldDue := old.AddDate(0, 0, 30)
+	overdue := oldDue.AddDate(0, 0, 4)
+	if _, e := sp.Exec(ctx, `UPDATE public.payment_history SET created_at=$1`, old.Format(time.RFC3339Nano)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := sp.Exec(ctx, `UPDATE public.student_billing SET billing_status='payment_locked' WHERE student_id=$1`, c.Students[0].SourceID); e != nil {
+		t.Fatal(e)
+	}
+	evidence.Rows[0].SettledAt = old
+	plan.Obligations[0].CreatedAt = old
+	refreshScheduleSource := func() {
+		t.Helper()
+		s, err := ReconcileFinancialSource(ctx, sourceURL, c.CutoverAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SourceRows, c.SourceSHA256 = s.Snapshot.Rows, s.Snapshot.SHA256
+		plan.SourceRows, plan.SourceSHA256 = c.SourceRows, c.SourceSHA256
+		en, err := InspectAcademyEnrollments(ctx, sourceURL, c.CutoverAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.EnrollmentSourceRows, c.EnrollmentSourceSHA256 = en.Snapshot.Rows, en.Snapshot.SHA256
+	}
+	refreshScheduleSource()
+	plan.InstallmentDecisions[0] = billing.LegacyInstallmentDecision{SourceStudentID: c.Students[0].SourceID, Disposition: "installments", EvidenceRef: "finance/historical-schedule", Plan: &billing.LegacyInstallmentSchedule{InitialAmountMinor: 10000, IntervalDays: 30, GraceDays: 3, CohortStartsAt: old, ActivatedAt: &old, Installments: []billing.LegacyInstallmentRow{{Sequence: 1, AmountDueMinor: 10000, DueAt: &old, PaidAt: &old}, {Sequence: 2, AmountDueMinor: 10000, DueAt: &oldDue, OverdueAt: &overdue}}, Lock: &billing.LegacyInstallmentLock{Sequence: 2, LockedAt: overdue, EvidenceRef: "finance/lock"}}}
+	write()
+	if r := run(true); r.PaymentLocks != 1 || r.OverdueInstallments != 1 {
+		t.Fatalf("missing lock %+v", r)
+	}
+	plan.InstallmentDecisions[0].Plan.Lock.Sequence = 1
+	write()
+	run(false)
+	plan.InstallmentDecisions[0].Plan.Lock.Sequence = 2
+	plan.InstallmentDecisions[0].Plan.Lock.LockedAt = c.CutoverAt.Add(time.Second)
+	write()
+	run(false)
+	// Restore the v1 allocation scenarios; no installment approval leaks.
+	if _, e := sp.Exec(ctx, `UPDATE public.payment_history SET created_at=$1`, created.Format(time.RFC3339Nano)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := sp.Exec(ctx, `UPDATE public.student_billing SET billing_status='good_standing' WHERE student_id=$1`, c.Students[0].SourceID); e != nil {
+		t.Fatal(e)
+	}
+	evidence.Rows[0].SettledAt = created
+	plan.Obligations[0] = saved
+	plan.Version = 1
+	plan.InstallmentDecisions = nil
+	refreshScheduleSource()
 	wait, waitpay := uuid.NewString(), uuid.NewString()
 	if _, e := sp.Exec(ctx, `INSERT INTO public.waitlist(id,name,email,whatsapp_number,joined_at,total_amount_paid,deposit_paid) VALUES($1,'Private waitlist','private-student@example.test','private-phone',$2,4000,true)`, wait, created.Format(time.RFC3339Nano)); e != nil {
 		t.Fatal(e)

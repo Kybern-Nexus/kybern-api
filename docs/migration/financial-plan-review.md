@@ -1,5 +1,9 @@
 # Signed historical obligation/allocation preflight
 
+For explicitly re-signed version 2 plans, see
+[historical installment/lock review](financial-installment-review.md). Version 1
+below remains supported without installment approval; it is never auto-upgraded.
+
 ```sh
 go run ./cmd/import-v1 validate-financial-plan \
   PLAN.json SIGNATURE.base64 \

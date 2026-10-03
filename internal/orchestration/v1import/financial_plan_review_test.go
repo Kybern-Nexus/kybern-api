@@ -48,6 +48,25 @@ func TestFinancialPlanReviewContract(t *testing.T) {
 	if e := verify(c, p, tu); e != nil {
 		t.Fatal(e)
 	}
+	v2 := c
+	v2.Version = 2
+	v2.InstallmentDecisions = []billing.LegacyInstallmentDecision{{SourceStudentID: c.Obligations[0].SourceStudentID, Disposition: "hold", HoldReason: "schedule_evidence_missing", EvidenceRef: "finance/schedule"}}
+	if e := verify(v2, p, tu); e != nil {
+		t.Fatal("signed version 2 rejected", e)
+	}
+	v2raw, _ := json.Marshal(v2)
+	if _, err := VerifyFinancialPlanReview(append(v2raw, ' '), ed25519.Sign(priv, v2raw), pub, p, tu, time.Now()); err != ErrConfig {
+		t.Fatal("modified signed schedule accepted")
+	}
+	v2.Version = 1
+	if verify(v2, p, tu) != ErrConfig {
+		t.Fatal("v1 silently upgraded")
+	}
+	v2.Version = 2
+	v2.InstallmentDecisions[0].EvidenceRef = "private@example.test"
+	if verify(v2, p, tu) != ErrConfig {
+		t.Fatal("private audit ref accepted")
+	}
 	base, _ := json.Marshal(c)
 	for name, change := range map[string]func(*FinancialPlanReview){
 		"scope":             func(c *FinancialPlanReview) { c.Scope = FinancialTuitionScope },
