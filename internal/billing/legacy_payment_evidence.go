@@ -1,0 +1,99 @@
+package billing
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"time"
+)
+
+var ErrLegacyPaymentEvidence = errors.New("legacy payment evidence does not match the reviewed source")
+
+// LegacyPaymentEvidence is normalized evidence under a separately signed human
+// review. This type does not claim that Billing fetched/authenticated a provider
+// export or independently verified a manual receipt.
+type LegacyPaymentEvidence struct {
+	SourceTable           string    `json:"source_table"`
+	SourceID              string    `json:"source_id"`
+	Kind                  string    `json:"kind"`
+	Reference             string    `json:"reference"`
+	AmountMinor           int64     `json:"amount_minor"`
+	Currency              Currency  `json:"currency"`
+	PayerEmailKey         string    `json:"payer_email"`
+	SettledAt             time.Time `json:"settled_at"`
+	Status                string    `json:"status"`
+	ProviderTransactionID string    `json:"provider_transaction_id,omitempty"`
+	EvidenceRef           string    `json:"evidence_ref"`
+}
+
+func (LegacyPaymentEvidence) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "[REDACTED PAYMENT EVIDENCE]")
+}
+
+type LegacyPaymentEvidenceCounts struct{ PaystackPayments, ManualPayments int }
+
+func ValidateLegacyPaymentEvidence(source LegacyFinancialSource, evidence []LegacyPaymentEvidence, cutover time.Time) (LegacyPaymentEvidenceCounts, error) {
+	r := LegacyPaymentEvidenceCounts{}
+	checks := ReconcileLegacyFinancialSource(source, cutover)
+	// Payment evidence cannot waive discrepancies or fabricate an installment.
+	for reason := range checks.Reasons {
+		if reason != "manual_payment_evidence_required" && reason != "installment_lock_evidence_required" {
+			return r, ErrLegacyPaymentEvidence
+		}
+	}
+	if len(evidence) == 0 || len(evidence) != len(source.Payments)+len(source.WaitlistPayments) {
+		return r, ErrLegacyPaymentEvidence
+	}
+	type ledger struct {
+		p     LegacyFinancialPayment
+		email string
+	}
+	payments := map[string]ledger{}
+	students, waitlist := map[string]string{}, map[string]string{}
+	for _, s := range source.Students {
+		students[s.ID] = s.EmailKey
+	}
+	for _, s := range source.Waitlist {
+		waitlist[s.ID] = s.EmailKey
+	}
+	for _, p := range source.Payments {
+		payments["payment_history:"+p.ID] = ledger{p, students[p.PartyID]}
+	}
+	for _, p := range source.WaitlistPayments {
+		p.Gateway = "paystack"
+		payments["waitlist_transactions:"+p.ID] = ledger{p, waitlist[p.PartyID]}
+	}
+	providerIDs := map[string]bool{}
+	for _, e := range evidence {
+		key := e.SourceTable + ":" + e.SourceID
+		l, ok := payments[key]
+		if !ok {
+			return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+		}
+		delete(payments, key)
+		amount, ok := legacyMinorAmount(l.p.Amount, true)
+		money, err := NewMoney(e.AmountMinor, e.Currency)
+		if !ok || err != nil || money.IsZero() || amount != e.AmountMinor || e.Currency != CurrencyNGN || e.Kind != l.p.Gateway || e.Reference != l.p.Reference || e.PayerEmailKey == "" || e.PayerEmailKey != l.email || e.SettledAt.IsZero() || e.SettledAt.After(cutover) || e.EvidenceRef == "" {
+			return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+		}
+		switch e.Kind {
+		case "paystack":
+			if e.Status != "success" || validateExternalReference("provider_transaction_id", e.ProviderTransactionID) != nil || providerIDs[e.ProviderTransactionID] {
+				return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+			}
+			providerIDs[e.ProviderTransactionID] = true
+			r.PaystackPayments++
+		case "manual":
+			if e.Status != "approved" || e.ProviderTransactionID != "" {
+				return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+			}
+			r.ManualPayments++
+		default:
+			return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+		}
+	}
+	if len(payments) != 0 {
+		return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+	}
+	return r, nil
+}
