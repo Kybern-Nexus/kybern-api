@@ -330,17 +330,18 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Signed financial payment-evidence review** (implementation and verification).
-This read-only preflight binds approved normalized Paystack/manual evidence to
-every source ledger row, compares amount/currency/payer/reference and checks the
-reviewer's current Identity/Billing authority. It does not fetch/authenticate
-provider exports or create financial records. The source reconciliation is merged
-(PR #191). External authenticity review, reviewed tuition,
+Current increment: **Signed historical student tuition review** (implementation and verification).
+This read-only preflight checks historical tuition, explicitly reviewed differences
+from current mapped course pricing, imported Identity destinations and exact
+student coverage/holds. It never silently reprices students or creates obligations.
+Source reconciliation (PR #191) and signed payment-evidence review (PR #192) are
+merged. External authenticity review, historical obligation/allocation decisions,
 installment obligations and V2 comparisons remain required before full financial
 reconciliation or enrollment persistence. MIG-003 remains In Progress while its
 financial prerequisite is implemented.
 See [Financial source reconciliation](../migration/financial-source-reconciliation.md).
 See [Signed financial evidence review](../migration/financial-evidence-review.md).
+See [Signed historical tuition review](../migration/financial-tuition-review.md).
 The signed enrollment destination review is merged (PR #189), following source
 inspection (PR #187). It validates person/course/status candidates and explicit
 holds without creating operational records or certifying financial evidence.

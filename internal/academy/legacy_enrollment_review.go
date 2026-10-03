@@ -18,3 +18,16 @@ func InspectLegacyEnrollmentDestination(ctx context.Context, tx database.Transac
 	}
 	return present, conflict, nil
 }
+
+// InspectLegacyCourseTuition reads only current catalogue pricing under a
+// caller-owned read-only snapshot. It does not reprice an existing obligation.
+func InspectLegacyCourseTuition(ctx context.Context, tx database.Transaction, cohortID CohortID, courseID CourseID) (int64, error) {
+	if tx == nil {
+		return 0, ErrAcademyRepositoryUnavailable
+	}
+	var amount int64
+	if e := tx.QueryRow(ctx, `SELECT tuition_amount_minor FROM academy.courses WHERE id=$1::uuid AND cohort_id=$2::uuid`, courseID, cohortID).Scan(&amount); e != nil {
+		return 0, ErrAcademyRepositoryFailure
+	}
+	return amount, nil
+}
