@@ -24,6 +24,7 @@ const usage = `Usage:
   import-v1 inspect-academy-cohorts CUTOVER_RFC3339
   import-v1 inspect-academy-curriculum CUTOVER_RFC3339
   import-v1 inspect-academy-assignments CUTOVER_RFC3339
+  import-v1 inspect-academy-enrollments CUTOVER_RFC3339
   import-v1 validate-academy-assignment-history REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-curriculum REVIEW.json SIGNATURE.base64
@@ -134,7 +135,7 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		}
 		return 0
 	}
-	if len(args) == 2 && (args[0] == "inspect-academy-curriculum" || args[0] == "inspect-academy-assignments") {
+	if len(args) == 2 && (args[0] == "inspect-academy-curriculum" || args[0] == "inspect-academy-assignments" || args[0] == "inspect-academy-enrollments") {
 		cutover, err := time.Parse(time.RFC3339Nano, args[1])
 		if err != nil || cutover.IsZero() || cutover.After(time.Now()) {
 			fmt.Fprintln(diagnostics, "invalid cutover timestamp")
@@ -143,6 +144,8 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		var report any
 		if args[0] == "inspect-academy-assignments" {
 			report, err = v1import.InspectAcademyAssignments(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
+		} else if args[0] == "inspect-academy-enrollments" {
+			report, err = v1import.InspectAcademyEnrollments(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
 		} else {
 			report, err = v1import.InspectAcademyCurriculum(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
 		}
