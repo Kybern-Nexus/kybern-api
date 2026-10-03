@@ -3,6 +3,8 @@
 For explicitly re-signed version 2 plans, see
 [historical installment/lock review](financial-installment-review.md). Version 1
 below remains supported without installment approval; it is never auto-upgraded.
+Version 3 explicitly adds [receipt/reissue decisions](financial-receipt-review.md)
+without silently extending the scope of existing signatures.
 
 ```sh
 go run ./cmd/import-v1 validate-financial-plan \

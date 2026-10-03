@@ -71,7 +71,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		if e := sp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(s)::text v FROM public.students s UNION ALL SELECT row_to_json(b)::text FROM public.student_billing b UNION ALL SELECT row_to_json(p)::text FROM public.payment_history p UNION ALL SELECT row_to_json(w)::text FROM public.waitlist w UNION ALL SELECT row_to_json(t)::text FROM public.waitlist_transactions t) s`).Scan(&a); e != nil {
 			t.Fatal(e)
 		}
-		if e := tp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(u)::text v FROM auth.users u UNION ALL SELECT row_to_json(p)::text FROM auth.role_permissions p UNION ALL SELECT row_to_json(c)::text FROM academy.courses c UNION ALL SELECT row_to_json(e)::text FROM academy.enrollments e UNION ALL SELECT row_to_json(p)::text FROM billing.payments p UNION ALL SELECT row_to_json(p)::text FROM billing.installment_plans p UNION ALL SELECT row_to_json(i)::text FROM billing.installments i UNION ALL SELECT row_to_json(l)::text FROM academy.enrollment_payment_locks l UNION ALL SELECT row_to_json(o)::text FROM shared.outbox_events o) s`).Scan(&b); e != nil {
+		if e := tp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(u)::text v FROM auth.users u UNION ALL SELECT row_to_json(p)::text FROM auth.role_permissions p UNION ALL SELECT row_to_json(c)::text FROM academy.courses c UNION ALL SELECT row_to_json(e)::text FROM academy.enrollments e UNION ALL SELECT row_to_json(p)::text FROM billing.payments p UNION ALL SELECT row_to_json(t)::text FROM billing.transactions t UNION ALL SELECT row_to_json(r)::text FROM billing.receipts r UNION ALL SELECT row_to_json(p)::text FROM billing.installment_plans p UNION ALL SELECT row_to_json(i)::text FROM billing.installments i UNION ALL SELECT row_to_json(l)::text FROM academy.enrollment_payment_locks l UNION ALL SELECT row_to_json(o)::text FROM shared.outbox_events o) s`).Scan(&b); e != nil {
 			t.Fatal(e)
 		}
 		return a + b
@@ -92,7 +92,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		if before != fingerprint() {
 			t.Fatal("plan changed database")
 		}
-		for _, private := range []string{c.ActorID, c.Students[0].SourceID, c.Students[0].UserID, c.Students[0].CourseID, "private-payment-ref", "private-student@example.test", "private-provider-1", "finance/obligation", "finance/historical-schedule", "finance/lock"} {
+		for _, private := range []string{c.ActorID, c.Students[0].SourceID, c.Students[0].UserID, c.Students[0].CourseID, "private-payment-ref", "private-student@example.test", "private-provider-1", "finance/obligation", "finance/historical-schedule", "finance/lock", "KYBERN-HISTORICAL-001", "finance/historical-receipt", billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[0])} {
 			if strings.Contains(out.String()+diag.String(), private) {
 				t.Fatal("private plan leaked")
 			}
@@ -157,6 +157,54 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		t.Fatalf("missing schedule counts %+v", r)
 	}
 	run(true)
+	plan.InstallmentDecisions[0].Plan.InitialAmountMinor = 15000
+	// Version 3 explicitly reviews historical receipts versus new reissues.
+	plan.Version = 3
+	plan.InstallmentDecisions[0].Plan.InitialAmountMinor = 10000
+	plan.ReceiptDecisions = []billing.LegacyReceiptDecision{{SourceTable: "payment_history", SourceID: "1", Disposition: "historical", Number: "KYBERN-HISTORICAL-001", AmountMinor: 10000, Currency: billing.CurrencyNGN, IssuedAt: &created, EvidenceRef: "finance/historical-receipt"}}
+	write()
+	if r := run(true); !r.ReceiptReviewValidated || r.HistoricalReceipts != 1 {
+		t.Fatalf("missing receipt review %+v", r)
+	}
+	run(true)
+	plan.ReceiptDecisions[0].AmountMinor++
+	write()
+	run(false)
+	plan.ReceiptDecisions[0].AmountMinor = 10000
+	plan.ReceiptDecisions[0].IssuedAt = &plan.ReviewedAt
+	write()
+	run(false) // historical receipt cannot be after cutover
+	plan.ReceiptDecisions[0].Disposition = "reissue"
+	plan.ReceiptDecisions[0].Number = billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[0])
+	plan.ReceiptDecisions[0].IssuedAt = nil
+	write()
+	if r := run(true); r.ProposedReissues != 1 {
+		t.Fatal("reissue not distinguished")
+	}
+	plan.ReceiptDecisions[0].IssuedAt = &created
+	write()
+	run(false) // new receipt cannot pretend to be historical
+	plan.ReceiptDecisions[0] = billing.LegacyReceiptDecision{SourceTable: "payment_history", SourceID: "1", Disposition: "hold", HoldReason: "receipt_evidence_missing", EvidenceRef: "finance/held-receipt"}
+	write()
+	if r := run(true); r.HeldReceipts != 1 || !r.ReceiptReviewValidated || r.ReceiptsVerified {
+		t.Fatal("receipt hold lost")
+	}
+	// An existing target number must be reconciled, never silently reused.
+	pid, tid := uuid.NewString(), uuid.NewString()
+	if _, err := tp.Exec(ctx, `INSERT INTO billing.payments(id,payer_user_id,purpose,subject_id,amount_due_minor,currency,status_changed_at,created_at,updated_at) VALUES($1,$2,'academy_enrollment',$3,10000,'NGN',$4,$4,$4)`, pid, c.Students[0].UserID, uuid.NewString(), created); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tp.Exec(ctx, `INSERT INTO billing.transactions(id,payment_id,provider,provider_reference,provider_transaction_id,channel,amount_minor,currency,status,status_changed_at,succeeded_at,created_at,updated_at) VALUES($1,$2,'manual','fixture-receipt-collision','fixture-manual','legacy_import',10000,'NGN','succeeded',$3,$3,$3,$3)`, tid, pid, created); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tp.Exec(ctx, `INSERT INTO billing.receipts(number,payment_id,transaction_id,amount_minor,currency,issued_at,created_at) VALUES('KYBERN-HISTORICAL-001',$1,$2,10000,'NGN',$3,$3)`, pid, tid, created); err != nil {
+		t.Fatal(err)
+	}
+	plan.ReceiptDecisions[0] = billing.LegacyReceiptDecision{SourceTable: "payment_history", SourceID: "1", Disposition: "historical", Number: "KYBERN-HISTORICAL-001", AmountMinor: 10000, Currency: billing.CurrencyNGN, IssuedAt: &created, EvidenceRef: "finance/historical-receipt"}
+	write()
+	run(false)
+	plan.Version = 2
+	plan.ReceiptDecisions = nil
 	plan.InstallmentDecisions[0].Plan.InitialAmountMinor = 15000
 	plan.InstallmentDecisions[0].Plan.ActivatedAt = nil
 	plan.InstallmentDecisions[0].Plan.Installments = []billing.LegacyInstallmentRow{{Sequence: 1, AmountDueMinor: 15000}, {Sequence: 2, AmountDueMinor: 5000}}
@@ -257,6 +305,19 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	if r := run(true); r.HeldPayments != 1 {
 		t.Fatal("unallocated deposit omitted")
 	}
+	plan.Version = 3
+	plan.InstallmentDecisions = []billing.LegacyInstallmentDecision{{SourceStudentID: c.Students[0].SourceID, Disposition: "hold", HoldReason: "schedule_evidence_missing", EvidenceRef: "finance/held-schedule"}}
+	plan.ReceiptDecisions = []billing.LegacyReceiptDecision{{SourceTable: "payment_history", SourceID: "1", Disposition: "reissue", Number: billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[0]), AmountMinor: 10000, Currency: billing.CurrencyNGN, EvidenceRef: "finance/reissue"}, {SourceTable: "waitlist_transactions", SourceID: waitpay, Disposition: "hold", HoldReason: "payment_allocation_held", EvidenceRef: "finance/held-deposit"}}
+	write()
+	if r := run(true); r.HeldReceipts != 1 || r.ProposedReissues != 1 || r.ReceiptsVerified {
+		t.Fatal("held deposit receipt coverage lost")
+	}
+	plan.ReceiptDecisions[1] = billing.LegacyReceiptDecision{SourceTable: "waitlist_transactions", SourceID: waitpay, Disposition: "reissue", Number: billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[1]), AmountMinor: 4000, Currency: billing.CurrencyNGN, EvidenceRef: "finance/reissue"}
+	write()
+	run(false)
+	plan.Version = 1
+	plan.InstallmentDecisions = nil
+	plan.ReceiptDecisions = nil
 	plan.Allocations[1].Disposition = "allocate"
 	plan.Allocations[1].HoldReason = ""
 	plan.Allocations[1].SourceStudentID = c.Students[0].SourceID

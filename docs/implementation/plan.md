@@ -330,13 +330,14 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Signed historical installment/lock preflight** (implementation and verification).
-Version 2 of the read-only financial plan requires an explicit historical schedule,
-full-payment decision or hold for each obligation. It validates ledger-backed
-activation/paid dates, compatible due/grace rules and concrete overdue locks,
-without inventing historical policy or creating financial records.
+Current increment: **Signed historical receipt/reissue preflight** (implementation and verification).
+Version 3 of the read-only financial plan adds complete transaction-level receipt
+decisions to the reviewed obligations, allocations and installments. Original
+receipts require historical number/date evidence; new reissues use stable Kybern
+numbers and defer issuance time to the actual later import. Missing evidence and
+held allocations remain explicit holds; target number collisions block approval.
 Source reconciliation (PR #191), payment-evidence review (PR #192) and historical
-tuition review (PR #193) and obligation/allocation review (PR #194) are merged.
+tuition review (PR #193), obligation/allocation review (PR #194) and installment/lock review (PR #195) are merged.
 External authenticity review, receipt evidence, persistence and V2 comparisons remain required before full financial
 reconciliation or enrollment persistence. MIG-003 remains In Progress while its
 financial prerequisite is implemented.
@@ -345,6 +346,7 @@ See [Signed financial evidence review](../migration/financial-evidence-review.md
 See [Signed historical tuition review](../migration/financial-tuition-review.md).
 See [Signed financial plan review](../migration/financial-plan-review.md).
 See [Historical installment and lock review](../migration/financial-installment-review.md).
+See [Historical receipt/reissue review](../migration/financial-receipt-review.md).
 The signed enrollment destination review is merged (PR #189), following source
 inspection (PR #187). It validates person/course/status candidates and explicit
 holds without creating operational records or certifying financial evidence.
