@@ -165,18 +165,23 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 	if e != nil {
 		return r, e
 	}
+	var installmentCounts billing.LegacyInstallmentCounts
 	if c.Version == 2 {
-		ic, err := billing.ValidateLegacyInstallments(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.InstallmentDecisions, c.CutoverAt)
+		var err error
+		installmentCounts, err = billing.ValidateLegacyInstallments(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.InstallmentDecisions, c.CutoverAt)
 		if err != nil {
 			return r, err
 		}
+	}
+	if v.validate(time.Now()) != nil {
+		return r, ErrConfig
+	}
+	if c.Version == 2 {
+		ic := installmentCounts
 		r.InstallmentPlans, r.PendingInstallmentPlans, r.ActiveInstallmentPlans, r.PaidInstallmentPlans = ic.Plans, ic.Pending, ic.Active, ic.Paid
 		r.FullPaymentDecisions, r.OverdueInstallments, r.PaymentLocks, r.HeldInstallmentDecisions = ic.FullPayment, ic.Overdue, ic.Locks, ic.Held
 		r.InstallmentReviewValidated = true
 		r.InstallmentsVerified = ic.Held == 0 && tr.Held == 0 && counts.HeldPayments == 0 && len(c.Obligations) > 0
-	}
-	if v.validate(time.Now()) != nil {
-		return r, ErrConfig
 	}
 	r.Status = "financial_plan_validated_read_only"
 	r.Obligations = counts.Obligations
