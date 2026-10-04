@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"strings"
@@ -36,8 +38,10 @@ type AcademyEnrollmentDecision struct {
 }
 
 type VerifiedAcademyEnrollmentReview struct {
-	config   AcademyEnrollmentReview
-	verified bool
+	config          AcademyEnrollmentReview
+	verified        bool
+	reviewKeySHA256 [32]byte
+	reviewSHA256    string
 }
 
 func VerifyAcademyEnrollmentReview(raw, signature []byte, key ed25519.PublicKey, now time.Time) (VerifiedAcademyEnrollmentReview, error) {
@@ -50,7 +54,8 @@ func VerifyAcademyEnrollmentReview(raw, signature []byte, key ed25519.PublicKey,
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || c.validate(now) != nil {
 		return VerifiedAcademyEnrollmentReview{}, ErrConfig
 	}
-	return VerifiedAcademyEnrollmentReview{config: c, verified: true}, nil
+	digest := sha256.Sum256(raw)
+	return VerifiedAcademyEnrollmentReview{config: c, verified: true, reviewKeySHA256: sha256.Sum256(key), reviewSHA256: hex.EncodeToString(digest[:])}, nil
 }
 
 func (c AcademyEnrollmentReview) validate(now time.Time) error {

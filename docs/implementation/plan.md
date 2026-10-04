@@ -330,7 +330,15 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Historical Academy installment enrollment persistence building block**.
+Current increment: **Separately signed financial write-proposal intent boundary**.
+PR #201 is merged. A new independently signed scope binds exact enrollment and
+version-3 financial reviews, explicit per-student proposals/holds and proposal
+digests. Its CLI rechecks existing prerequisites read-only; existing signatures
+are not silently promoted to write authority. Schema stays 43 and no apply,
+roles, mappings/journal/replay or source transformation is enabled.
+MIG-003/MIG-004 remain In Progress. See [Intent contract](../migration/financial-write-intent.md).
+
+Previous increment: **Historical Academy installment enrollment persistence building block** (PR #201, merged).
 PR #200 is merged. Migration 43 records immutable Academy installment/current-lock
 provenance. Internal Identity/Billing/Academy composition inserts confirmed
 installment enrollments atomically with current capacity guards and rollback;

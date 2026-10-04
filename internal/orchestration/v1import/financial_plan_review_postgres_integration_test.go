@@ -166,6 +166,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	if r := run(true); !r.ReceiptReviewValidated || r.HistoricalReceipts != 1 {
 		t.Fatalf("missing receipt review %+v", r)
 	}
+	testFinancialWriteIntentCLI(t, c, plan, binary, env, paths, priv, sp, tp)
 	run(true)
 	plan.ReceiptDecisions[0].AmountMinor++
 	write()
