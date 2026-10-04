@@ -41,16 +41,16 @@ const (
 	enrollmentE2EInstructorUserID     identity.UserID           = "95000000-0000-4000-8000-000000000002"
 	enrollmentE2EAdminCredential      identity.CredentialID     = "95000000-0000-4000-8000-000000000011"
 	enrollmentE2EInstructorCred       identity.CredentialID     = "95000000-0000-4000-8000-000000000012"
-	enrollmentE2EAdminRole            identity.RoleID           = "95000000-0000-4000-8000-000000000021"
-	enrollmentE2EInstructorRole       identity.RoleID           = "95000000-0000-4000-8000-000000000022"
-	enrollmentE2ECohortPermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000031"
-	enrollmentE2ECoursePermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000032"
-	enrollmentE2EManagePermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000033"
-	enrollmentE2EReviewPermission     identity.PermissionID     = "95000000-0000-4000-8000-000000000034"
-	enrollmentE2ESessionPermission    identity.PermissionID     = "95000000-0000-4000-8000-000000000035"
-	enrollmentE2EAssignmentPermission identity.PermissionID     = "95000000-0000-4000-8000-000000000036"
-	enrollmentE2ELabPermission        identity.PermissionID     = "95000000-0000-4000-8000-000000000037"
-	enrollmentE2EDiscussionPermission identity.PermissionID     = "95000000-0000-4000-8000-000000000038"
+	enrollmentE2EAdminRole            identity.RoleID           = "36000000-0000-4000-8000-000000000006"
+	enrollmentE2EInstructorRole       identity.RoleID           = "37000000-0000-4000-8000-000000000007"
+	enrollmentE2ECohortPermission     identity.PermissionID     = "38000000-0000-4000-8000-000000000008"
+	enrollmentE2ECoursePermission     identity.PermissionID     = "39000000-0000-4000-8000-000000000009"
+	enrollmentE2EManagePermission     identity.PermissionID     = "3a000000-0000-4000-8000-00000000000a"
+	enrollmentE2EReviewPermission     identity.PermissionID     = "3b000000-0000-4000-8000-00000000000b"
+	enrollmentE2ESessionPermission    identity.PermissionID     = "3b100000-0000-4000-8000-00000000000b"
+	enrollmentE2EAssignmentPermission identity.PermissionID     = "3b200000-0000-4000-8000-00000000000b"
+	enrollmentE2ELabPermission        identity.PermissionID     = "3b300000-0000-4000-8000-00000000000b"
+	enrollmentE2EDiscussionPermission identity.PermissionID     = "3b400000-0000-4000-8000-00000000000b"
 	enrollmentE2EAdminAssignment      identity.RoleAssignmentID = "95000000-0000-4000-8000-000000000041"
 	enrollmentE2EInstructorAssignment identity.RoleAssignmentID = "95000000-0000-4000-8000-000000000042"
 )
@@ -712,7 +712,7 @@ func seedEnrollmentE2EIdentity(
 		{ID: enrollmentE2EAdminRole, Key: identity.PrivilegedRoleAdministrator, Name: "Platform administrator", Description: "Administers the Academy paid-enrollment journey.", System: true, CreatedAt: base, UpdatedAt: base},
 		{ID: enrollmentE2EInstructorRole, Key: identity.PrivilegedRoleInstructor, Name: "Academy instructor", Description: "Authors assigned course curriculum.", System: true, CreatedAt: base, UpdatedAt: base},
 	} {
-		if _, err := repository.CreateRole(ctx, role); err != nil {
+		if _, err := repository.CreateRole(ctx, role); err != nil && !errors.Is(err, identity.ErrRoleKeyAlreadyExists) && !errors.Is(err, identity.ErrRoleAlreadyExists) {
 			t.Fatalf("create enrollment E2E role %s: %v", role.Key, err)
 		}
 	}
@@ -727,7 +727,7 @@ func seedEnrollmentE2EIdentity(
 		{ID: enrollmentE2EDiscussionPermission, Key: academy.PermissionDiscussionModerate, Name: "Moderate discussions", Description: "Moderates assigned course discussions.", CreatedAt: base, UpdatedAt: base},
 	}
 	for _, permission := range permissions {
-		if _, err := repository.CreatePermission(ctx, permission); err != nil {
+		if _, err := repository.CreatePermission(ctx, permission); err != nil && !errors.Is(err, identity.ErrPermissionKeyAlreadyExists) && !errors.Is(err, identity.ErrPermissionAlreadyExists) {
 			t.Fatalf("create enrollment E2E permission %s: %v", permission.Key, err)
 		}
 	}
@@ -739,38 +739,38 @@ func seedEnrollmentE2EIdentity(
 		if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 			RoleID: enrollmentE2EAdminRole, PermissionID: permissionID,
 			GrantedAt: grantAt,
-		}); err != nil {
+		}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 			t.Fatalf("grant administrator permission %s: %v", permissionID, err)
 		}
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID:       enrollmentE2EInstructorRole,
 		PermissionID: enrollmentE2EManagePermission, GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor curriculum permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: enrollmentE2EInstructorRole, PermissionID: enrollmentE2ESessionPermission,
 		GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor class-session permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: enrollmentE2EInstructorRole, PermissionID: enrollmentE2EAssignmentPermission,
 		GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor assignment permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: enrollmentE2EInstructorRole, PermissionID: enrollmentE2ELabPermission,
 		GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor lab permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: enrollmentE2EInstructorRole, PermissionID: enrollmentE2EDiscussionPermission,
 		GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor discussion permission: %v", err)
 	}
 	for _, assignment := range []identity.RoleAssignment{

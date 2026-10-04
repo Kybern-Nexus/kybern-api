@@ -75,7 +75,7 @@ assignment event, assigned-by actor, or published curriculum is fabricated.
 
 Source inspection and candidate construction use the same repeatable-read,
 read-only snapshot with pinned clean V1 schema version 32. The target transaction
-is also repeatable-read/read-only, requires clean V2 schema 39, and checks actor
+is also repeatable-read/read-only, requires clean V2 schema 40, and checks actor
 authorization and expiry. Existing cohort/course IDs or codes, proposed lead
 assignment IDs, and legacy mapping reservations block rather than being adopted.
 Any future apply step must revalidate these conditions; preflight is not a lock

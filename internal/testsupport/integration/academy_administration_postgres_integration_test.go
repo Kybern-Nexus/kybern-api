@@ -180,7 +180,7 @@ func setupAcademyAdministrationIdentity(
 		},
 	}
 	for _, role := range roles {
-		if _, err := repository.CreateRole(ctx, role); err != nil {
+		if _, err := repository.CreateRole(ctx, role); err != nil && !errors.Is(err, identity.ErrRoleKeyAlreadyExists) && !errors.Is(err, identity.ErrRoleAlreadyExists) {
 			t.Fatalf("create Identity role %s: %v", role.Key, err)
 		}
 	}
@@ -195,7 +195,7 @@ func setupAcademyAdministrationIdentity(
 		{ID: academyDiscussionPermissionID, Key: academy.PermissionDiscussionModerate, Name: "Moderate discussions", Description: "Moderates discussions for an assigned Academy course.", CreatedAt: base, UpdatedAt: base},
 	}
 	for _, permission := range permissions {
-		if _, err := repository.CreatePermission(ctx, permission); err != nil {
+		if _, err := repository.CreatePermission(ctx, permission); err != nil && !errors.Is(err, identity.ErrPermissionKeyAlreadyExists) && !errors.Is(err, identity.ErrPermissionAlreadyExists) {
 			t.Fatalf("create Identity permission %s: %v", permission.Key, err)
 		}
 	}
@@ -205,7 +205,7 @@ func setupAcademyAdministrationIdentity(
 	} {
 		if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 			RoleID: academyAdminRoleID, PermissionID: permissionID, GrantedAt: grantAt,
-		}); err != nil {
+		}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 			t.Fatalf("grant administrator permission %s: %v", permissionID, err)
 		}
 	}
@@ -213,31 +213,31 @@ func setupAcademyAdministrationIdentity(
 		RoleID:       academyInstructorRoleID,
 		PermissionID: academyManagePermissionID,
 		GrantedAt:    grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: academyInstructorRoleID, PermissionID: academySessionPermissionID,
 		GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor session permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: academyInstructorRoleID, PermissionID: academyAssignmentPermissionID,
 		GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor assignment permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: academyInstructorRoleID, PermissionID: academyLabPermissionID,
 		GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor lab permission: %v", err)
 	}
 	if _, err := repository.GrantPermission(ctx, identity.RolePermission{
 		RoleID: academyInstructorRoleID, PermissionID: academyDiscussionPermissionID,
 		GrantedAt: grantAt,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant instructor discussion permission: %v", err)
 	}
 	assignments := []identity.RoleAssignment{

@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 39})
+	}), migration.State{Version: 40})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -95,10 +95,16 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertWorkforceStaffAccessStorage(t, ctx, database, true)
 	assertWorkforceGatewayPermissions(t, ctx, database, true)
 	assertLegacyIDMappingStorage(t, ctx, database, true)
+	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
+	}), migration.State{Version: 40})
+	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 1,
 	}), migration.State{Version: 39})
+	assertAcademyAdminRolesAndPermissions(t, ctx, database, false)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown, Steps: 1,
 	}), migration.State{Version: 38})
@@ -309,7 +315,8 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 39})
+	}), migration.State{Version: 40})
+	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)
 	assertWorkforceImportStorage(t, ctx, database, true)
 	assertIdentityRoleImportStorage(t, ctx, database, true)
 	assertIdentityImportStorage(t, ctx, database, true)
@@ -1053,5 +1060,50 @@ func assertRolledBack(
 	}
 	if outboxTable != nil {
 		t.Errorf("outbox table after rollback = %q, want absent", *outboxTable)
+	}
+}
+
+func assertAcademyAdminRolesAndPermissions(
+	t *testing.T,
+	ctx context.Context,
+	database *pgx.Conn,
+	want bool,
+) {
+	t.Helper()
+	var adminRoleExists, instructorRoleExists bool
+	if err := database.QueryRow(ctx, `
+		SELECT
+			EXISTS (SELECT 1 FROM auth.roles WHERE role_key = 'platform.admin'),
+			EXISTS (SELECT 1 FROM auth.roles WHERE role_key = 'academy.instructor')
+	`).Scan(&adminRoleExists, &instructorRoleExists); err != nil {
+		t.Fatalf("query Academy admin roles: %v", err)
+	}
+	if (adminRoleExists && instructorRoleExists) != want {
+		t.Errorf("Academy admin roles exist = (%t, %t), want %t", adminRoleExists, instructorRoleExists, want)
+	}
+
+	var permCount int
+	if err := database.QueryRow(ctx, `
+		SELECT COUNT(*) FROM auth.permissions
+		WHERE permission_key IN (
+			'identity.admin.invite',
+			'academy.instructor.invite',
+			'academy.cohort.administer',
+			'academy.course.administer',
+			'academy.enrollment.administer',
+			'academy.curriculum.manage',
+			'academy.curriculum.review',
+			'academy.session.manage',
+			'academy.assignment.manage',
+			'academy.lab.manage',
+			'academy.discussion.moderate'
+		)
+	`).Scan(&permCount); err != nil {
+		t.Fatalf("query Academy admin permissions: %v", err)
+	}
+	if want && permCount != 11 {
+		t.Errorf("Academy admin permissions count = %d, want 11", permCount)
+	} else if !want && permCount != 0 {
+		t.Errorf("Academy admin permissions count when rolled back = %d, want 0", permCount)
 	}
 }

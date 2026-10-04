@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -35,12 +36,12 @@ const (
 	identityE2ERecoveryCredID identity.CredentialID = "f3211111-1111-4321-8321-111111111111"
 
 	identityE2EOwnerRoleID      identity.RoleID = "f4111111-1111-4411-8411-111111111111"
-	identityE2EAdminRoleID      identity.RoleID = "f4121111-1111-4412-8412-111111111111"
-	identityE2EInstructorRoleID identity.RoleID = "f4131111-1111-4413-8413-111111111111"
+	identityE2EAdminRoleID      identity.RoleID = "36000000-0000-4000-8000-000000000006"
+	identityE2EInstructorRoleID identity.RoleID = "37000000-0000-4000-8000-000000000007"
 	identityE2EStudentRoleID    identity.RoleID = "00000000-0000-4000-8000-000000000011"
 
-	identityE2EInviteAdminPermissionID      identity.PermissionID     = "f5111111-1111-4511-8511-111111111111"
-	identityE2EInviteInstructorPermissionID identity.PermissionID     = "f5121111-1111-4512-8512-111111111111"
+	identityE2EInviteAdminPermissionID      identity.PermissionID     = "3b600000-0000-4000-8000-00000000000b"
+	identityE2EInviteInstructorPermissionID identity.PermissionID     = "3b700000-0000-4000-8000-00000000000b"
 	identityE2EOwnerAssignmentID            identity.RoleAssignmentID = "f6111111-1111-4611-8611-111111111111"
 	identityE2EStudentAssignmentID          identity.RoleAssignmentID = "f6121111-1111-4612-8612-111111111111"
 
@@ -251,7 +252,7 @@ func (harness *identityE2EHarness) seedIdentityCatalogueAndSubjects(t *testing.T
 		{ID: identityE2EInstructorRoleID, Key: identity.PrivilegedRoleInstructor, Name: "Academy instructor", Description: "Delivers Academy learning.", System: true, CreatedAt: now, UpdatedAt: now},
 	}
 	for _, role := range roles {
-		if _, err := authorization.CreateRole(harness.ctx, role); err != nil {
+		if _, err := authorization.CreateRole(harness.ctx, role); err != nil && !errors.Is(err, identity.ErrRoleKeyAlreadyExists) && !errors.Is(err, identity.ErrRoleAlreadyExists) {
 			t.Fatalf("create role %q: %v", role.Key, err)
 		}
 	}
@@ -260,12 +261,12 @@ func (harness *identityE2EHarness) seedIdentityCatalogueAndSubjects(t *testing.T
 		{ID: identityE2EInviteInstructorPermissionID, Key: identity.PermissionInviteInstructor, Name: "Invite instructors", Description: "Invites Academy instructors.", CreatedAt: now, UpdatedAt: now},
 	}
 	for _, permission := range permissions {
-		if _, err := authorization.CreatePermission(harness.ctx, permission); err != nil {
+		if _, err := authorization.CreatePermission(harness.ctx, permission); err != nil && !errors.Is(err, identity.ErrPermissionKeyAlreadyExists) && !errors.Is(err, identity.ErrPermissionAlreadyExists) {
 			t.Fatalf("create permission %q: %v", permission.Key, err)
 		}
 		if _, err := authorization.GrantPermission(harness.ctx, identity.RolePermission{
 			RoleID: identityE2EOwnerRoleID, PermissionID: permission.ID, GrantedAt: now,
-		}); err != nil {
+		}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 			t.Fatalf("grant owner permission %q: %v", permission.Key, err)
 		}
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
 	"github.com/Kybern-Nexus/kybern-api/migrations"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestIdentityRolesCommandAgainstPostgreSQL(t *testing.T) {
@@ -61,15 +62,23 @@ func TestIdentityRolesCommandAgainstPostgreSQL(t *testing.T) {
 		}
 	}
 	grantActor(identity.PermissionImportLegacyPrincipals)
-	for _, r := range c.Assignments {
-		if _, err := tp.Exec(ctx, `INSERT INTO auth.roles(id,role_key,name) VALUES($1::uuid,$2,$2)`, r.RoleID, r.RoleKey); err != nil {
+	// Migration 40 owns these real privileged roles. Review their exact current
+	// IDs/permission sets, rather than replacing or weakening the seeded catalogue.
+	for i := range c.Assignments {
+		if err := tp.QueryRow(ctx, `SELECT id::text FROM auth.roles WHERE role_key=$1`, c.Assignments[i].RoleKey).Scan(&c.Assignments[i].RoleID); err != nil {
 			t.Fatal(err)
 		}
+		rows, err := tp.Query(ctx, `SELECT p.permission_key FROM auth.role_permissions rp JOIN auth.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1::uuid ORDER BY p.permission_key COLLATE "C"`, c.Assignments[i].RoleID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		permissions, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Assignments[i].ExpectedPermissions = permissions
 	}
-	// Permission-set pinning is exact, including the empty set.
-	for i := range c.Assignments {
-		c.Assignments[i].ExpectedPermissions = []string{}
-	}
+	secondRole = c.Assignments[1]
 	if _, err := RunIdentityRoles(ctx, signRoles(t, c), source.URL(), target.URL(), true); !errors.Is(err, ErrTarget) {
 		t.Fatalf("account permission authorized roles: %v", err)
 	}
@@ -86,6 +95,13 @@ func TestIdentityRolesCommandAgainstPostgreSQL(t *testing.T) {
 	pc.RunID = uuid.NewString()
 	if _, err := ApplyIdentity(ctx, signReview(t, pc), source.URL(), target.URL()); err != nil {
 		t.Fatal(err)
+	}
+	// An empty approval cannot authorize the broader seeded privileged role.
+	empty := c
+	empty.Assignments = append([]IdentityRoleReview(nil), c.Assignments...)
+	empty.Assignments[0].ExpectedPermissions = []string{}
+	if _, err := RunIdentityRoles(ctx, signRoles(t, empty), source.URL(), target.URL(), false); !errors.Is(err, ErrConflict) {
+		t.Fatalf("empty permission review adopted seeded privileges: %v", err)
 	}
 	directory := t.TempDir()
 	binary := filepath.Join(directory, "import-v1")

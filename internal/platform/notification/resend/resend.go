@@ -115,10 +115,12 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 	}
 	type emailContent struct {
 		subject    string
+		preheader  string
 		headline   string
 		bodyText   string
 		path       string
 		buttonText string
+		footNote   string
 		metadata   [][2]string
 	}
 
@@ -130,10 +132,12 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		}
 		content = emailContent{
 			subject:    "Verify your Kybern email",
+			preheader:  "Complete your account setup",
 			headline:   "Verify your email address",
 			bodyText:   "Thank you for joining Kybern. Please verify your email address to complete your account setup and ensure your security credentials are protected.",
 			path:       "/verify-email",
 			buttonText: "Verify Email",
+			footNote:   "This verification link is single-use and expires after 24 hours.",
 		}
 	case "identity.password_reset.v1":
 		if m.Action == nil || m.Action.Kind != m.Template {
@@ -141,10 +145,12 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		}
 		content = emailContent{
 			subject:    "Reset your Kybern password",
+			preheader:  "A reset link was requested for your account.",
 			headline:   "Reset your password",
-			bodyText:   "We received a request to reset the password for your Kybern account. Click the button below to choose a new password.",
+			bodyText:   "We received a request to reset the password for your Kybern account. Use the secure link below to choose a new password.\n\nIf you didn’t request a reset, ignore this email. Your current password remains unchanged.",
 			path:       "/reset-password",
-			buttonText: "Reset Password",
+			buttonText: "Reset your password",
+			footNote:   "This password reset link expires after 30 minutes and can only be used once.",
 		}
 	case "identity.password_setup.v1":
 		if m.Action == nil || m.Action.Kind != m.Template {
@@ -152,10 +158,12 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		}
 		content = emailContent{
 			subject:    "Set up your Kybern password",
+			preheader:  "Activate your learner access",
 			headline:   "Set up your password",
 			bodyText:   "Your Kybern account has been created. Click the button below to choose a secure password and activate your access.",
 			path:       "/set-password",
 			buttonText: "Set Up Password",
+			footNote:   "This setup link expires after 24 hours and can only be used once.",
 		}
 	case "identity.invitation.v1":
 		if m.Action == nil || m.Action.Kind != m.Template {
@@ -163,10 +171,12 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		}
 		content = emailContent{
 			subject:    "Your Kybern invitation",
+			preheader:  "Workspace invitation",
 			headline:   "You have been invited to Kybern",
 			bodyText:   "You have been invited to join Kybern. Click the button below to accept your invitation and configure your account.",
 			path:       "/accept-invitation",
 			buttonText: "Accept Invitation",
+			footNote:   "This invitation link expires after 7 days.",
 		}
 	case "academy.applicant_access.v1":
 		if m.Action == nil || m.Action.Kind != m.Template {
@@ -174,10 +184,12 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		}
 		content = emailContent{
 			subject:    "Continue your Kybern Academy application",
-			headline:   "Continue your application",
-			bodyText:   "Welcome back. Use the secure link below to resume and complete your Kybern Academy admission application.",
+			preheader:  "One link to verify your email and continue your application.",
+			headline:   "Your secure link is ready",
+			bodyText:   "Use this secure link to confirm your email address and open your Kybern Academy application. If you’ve already started, we’ll take you back to your saved draft.\n\nThis link is private, works once, and expires in 24 hours. If you didn’t request it, you can ignore this email.",
 			path:       "/apply/confirm",
-			buttonText: "Continue Application",
+			buttonText: "Continue to your application",
+			footNote:   "For your security, the link is single-use and expires after 24 hours. We’ll never ask you to send us your password.",
 		}
 	case "academy.enrollment.confirmed.v1":
 		courseName := m.Parameters["course_name"]
@@ -202,29 +214,33 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 			if m.Action.Kind != "identity.password_setup.v1" {
 				return notification.ErrInvalidMessage
 			}
-			subject := "Welcome to Kybern Academy - Set up your password"
+			subject := "Your enrollment is confirmed"
 			if courseName != "" {
 				subject = "Welcome to " + courseName + " - Set up your password"
 			}
 			content = emailContent{
 				subject:    subject,
-				headline:   "Your enrollment is confirmed!",
-				bodyText:   "Welcome to Kybern Academy! Your payment has been received and your seat is confirmed. To access your learner workspace, coursework, and cohort materials, please set up your account password below.",
+				preheader:  "Payment received · Your seat is secured · Set up your learner access.",
+				headline:   "Your enrollment is confirmed",
+				bodyText:   "Welcome to Kybern Academy. Your payment has been received and your place in the upcoming cohort is confirmed.\n\nTo open your learner workspace, set up your password using the secure link below.",
 				path:       "/set-password",
-				buttonText: "Set Up Your Password",
+				buttonText: "Set up your learner password",
+				footNote:   "Your one-time password setup link expires after 24 hours. You can request a new setup link from the sign-in page if it expires.",
 				metadata:   meta,
 			}
 		} else {
-			subject := "Welcome to Kybern Academy"
+			subject := "Your enrollment is confirmed"
 			if courseName != "" {
 				subject = "Enrollment confirmed: " + courseName
 			}
 			content = emailContent{
 				subject:    subject,
-				headline:   "Your enrollment is confirmed!",
-				bodyText:   "Welcome back! Your payment has been received and your enrollment is confirmed. Log in to your learner workspace to view your upcoming schedule and materials.",
+				preheader:  "Payment received · Your seat is secured.",
+				headline:   "Your enrollment is confirmed",
+				bodyText:   "Welcome back. Your payment has been received and your enrollment is confirmed.\n\nSign in to your learner workspace to see your schedule, course materials, and cohort updates.",
 				path:       "/login",
-				buttonText: "Go to Learner Dashboard",
+				buttonText: "Go to learner workspace",
+				footNote:   "This is an enrollment receipt and welcome message. It does not include a password action because your Kybern account already has a password.",
 				metadata:   meta,
 			}
 		}
@@ -272,11 +288,11 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 
 	var metadataHTML strings.Builder
 	if len(content.metadata) > 0 {
-		metadataHTML.WriteString(`<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin-bottom:24px;border:1px solid #334155;border-radius:8px;background-color:#0f172a;border-spacing:0;overflow:hidden;">`)
+		metadataHTML.WriteString(`<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin-bottom:20px;border:1px solid #e8e5de;border-radius:10px;background-color:#f8f7f4;border-spacing:0;overflow:hidden;">`)
 		for _, item := range content.metadata {
-			metadataHTML.WriteString(`<tr><td style="padding:10px 16px;color:#94a3b8;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;border-bottom:1px solid #1e293b;width:35%;">`)
+			metadataHTML.WriteString(`<tr><td style="padding:10px 16px;color:#85847b;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;border-bottom:1px solid #efede7;width:35%;">`)
 			metadataHTML.WriteString(html.EscapeString(item[0]))
-			metadataHTML.WriteString(`</td><td style="padding:10px 16px;color:#f8fafc;font-size:14px;font-weight:500;border-bottom:1px solid #1e293b;">`)
+			metadataHTML.WriteString(`</td><td style="padding:10px 16px;color:#20231f;font-size:13px;font-weight:600;border-bottom:1px solid #efede7;">`)
 			metadataHTML.WriteString(html.EscapeString(item[1]))
 			metadataHTML.WriteString(`</td></tr>`)
 		}
@@ -284,18 +300,30 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 	}
 
 	var actionHTML strings.Builder
-	actionHTML.WriteString(`<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 28px 0;"><tr><td><a href="`)
+	actionHTML.WriteString(`<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 24px 0;"><tr><td><a href="`)
 	actionHTML.WriteString(html.EscapeString(link))
-	actionHTML.WriteString(`" style="display:inline-block;background-color:#ca8a04;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;font-weight:700;text-decoration:none;padding:12px 28px;border-radius:6px;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,0.2);">`)
+	actionHTML.WriteString(`" style="display:inline-block;background-color:#c39a3b;color:#20231f;font-family:-apple-system,BlinkMacSystemFont,'DM Sans','Segoe UI',Roboto,sans-serif;font-size:13px;font-weight:700;text-decoration:none;padding:12px 26px;border-radius:8px;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,0.06);">`)
 	actionHTML.WriteString(html.EscapeString(content.buttonText))
-	actionHTML.WriteString(`</a></td></tr></table>`)
+	actionHTML.WriteString(` &rarr;</a></td></tr></table>`)
 
 	var footerNoticeHTML string
+	if content.footNote != "" {
+		footerNoticeHTML = `<p style="margin:0 0 10px 0;color:#85847b;font-size:11px;line-height:1.5;">` + html.EscapeString(content.footNote) + `</p>`
+	}
 	if m.Action != nil {
-		footerNoticeHTML = `<p style="margin:0 0 12px 0;color:#94a3b8;font-size:13px;line-height:1.5;">This one-time link expires at <strong style="color:#cbd5e1;">` + html.EscapeString(expiry) + `</strong>. If you did not request this, you can safely ignore this email.</p>` +
-			`<p style="margin:0;color:#64748b;font-size:12px;line-height:1.4;word-break:break-all;">Direct link fallback: <a href="` + html.EscapeString(link) + `" style="color:#38bdf8;text-decoration:none;">` + html.EscapeString(link) + `</a></p>`
+		footerNoticeHTML += `<p style="margin:0;color:#9b998f;font-size:11px;line-height:1.4;word-break:break-all;">Direct link fallback: <a href="` + html.EscapeString(link) + `" style="color:#987831;text-decoration:underline;">` + html.EscapeString(link) + `</a></p>`
 	} else {
-		footerNoticeHTML = `<p style="margin:0;color:#64748b;font-size:12px;line-height:1.4;word-break:break-all;">Direct link: <a href="` + html.EscapeString(link) + `" style="color:#38bdf8;text-decoration:none;">` + html.EscapeString(link) + `</a></p>`
+		footerNoticeHTML += `<p style="margin:0;color:#9b998f;font-size:11px;line-height:1.4;word-break:break-all;">Direct link: <a href="` + html.EscapeString(link) + `" style="color:#987831;text-decoration:underline;">` + html.EscapeString(link) + `</a></p>`
+	}
+
+	paragraphs := strings.Split(content.bodyText, "\n\n")
+	var bodyHTML strings.Builder
+	for _, p := range paragraphs {
+		if strings.TrimSpace(p) != "" {
+			bodyHTML.WriteString(`<p style="color:#5f615a;font-size:13px;line-height:1.6;margin:0 0 14px 0;">`)
+			bodyHTML.WriteString(html.EscapeString(p))
+			bodyHTML.WriteString(`</p>`)
+		}
 	}
 
 	markup := `<!DOCTYPE html>
@@ -305,34 +333,53 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>` + html.EscapeString(content.subject) + `</title>
 </head>
-<body style="margin:0;padding:0;background-color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
-  <div style="background-color:#0f172a;padding:40px 16px;">
-    <table role="presentation" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;width:100%;">
+<body style="margin:0;padding:0;background-color:#f6f5f1;font-family:-apple-system,BlinkMacSystemFont,'DM Sans','Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+  <div style="background-color:#f6f5f1;padding:36px 16px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" style="max-width:540px;margin:0 auto;width:100%;border-collapse:separate;border-spacing:0;overflow:hidden;border-radius:14px;border:1px solid #e8e5de;background-color:#ffffff;">
+      <!-- Brand Header -->
       <tr>
-        <td style="background-color:#1e293b;border:1px solid #334155;border-radius:10px;padding:32px 32px 28px 32px;color:#f8fafc;">
-          <!-- Brand Badge -->
-          <div style="margin-bottom:24px;">
-            <span style="display:inline-block;background-color:#ca8a04;color:#0f172a;font-weight:800;font-size:12px;padding:4px 8px;border-radius:4px;letter-spacing:0.06em;text-transform:uppercase;">Kybern</span>
-            <span style="color:#f8fafc;font-weight:700;font-size:15px;margin-left:8px;vertical-align:middle;">Academy</span>
-          </div>
+        <td style="background-color:#20231f;padding:20px 24px;">
+          <table role="presentation" cellpadding="0" cellspacing="0">
+            <tr>
+              <td style="background-color:#ffffff;color:#20231f;font-weight:800;font-size:13px;width:28px;height:28px;text-align:center;border-radius:7px;vertical-align:middle;">
+                K
+              </td>
+              <td style="padding-left:10px;vertical-align:middle;">
+                <span style="color:#ffffff;font-weight:800;font-size:15px;letter-spacing:-0.03em;">kybern</span>
+                <span style="color:rgba(255,255,255,0.45);font-weight:600;font-size:9px;text-transform:uppercase;letter-spacing:0.16em;margin-left:4px;">Academy</span>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <!-- Email Body -->
+      <tr>
+        <td style="padding:28px 28px 24px 28px;color:#20231f;">
+          <!-- Preheader -->
+          <p style="margin:0 0 10px 0;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.14em;color:#987831;">
+            ` + html.EscapeString(content.preheader) + `
+          </p>
           <!-- Headline -->
-          <h1 style="color:#f8fafc;font-size:22px;font-weight:700;line-height:1.3;margin:0 0 16px 0;">` + html.EscapeString(content.headline) + `</h1>
-          <!-- Body text -->
-          <p style="color:#cbd5e1;font-size:15px;line-height:1.6;margin:0 0 20px 0;">` + html.EscapeString(content.bodyText) + `</p>
-          <!-- Metadata (if present) -->
+          <h1 style="margin:0 0 16px 0;font-size:22px;font-weight:700;line-height:1.25;color:#20231f;letter-spacing:-0.03em;">
+            ` + html.EscapeString(content.headline) + `
+          </h1>
+          <!-- Body Text -->
+          ` + bodyHTML.String() + `
+          <!-- Metadata Table (if present) -->
           ` + metadataHTML.String() + `
-          <!-- CTA Button -->
+          <!-- CTA Button (Gold #c39a3b) -->
           ` + actionHTML.String() + `
           <!-- Divider -->
-          <div style="height:1px;background-color:#334155;margin:24px 0 20px 0;"></div>
+          <div style="height:1px;background-color:#e5e2da;margin:22px 0 18px 0;"></div>
           <!-- Security / Expiry Notice -->
           ` + footerNoticeHTML + `
         </td>
       </tr>
+      <!-- Footer Note -->
       <tr>
-        <td style="padding-top:20px;text-align:center;color:#64748b;font-size:12px;line-height:1.5;">
-          Kybern Academy &bull; Engineering Excellence &amp; Applied Computing<br>
-          Rigorous education for modern software engineers.
+        <td style="border-top:1px solid #e5e2da;background-color:#ffffff;padding:16px 24px;text-align:center;font-size:10px;line-height:1.5;color:#96958d;">
+          Kybern Academy &bull; Learn with purpose<br>
+          Questions? Reply to this email or contact <a href="mailto:academy@kybern.io" style="color:#987831;text-decoration:none;">academy@kybern.io</a>
         </td>
       </tr>
     </table>

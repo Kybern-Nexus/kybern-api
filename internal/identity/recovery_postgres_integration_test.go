@@ -689,13 +689,16 @@ func assertInvitationPendingUserCannotVerify(
 		t, ctx, users, recoveryInviteeID, "invitation-bound@example.com", baseTime,
 		identity.UserStatusPending, false,
 	)
-	role := identity.Role{
-		ID: recoveryInviteRoleID, Key: identity.PrivilegedRoleAdministrator,
-		Name: "Recovery invitation role", Description: "Integration fixture.",
-		System: true, CreatedAt: baseTime, UpdatedAt: baseTime,
-	}
-	if _, err := identity.NewAuthorizationRepository(pool).CreateRole(ctx, role); err != nil {
-		t.Fatalf("create recovery invitation role: %v", err)
+	role, err := identity.NewAuthorizationRepository(pool).FindRoleByKey(ctx, identity.PrivilegedRoleAdministrator)
+	if err != nil {
+		role = identity.Role{
+			ID: recoveryInviteRoleID, Key: identity.PrivilegedRoleAdministrator,
+			Name: "Recovery invitation role", Description: "Integration fixture.",
+			System: true, CreatedAt: baseTime, UpdatedAt: baseTime,
+		}
+		if role, err = identity.NewAuthorizationRepository(pool).CreateRole(ctx, role); err != nil {
+			t.Fatalf("create recovery invitation role: %v", err)
+		}
 	}
 	token, err := identity.NewOneTimeSecretGenerator().Generate()
 	if err != nil {
