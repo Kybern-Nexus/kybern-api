@@ -57,9 +57,13 @@ func (LegacyEnrollmentGraph) Format(s fmt.State, _ rune) {
 }
 
 func (g LegacyEnrollmentGraph) Validate() error {
+	return g.validateRelationship(PaymentPlanFull, false)
+}
+
+func (g LegacyEnrollmentGraph) validateRelationship(plan PaymentPlan, allowLock bool) error {
 	a, p, e := g.Application, g.Profile, g.Enrollment
 	if a.Validate() != nil || p.Validate() != nil || e.Validate() != nil ||
-		a.Status != ApplicationStatusSeatConfirmed || a.PaymentPlan != PaymentPlanFull || e.PaymentLockID != nil ||
+		a.Status != ApplicationStatusSeatConfirmed || a.PaymentPlan != plan || !allowLock && e.PaymentLockID != nil ||
 		p.ApplicationID != a.ID || e.ApplicationID != a.ID || e.UserID != a.ApplicantUserID ||
 		e.CourseID != a.CourseID || e.CohortID != a.CohortID ||
 		a.SubmittedAt.Before(a.StartedAt) || a.PaymentConfirmedAt.Before(*a.SubmittedAt) ||
