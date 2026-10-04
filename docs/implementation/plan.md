@@ -330,7 +330,15 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Historical Billing installment persistence building block**.
+Current increment: **Historical Academy installment relationship validation boundary**.
+PR #199 is merged. Academy-owned candidate validation and orchestration bind
+confirmed enrollment to the real initial-payment threshold, with explicit current
+locks for unpaid overdue rows and independent manual suspension. This is a pure
+validation boundary, not an Academy writer or signed operator import. Schema
+remains 42. Academy provenance/persistence and atomic composition remain next;
+MIG-003/MIG-004 stay In Progress. See [Relationship contract](../migration/academy-installment-relationship.md).
+
+Previous increment: **Historical Billing installment persistence building block** (PR #199, merged).
 PR #198 is merged. Migration 42 records immutable installment snapshot provenance,
 distinguishing historical activation from real live payment events. Internal
 INSERT-only persistence preserves explicit uneven schedules and ledger-derived
