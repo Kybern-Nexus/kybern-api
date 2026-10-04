@@ -89,8 +89,12 @@ racing insertion attempts with one winner, immutable receipts/allocations,
 additional-target-row rejection and zero live events. Unit tests cover graph/link/
 amount/timeline/precision failures and redaction/exact comparisons.
 
-Remaining: signed operator write scope, canonical Academy application/enrollment
-graph, original fee/evidence handling, installment/lock persistence, stable mappings,
+The [historical enrollment building block](academy-enrollment-persistence.md)
+now composes full-paid Billing and native Academy graphs with immutable historical
+settlement provenance. It is still internal and does not enable operator apply.
+
+Remaining: signed operator write scope, source-to-native Academy transformation,
+original fee/evidence handling, installment/lock persistence, stable mappings,
 immutable provenance/replay orchestration, actual reissue timing and delivery policy,
 and source-to-target financial reconciliation. Do not run a real V1 financial
 import using this building block alone. V1 and the main local database are untouched.
