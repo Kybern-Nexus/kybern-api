@@ -18,7 +18,7 @@ func TestLegacyPaymentEvidence(t *testing.T) {
 	cutover := time.Now().UTC().Add(-time.Hour)
 	s := legacyFinancialFixture(cutover)
 	evidence := paymentEvidenceFixture(s, cutover)
-	if r, e := ValidateLegacyPaymentEvidence(s, evidence, cutover); e != nil || r.PaystackPayments != 2 || r.ManualPayments != 0 {
+	if r, e := ValidateLegacyPaymentEvidence(s, evidence, cutover); e != nil || r.PaystackPayments != 2 || r.ManualPayments != 0 || r.FeesUnknown != 2 || r.FeesReviewed != 0 {
 		t.Fatalf("counts=%+v error=%v", r, e)
 	}
 	for name, change := range map[string]func(*LegacyFinancialSource, *[]LegacyPaymentEvidence){
@@ -71,5 +71,39 @@ func TestLegacyPaymentEvidence(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprintf("%+v", evidence), s.Students[0].EmailKey) {
 		t.Fatal("private evidence formatting exposed payer")
+	}
+}
+
+func TestLegacyPaymentFeeEvidence(t *testing.T) {
+	cutover := time.Now().UTC().Add(-time.Hour)
+	s := legacyFinancialFixture(cutover)
+	for _, fee := range []int64{0, 7, 100} {
+		e := paymentEvidenceFixture(s, cutover)
+		e[0].FeeMinor, e[0].FeeEvidenceRef = &fee, "finance/reviewed-fee"
+		got, err := ValidateLegacyPaymentEvidence(s, e, cutover)
+		if err != nil || got.FeesReviewed != 1 || got.FeesUnknown != 1 {
+			t.Fatal("explicit fee rejected", err)
+		}
+		if e[0].AmountMinor != 100 {
+			t.Fatal("fee subtracted from student collection")
+		}
+	}
+	for _, fee := range []int64{-1, 101} {
+		e := paymentEvidenceFixture(s, cutover)
+		e[0].FeeMinor, e[0].FeeEvidenceRef = &fee, "finance/reviewed-fee"
+		if got, err := ValidateLegacyPaymentEvidence(s, e, cutover); err != ErrLegacyPaymentEvidence || got != (LegacyPaymentEvidenceCounts{}) {
+			t.Fatal("invalid fee accepted")
+		}
+	}
+	e := paymentEvidenceFixture(s, cutover)
+	e[0].FeeEvidenceRef = "finance/reviewed-fee"
+	if _, err := ValidateLegacyPaymentEvidence(s, e, cutover); err != ErrLegacyPaymentEvidence {
+		t.Fatal("audit without fee accepted")
+	}
+	fee := int64(0)
+	e[0].FeeMinor = &fee
+	e[0].FeeEvidenceRef = ""
+	if _, err := ValidateLegacyPaymentEvidence(s, e, cutover); err != ErrLegacyPaymentEvidence {
+		t.Fatal("fee without audit accepted")
 	}
 }
