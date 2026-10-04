@@ -256,7 +256,7 @@ Goal: prove repeatable, reconciled migration before production cutover.
 | MIG-001 | Complete field-level V1-to-V2 mappings | DONE |
 | MIG-002 | Implement legacy-ID mapping storage | DONE |
 | MIG-003 | Build repeatable extract/transform/load tooling | IN PROGRESS |
-| MIG-004 | Build financial reconciliation reports | TODO |
+| MIG-004 | Build financial reconciliation reports | IN PROGRESS |
 | MIG-005 | Build media migration and validation manifest | TODO |
 | MIG-006 | Create sanitized rehearsal snapshot | TODO |
 | MIG-007 | Run first full migration rehearsal | TODO |
@@ -330,11 +330,30 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Signed completed-assignment history review** (implementation and verification).
-The user approved read-only legacy history with separate migration provenance;
-missing/conflicting evidence is held for review, never fabricated or regraded.
-This increment validates signed source decisions without importing history.
-See [Assignment history policy/review](../migration/academy-assignment-history-review.md).
+Current increment: **Domain-owned Billing persistence building block** (implementation and verification).
+The insert-only transactional adapter persists a fully materialized obligation,
+successful transactions, whole allocations and receipts, validates ledger-derived
+state and supports exact target-content inspection without adopting live records.
+The caller must provide signed write authority, Academy linkage, mappings and
+immutable migration provenance in the same transaction; that orchestrator wiring
+and installment/lock persistence remain pending. No operator apply mode is enabled.
+Source reconciliation (PR #191), payment-evidence review (PR #192) and historical
+tuition review (PR #193), obligation/allocation review (PR #194), installment/lock review (PR #195) and receipt/reissue review (PR #196) are merged.
+External authenticity review, receipt evidence, persistence and V2 comparisons remain required before full financial
+reconciliation or enrollment persistence. MIG-003 remains In Progress while its
+financial prerequisite is implemented.
+See [Financial source reconciliation](../migration/financial-source-reconciliation.md).
+See [Signed financial evidence review](../migration/financial-evidence-review.md).
+See [Signed historical tuition review](../migration/financial-tuition-review.md).
+See [Signed financial plan review](../migration/financial-plan-review.md).
+See [Historical installment and lock review](../migration/financial-installment-review.md).
+See [Historical receipt/reissue review](../migration/financial-receipt-review.md).
+See [Billing persistence building block](../migration/billing-persistence-adapter.md).
+The signed enrollment destination review is merged (PR #189), following source
+inspection (PR #187). It validates person/course/status candidates and explicit
+holds without creating operational records or certifying financial evidence.
+See [Signed enrollment review](../migration/academy-enrollment-review.md).
+See [Academy enrollment source inspection](../migration/academy-enrollment-inspection.md).
 The assignment source inspection increment is merged (PR #183).
 Read-only inventory identifies synthesized definition candidates, submission
 relationships and unresolved grading/media/schedule review without target writes.
@@ -390,4 +409,5 @@ The reviewed real Workforce roster rehearsal, enrollment-derived student roles,
 Academy, Billing, Content, archive, and media work remain part of MIG-003;
 isolated stage success is not a completed migration.
 
-Next queued task after MIG-003: **MIG-004 — Build financial reconciliation reports**
+Next dependency work: complete **MIG-004** financial evidence/target comparisons,
+then continue **MIG-003** application/enrollment and Billing persistence.

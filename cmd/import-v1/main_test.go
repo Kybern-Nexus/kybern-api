@@ -10,7 +10,7 @@ import (
 )
 
 func TestImportCLIRejectsInvalidInvocation(t *testing.T) {
-	for _, args := range [][]string{nil, {"apply"}, {"apply", "a", "b", "extra"}, {"all"}, {"unexpected-secret"}} {
+	for _, args := range [][]string{nil, {"apply"}, {"apply", "a", "b", "extra"}, {"all"}, {"unexpected-secret"}, {"validate-financial-tuition"}, {"validate-financial-tuition", "missing", "missing"}, {"validate-financial-tuition", "a", "b", "extra"}} {
 		var out, diagnostics bytes.Buffer
 		if code := run(context.Background(), args, func(string) string { return "" }, &out, &diagnostics); code != 2 {
 			t.Fatalf("code=%d", code)

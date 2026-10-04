@@ -24,6 +24,12 @@ const usage = `Usage:
   import-v1 inspect-academy-cohorts CUTOVER_RFC3339
   import-v1 inspect-academy-curriculum CUTOVER_RFC3339
   import-v1 inspect-academy-assignments CUTOVER_RFC3339
+  import-v1 inspect-academy-enrollments CUTOVER_RFC3339
+  import-v1 reconcile-financial-source CUTOVER_RFC3339
+  import-v1 validate-financial-evidence REVIEW.json SIGNATURE.base64 EVIDENCE.json
+  import-v1 validate-financial-tuition REVIEW.json SIGNATURE.base64
+  import-v1 validate-financial-plan PLAN.json SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
+  import-v1 validate-academy-enrollments REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-assignment-history REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-curriculum REVIEW.json SIGNATURE.base64
@@ -89,6 +95,15 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) > 0 && args[0] == "validate-financial-plan" {
+		return runFinancialPlan(ctx, args, env, out, diagnostics)
+	}
+	if len(args) > 0 && args[0] == "validate-financial-tuition" {
+		return runFinancialTuition(ctx, args, env, out, diagnostics)
+	}
+	if len(args) > 0 && args[0] == "validate-financial-evidence" {
+		return runFinancialEvidence(ctx, args, env, out, diagnostics)
+	}
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprint(out, usage)
 		return 0
@@ -134,15 +149,19 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 		}
 		return 0
 	}
-	if len(args) == 2 && (args[0] == "inspect-academy-curriculum" || args[0] == "inspect-academy-assignments") {
+	if len(args) == 2 && (args[0] == "inspect-academy-curriculum" || args[0] == "inspect-academy-assignments" || args[0] == "inspect-academy-enrollments" || args[0] == "reconcile-financial-source") {
 		cutover, err := time.Parse(time.RFC3339Nano, args[1])
 		if err != nil || cutover.IsZero() || cutover.After(time.Now()) {
 			fmt.Fprintln(diagnostics, "invalid cutover timestamp")
 			return 2
 		}
 		var report any
-		if args[0] == "inspect-academy-assignments" {
+		if args[0] == "reconcile-financial-source" {
+			report, err = v1import.ReconcileFinancialSource(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
+		} else if args[0] == "inspect-academy-assignments" {
 			report, err = v1import.InspectAcademyAssignments(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
+		} else if args[0] == "inspect-academy-enrollments" {
+			report, err = v1import.InspectAcademyEnrollments(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
 		} else {
 			report, err = v1import.InspectAcademyCurriculum(ctx, env("KYBERN_V1_DATABASE_URL"), cutover)
 		}
@@ -176,13 +195,14 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	catalogueMode := len(args) > 0 && args[0] == "validate-academy-catalogue"
 	archiveMode := len(args) > 0 && args[0] == "archive-academy"
 	assignmentHistoryMode := len(args) > 0 && args[0] == "validate-academy-assignment-history"
+	enrollmentReviewMode := len(args) > 0 && args[0] == "validate-academy-enrollments"
 	curriculumMode := len(args) > 0 && (args[0] == "validate-academy-curriculum" || args[0] == "record-academy-approval" || args[0] == "apply-academy-catalogue")
-	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode && !archiveMode && !assignmentHistoryMode) {
+	if len(args) != 3 || (args[0] != "validate" && args[0] != "apply" && args[0] != "validate-identity" && args[0] != "apply-identity" && !rolesMode && !readinessMode && !rosterMode && !catalogueMode && !curriculumMode && !archiveMode && !assignmentHistoryMode && !enrollmentReviewMode) {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
 	limit := v1import.MaxConfigBytes
-	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode || catalogueMode || curriculumMode || assignmentHistoryMode {
+	if args[0] == "validate-identity" || args[0] == "apply-identity" || rolesMode || readinessMode || rosterMode || catalogueMode || curriculumMode || assignmentHistoryMode || enrollmentReviewMode {
 		limit = v1import.MaxIdentityReviewBytes
 	}
 	raw, err := readBounded(args[1], limit)
@@ -204,6 +224,22 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if err != nil {
 		fmt.Fprintln(diagnostics, "invalid review key encoding")
 		return 2
+	}
+	if enrollmentReviewMode {
+		v, e := v1import.VerifyAcademyEnrollmentReview(raw, signature, ed25519.PublicKey(key), time.Now())
+		if e != nil {
+			fmt.Fprintln(diagnostics, e)
+			return 2
+		}
+		r, e := v1import.ValidateAcademyEnrollmentReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		if json.NewEncoder(out).Encode(r) != nil {
+			return 1
+		}
+		if e != nil {
+			fmt.Fprintln(diagnostics, e)
+			return 1
+		}
+		return 0
 	}
 	if assignmentHistoryMode {
 		v, e := v1import.VerifyAcademyAssignmentHistory(raw, signature, ed25519.PublicKey(key), time.Now())
@@ -366,6 +402,128 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	}
 	if err != nil {
 		fmt.Fprintln(diagnostics, err)
+		return 1
+	}
+	return 0
+}
+
+func runFinancialEvidence(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) != 4 {
+		fmt.Fprint(diagnostics, usage)
+		return 2
+	}
+	raw, e := readBounded(args[1], v1import.MaxIdentityReviewBytes)
+	signed, e2 := readBounded(args[2], 256)
+	evidence, e3 := readBounded(args[3], v1import.MaxFinancialEvidenceBytes)
+	if e != nil || e2 != nil || e3 != nil {
+		fmt.Fprintln(diagnostics, "cannot read bounded financial review artifacts")
+		return 2
+	}
+	signature, e := base64.StdEncoding.DecodeString(string(signed))
+	key, e2 := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_REVIEW_KEY"))
+	if e != nil || e2 != nil {
+		fmt.Fprintln(diagnostics, "invalid financial review signature configuration")
+		return 2
+	}
+	v, e := v1import.VerifyFinancialEvidenceReview(raw, signature, ed25519.PublicKey(key), evidence, time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	r, e := v1import.ValidateFinancialEvidenceReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	if json.NewEncoder(out).Encode(r) != nil {
+		return 1
+	}
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 1
+	}
+	return 0
+}
+
+func runFinancialTuition(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) != 3 {
+		fmt.Fprint(diagnostics, usage)
+		return 2
+	}
+	raw, e := readBounded(args[1], v1import.MaxIdentityReviewBytes)
+	signed, e2 := readBounded(args[2], 256)
+	if e != nil || e2 != nil {
+		fmt.Fprintln(diagnostics, "cannot read bounded tuition review artifacts")
+		return 2
+	}
+	signature, e := base64.StdEncoding.DecodeString(string(signed))
+	key, e2 := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_REVIEW_KEY"))
+	if e != nil || e2 != nil {
+		fmt.Fprintln(diagnostics, "invalid tuition review signature configuration")
+		return 2
+	}
+	v, e := v1import.VerifyFinancialTuitionReview(raw, signature, ed25519.PublicKey(key), time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	r, e := v1import.ValidateFinancialTuitionReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	if json.NewEncoder(out).Encode(r) != nil {
+		return 1
+	}
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 1
+	}
+	return 0
+}
+
+func runFinancialPlan(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) != 8 {
+		fmt.Fprint(diagnostics, usage)
+		return 2
+	}
+	limits := []int{v1import.MaxIdentityReviewBytes, 256, v1import.MaxIdentityReviewBytes, 256, v1import.MaxFinancialEvidenceBytes, v1import.MaxIdentityReviewBytes, 256}
+	files := make([][]byte, len(limits))
+	for i, limit := range limits {
+		data, e := readBounded(args[i+1], limit)
+		if e != nil {
+			fmt.Fprintln(diagnostics, "cannot read bounded financial plan artifacts")
+			return 2
+		}
+		files[i] = data
+	}
+	key, e := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_REVIEW_KEY"))
+	if e != nil {
+		fmt.Fprintln(diagnostics, "invalid financial plan key configuration")
+		return 2
+	}
+	signatures := map[int][]byte{}
+	for _, i := range []int{1, 3, 6} {
+		sig, e := base64.StdEncoding.DecodeString(string(files[i]))
+		if e != nil {
+			fmt.Fprintln(diagnostics, "invalid financial plan signature encoding")
+			return 2
+		}
+		signatures[i] = sig
+	}
+	p, e := v1import.VerifyFinancialEvidenceReview(files[2], signatures[3], ed25519.PublicKey(key), files[4], time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	t, e := v1import.VerifyFinancialTuitionReview(files[5], signatures[6], ed25519.PublicKey(key), time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	v, e := v1import.VerifyFinancialPlanReview(files[0], signatures[1], ed25519.PublicKey(key), p, t, time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	r, e := v1import.ValidateFinancialPlanReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	if json.NewEncoder(out).Encode(r) != nil {
+		return 1
+	}
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
 		return 1
 	}
 	return 0
