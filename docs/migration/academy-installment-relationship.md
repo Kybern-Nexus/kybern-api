@@ -1,5 +1,10 @@
 # Historical Academy installment relationship boundary
 
+This records the PR #200 validation-only increment (schema 42 at that point).
+The subsequent [persistence contract](academy-installment-persistence.md) adds
+the internal atomic writer at schema 43. Operator commands now require clean 43;
+this validator still does not grant signed write authority.
+
 MIG-003 internal validation building block. PR #199 is merged; schema remains
 42. This increment does not add a writer, signed operator apply, database schema,
 HTTP endpoint, replay authority, student-role grant or learning-access grant.

@@ -43,7 +43,7 @@ Sign exact JSON bytes with the separately trusted Ed25519 review key. The signin
 workflow must authenticate the named administrator. Export requires the actor's
 current `identity.legacy_import.apply`, `academy.cohort.administer`,
 `academy.course.administer`, `academy.curriculum.review`, and
-`academy.legacy_approval.record` permissions on a clean schema-42 isolated
+`academy.legacy_approval.record` permissions on a clean schema-43 isolated
 `kybern_rehearsal_*` / `kybern_test_*` target. No permissions are auto-granted.
 The existing Identity authorization tables are SHARE-locked during file export;
 lock waits are limited to 3 seconds and the target phase to 25 seconds.

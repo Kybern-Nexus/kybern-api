@@ -42,13 +42,14 @@ receipt; later edits/collections fail exact matching and are never reset.
 
 No activation/overdue events, roles, emails, checkout/webhook state or fabricated
 manual-payment audit records are emitted. Any unpaid overdue schedule requires the
-later coordinator to bind explicitly reviewed Academy lock provenance in the SAME
-transaction; this Billing-only adapter does not implement or waive that requirement.
-Until that and signed write authority, source authenticity/transformation, mappings,
+atomic [Academy installment composer](academy-installment-persistence.md) to bind
+explicitly reviewed Academy lock provenance in the SAME transaction; this
+Billing-only adapter does not implement or waive that requirement.
+Until signed write authority, source authenticity/transformation, mappings,
 journal/replay and reconciliation are integrated, no public import is enabled.
 
 Empty migration down/up is reversible. Populated down takes an exclusive receipt
 lock and refuses proof destruction; restore the reviewed pre-import snapshot. Never
 force versions or erase immutable receipts to downgrade. The shared rehearsal target
-requires clean version 42 exactly; 41/43/dirty 42 remain blocked. Historical evidence
+requires clean version 43 exactly; 42/44/dirty 43 remain blocked. Historical evidence
 documents retain their originally observed versions.

@@ -73,7 +73,7 @@ policy evidence contradicts a result, resolve it explicitly; do not silently
 change either value. Unknown original grader/grading time remains unknown,
 distinct from current migration review.
 
-The isolated target must be clean schema 42 and the actor must currently hold
+The isolated target must be clean schema 43 and the actor must currently hold
 `identity.legacy_import.apply`, `academy.cohort.administer`,
 `academy.assignment.manage` and `academy.legacy_approval.record`. Source and
 target transactions are read-only. No role is granted. Authorization is an

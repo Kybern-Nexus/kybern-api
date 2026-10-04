@@ -16,6 +16,11 @@ import (
 func installmentRelationshipFixture(t *testing.T, amount int64, overdue bool) (academy.LegacyInstallmentEnrollmentGraph, billing.LegacyInstallmentGraph) {
 	t.Helper()
 	cat := catalogueFixture(t)
+	return installmentRelationshipForCatalogue(t, cat, amount, overdue)
+}
+
+func installmentRelationshipForCatalogue(t *testing.T, cat academy.LegacyCatalogueGraph, amount int64, overdue bool) (academy.LegacyInstallmentEnrollmentGraph, billing.LegacyInstallmentGraph) {
+	t.Helper()
 	_, a, _ := relationshipFixture(t, cat)
 	a.Application.PaymentPlan = academy.PaymentPlanInstallments
 	at := a.Application.CreatedAt
