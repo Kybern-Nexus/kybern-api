@@ -330,7 +330,15 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Historical Academy/full-payment persistence building block**.
+Current increment: **Historical Billing installment persistence building block**.
+PR #198 is merged. Migration 42 records immutable installment snapshot provenance,
+distinguishing historical activation from real live payment events. Internal
+INSERT-only persistence preserves explicit uneven schedules and ledger-derived
+activation/payment/overdue state. No signed operator apply, Academy lock import or
+access grant is enabled. Those remain next dependencies; MIG-003/MIG-004 stay
+In Progress. See [Installment persistence](../migration/billing-installment-persistence.md).
+
+Previous increment: **Historical Academy/full-payment persistence building block** (PR #198, merged).
 PR #188 is merged; tracked migration 41 adds immutable historical settlement
 provenance without inventing live reservations or Billing events. Domain-owned
 Academy and Billing writers compose in one transaction for full-paid relationships,

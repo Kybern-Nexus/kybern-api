@@ -182,9 +182,9 @@ func checkTargetPermission(ctx context.Context, tx database.Transaction, config 
 	if err := tx.QueryRow(ctx, `SELECT current_database(),version,dirty FROM public.schema_migrations`).Scan(&name, &version, &dirty); err != nil {
 		return ErrTarget
 	}
-	// Version 41 adds explicit historical enrollment provenance. Keep exact target
+	// Version 42 adds explicit historical installment provenance. Keep exact target
 	// compatibility rather than accepting arbitrary later/dirty schemas.
-	if name != config.TargetDatabase || !rehearsalDatabase(name) || dirty || version != 41 {
+	if name != config.TargetDatabase || !rehearsalDatabase(name) || dirty || version != 42 {
 		return ErrTarget
 	}
 	authorization, err := identity.NewPostgreSQLAuthorizationService(tx)

@@ -118,43 +118,44 @@ func orderedLegacyCollections(input []LegacyPaymentCollection) []LegacyPaymentCo
 // JSON gives value comparisons without Go time.Location/monotonic metadata.
 // Normalize zones, but reject lossy precision rather than silently truncate it.
 func legacyModelsEqual(a, b any) bool {
-	canonical := func(v any) ([]byte, error) {
-		ptr := func(at *time.Time) *time.Time {
-			if at == nil {
-				return nil
-			}
-			utc := at.UTC()
-			return &utc
-		}
-		switch x := v.(type) {
-		case Payment:
-			x.CreatedAt = x.CreatedAt.UTC()
-			x.UpdatedAt = x.UpdatedAt.UTC()
-			x.StatusChangedAt = x.StatusChangedAt.UTC()
-			x.PaidAt = ptr(x.PaidAt)
-			x.CancelledAt = ptr(x.CancelledAt)
-			v = x
-		case Transaction:
-			x.CreatedAt = x.CreatedAt.UTC()
-			x.UpdatedAt = x.UpdatedAt.UTC()
-			x.StatusChangedAt = x.StatusChangedAt.UTC()
-			x.SucceededAt = ptr(x.SucceededAt)
-			x.FailedAt = ptr(x.FailedAt)
-			v = x
-		case Allocation:
-			x.CreatedAt = x.CreatedAt.UTC()
-			x.AllocatedAt = x.AllocatedAt.UTC()
-			v = x
-		case Receipt:
-			x.CreatedAt = x.CreatedAt.UTC()
-			x.IssuedAt = x.IssuedAt.UTC()
-			v = x
-		}
-		return json.Marshal(v)
-	}
-	x, xe := canonical(a)
-	y, ye := canonical(b)
+	x, xe := legacyModelJSON(a)
+	y, ye := legacyModelJSON(b)
 	return xe == nil && ye == nil && bytes.Equal(x, y)
+}
+
+func legacyModelJSON(v any) ([]byte, error) {
+	ptr := func(at *time.Time) *time.Time {
+		if at == nil {
+			return nil
+		}
+		utc := at.UTC()
+		return &utc
+	}
+	switch x := v.(type) {
+	case Payment:
+		x.CreatedAt = x.CreatedAt.UTC()
+		x.UpdatedAt = x.UpdatedAt.UTC()
+		x.StatusChangedAt = x.StatusChangedAt.UTC()
+		x.PaidAt = ptr(x.PaidAt)
+		x.CancelledAt = ptr(x.CancelledAt)
+		v = x
+	case Transaction:
+		x.CreatedAt = x.CreatedAt.UTC()
+		x.UpdatedAt = x.UpdatedAt.UTC()
+		x.StatusChangedAt = x.StatusChangedAt.UTC()
+		x.SucceededAt = ptr(x.SucceededAt)
+		x.FailedAt = ptr(x.FailedAt)
+		v = x
+	case Allocation:
+		x.CreatedAt = x.CreatedAt.UTC()
+		x.AllocatedAt = x.AllocatedAt.UTC()
+		v = x
+	case Receipt:
+		x.CreatedAt = x.CreatedAt.UTC()
+		x.IssuedAt = x.IssuedAt.UTC()
+		v = x
+	}
+	return json.Marshal(v)
 }
 
 // LockLegacyPayments coordinates insertion/inspection with live collections.
