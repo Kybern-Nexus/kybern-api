@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"crypto/sha256"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -37,11 +39,19 @@ func TestLegacyRoleAuthorizationAgainstPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := identity.NewAuthorizationRepository(h.pool)
-	if _, err := repo.GrantPermission(h.ctx, identity.RolePermission{RoleID: identityE2EAdminRoleID, PermissionID: identityE2EInviteInstructorPermissionID, GrantedAt: at}); err != nil {
+	if _, err := repo.GrantPermission(h.ctx, identity.RolePermission{RoleID: identityE2EAdminRoleID, PermissionID: identityE2EInviteInstructorPermissionID, GrantedAt: at}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
+		t.Fatal(err)
+	}
+	rows, err := h.pool.Query(h.ctx, `SELECT p.permission_key FROM auth.role_permissions rp JOIN auth.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1::uuid ORDER BY p.permission_key COLLATE "C"`, identityE2EAdminRoleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	permissions, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		t.Fatal(err)
 	}
 	actor := identityE2EOwnerID
-	grant := identity.LegacyRoleGrant{Assignment: identity.RoleAssignment{ID: identity.RoleAssignmentID(uuid.NewString()), UserID: user.ID, RoleID: identityE2EAdminRoleID, GrantedBy: &actor, GrantedAt: at}, RoleKey: identity.PrivilegedRoleAdministrator, ExpectedPermissions: []string{identity.PermissionInviteInstructor}, EvidenceDigest: sha256.Sum256([]byte("synthetic-reviewed-admin-evidence"))}
+	grant := identity.LegacyRoleGrant{Assignment: identity.RoleAssignment{ID: identity.RoleAssignmentID(uuid.NewString()), UserID: user.ID, RoleID: identityE2EAdminRoleID, GrantedBy: &actor, GrantedAt: at}, RoleKey: identity.PrivilegedRoleAdministrator, ExpectedPermissions: permissions, EvidenceDigest: sha256.Sum256([]byte("synthetic-reviewed-admin-evidence"))}
 	apply := func() bool {
 		t.Helper()
 		var replay bool

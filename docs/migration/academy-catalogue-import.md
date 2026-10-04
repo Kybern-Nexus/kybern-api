@@ -28,7 +28,7 @@ upgrades a version-3 review. See [archive proof](#archive-proof).
 
 Use the existing `KYBERN_V1_DATABASE_URL`, `KYBERN_IMPORT_DATABASE_URL`, and
 `KYBERN_IMPORT_REVIEW_KEY` environment variables. The target must be an isolated
-`kybern_rehearsal_*` or `kybern_test_*` database at tracked schema **39**, clean.
+`kybern_rehearsal_*` or `kybern_test_*` database at tracked schema **40**, clean.
 This increment introduces no tables or untracked DDL. It uses the existing
 Academy schema, immutable approval ledger, legacy ID registry and import journal.
 
