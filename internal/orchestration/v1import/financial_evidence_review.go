@@ -48,11 +48,29 @@ func VerifyFinancialEvidenceReview(raw, signature []byte, key ed25519.PublicKey,
 	var c FinancialEvidenceReview
 	var document FinancialEvidenceDocument
 	digest := sha256.Sum256(evidence)
-	if !decode(raw, &c) || !decode(evidence, &document) || c.validate(now) != nil || c.EvidenceSHA256 != hex.EncodeToString(digest[:]) || document.Version != 1 || document.Scope != "normalized_legacy_payment_evidence" || int64(len(document.Rows)) != c.SourceRows {
+	if !decode(raw, &c) || !decode(evidence, &document) || c.validate(now) != nil || c.EvidenceSHA256 != hex.EncodeToString(digest[:]) || document.Version != c.Version || document.Scope != "normalized_legacy_payment_evidence" || int64(len(document.Rows)) != c.SourceRows {
+		return VerifiedFinancialEvidenceReview{}, ErrConfig
+	}
+	// Version 1 keeps its exact original field contract. Even explicit null may
+	// not smuggle a new fee decision into an old-scope approval.
+	var fields struct {
+		Rows []map[string]json.RawMessage `json:"rows"`
+	}
+	if json.Unmarshal(evidence, &fields) != nil {
 		return VerifiedFinancialEvidenceReview{}, ErrConfig
 	}
 	for i, row := range document.Rows {
 		if !validRosterEvidence(row.EvidenceRef) {
+			return VerifiedFinancialEvidenceReview{}, ErrConfig
+		}
+		if document.Version == 1 {
+			if _, ok := fields.Rows[i]["fee_minor"]; ok {
+				return VerifiedFinancialEvidenceReview{}, ErrConfig
+			}
+			if _, ok := fields.Rows[i]["fee_evidence_ref"]; ok {
+				return VerifiedFinancialEvidenceReview{}, ErrConfig
+			}
+		} else if row.FeeMinor == nil || !validRosterEvidence(row.FeeEvidenceRef) || *row.FeeMinor < 0 || *row.FeeMinor > row.AmountMinor {
 			return VerifiedFinancialEvidenceReview{}, ErrConfig
 		}
 		email, e := identity.NormalizeEmail(row.PayerEmailKey)
@@ -68,8 +86,9 @@ func VerifyFinancialEvidenceReview(raw, signature []byte, key ed25519.PublicKey,
 func (c FinancialEvidenceReview) validate(now time.Time) error {
 	b := c.Config
 	b.Scope = Scope
+	b.Version = 1 // Evidence versions are not shared import batching versions.
 	d, e := hex.DecodeString(c.EvidenceSHA256)
-	if b.validate(now) != nil || c.Version != 1 || c.BatchSize != 0 || c.Scope != FinancialEvidenceScope || c.SourceRows < 1 || c.SourceRows > 20000 || c.CutoverAt.After(now) || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || e != nil || len(d) != 32 || hex.EncodeToString(d) != c.EvidenceSHA256 {
+	if b.validate(now) != nil || (c.Version != 1 && c.Version != 2) || c.BatchSize != 0 || c.Scope != FinancialEvidenceScope || c.SourceRows < 1 || c.SourceRows > 20000 || c.CutoverAt.After(now) || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || e != nil || len(d) != 32 || hex.EncodeToString(d) != c.EvidenceSHA256 {
 		return ErrConfig
 	}
 	return nil
@@ -82,6 +101,9 @@ type FinancialEvidenceReport struct {
 	ManualPayments               int    `json:"manual_payments"`
 	InstallmentEvidenceRequired  int64  `json:"installment_evidence_required"`
 	PaymentEvidenceValidated     bool   `json:"payment_evidence_validated"`
+	PaymentFeesReviewed          int    `json:"payment_fees_reviewed"`
+	PaymentFeesUnknown           int    `json:"payment_fees_unknown"`
+	FeeEvidenceValidated         bool   `json:"fee_evidence_validated"`
 	ExternalAuthenticityVerified bool   `json:"external_authenticity_verified"`
 	ReviewedTuitionVerified      bool   `json:"reviewed_tuition_verified"`
 	TargetCompared               bool   `json:"target_compared"`
@@ -138,5 +160,7 @@ func ValidateFinancialEvidenceReview(ctx context.Context, v VerifiedFinancialEvi
 	r.ManualPayments = counts.ManualPayments
 	r.InstallmentEvidenceRequired = s.Reasons["installment_lock_evidence_required"]
 	r.PaymentEvidenceValidated = true
+	r.PaymentFeesReviewed, r.PaymentFeesUnknown = counts.FeesReviewed, counts.FeesUnknown
+	r.FeeEvidenceValidated = c.Version == 2 && counts.FeesUnknown == 0
 	return r, nil
 }

@@ -330,7 +330,15 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Separately signed financial write-proposal intent boundary**.
+Current increment: **Explicit historical payment-fee evidence**.
+PR #202 is merged. Version-2 signed payment/evidence review requires an explicit
+integer fee and restricted audit reference for every collection, including
+manual/zero fees. Version 1 remains read-only with unknown fees; gross student
+allocations are not reduced and missing fees are never defaulted to zero.
+Schema stays 43; no apply/roles/journal/replay is enabled. MIG-003/MIG-004 remain
+In Progress. See [Fee contract](../migration/financial-fee-evidence.md).
+
+Previous increment: **Separately signed financial write-proposal intent boundary** (PR #202, merged).
 PR #201 is merged. A new independently signed scope binds exact enrollment and
 version-3 financial reviews, explicit per-student proposals/holds and proposal
 digests. Its CLI rechecks existing prerequisites read-only; existing signatures

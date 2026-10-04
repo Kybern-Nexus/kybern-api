@@ -1,5 +1,8 @@
 # Signed financial payment-evidence preflight
 
+Version 2 adds required explicit fee evidence; see [fee contract](financial-fee-evidence.md).
+The version-1 contract below remains read-only and leaves fees unknown.
+
 ```sh
 go run ./cmd/import-v1 validate-financial-evidence REVIEW.json SIGNATURE.base64 EVIDENCE.json
 ```

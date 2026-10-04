@@ -123,7 +123,7 @@ func TestFinancialEvidenceReviewCommandAgainstPostgreSQL(t *testing.T) {
 		if fingerprint() != before {
 			t.Fatal("read-only preflight changed database")
 		}
-		for _, private := range []string{student, waitlist, application, waitpay, c.ActorID, "private-student@example.test", "private-student-ref", "private-manual-ref", "private-waitlist-ref", "private-provider-1", "finance/private-export", "private-secret"} {
+		for _, private := range []string{student, waitlist, application, waitpay, c.ActorID, "private-student@example.test", "private-student-ref", "private-manual-ref", "private-waitlist-ref", "private-provider-1", "finance/private-export", "finance/private-fee-audit", "private-secret"} {
 			if strings.Contains(out.String()+diagnostics.String(), private) {
 				t.Fatal("private financial evidence leaked")
 			}
@@ -149,7 +149,40 @@ func TestFinancialEvidenceReviewCommandAgainstPostgreSQL(t *testing.T) {
 	if r.PaystackPayments != 2 || r.ManualPayments != 1 || r.InstallmentEvidenceRequired != 0 {
 		t.Fatalf("counts=%+v", r)
 	}
+	if r.FeeEvidenceValidated || r.PaymentFeesReviewed != 0 || r.PaymentFeesUnknown != 3 {
+		t.Fatal("v1 guessed zero fees")
+	}
 	run(true)
+	c.Version, d.Version = 2, 2
+	for i, fee := range []int64{150, 0, 60} {
+		d.Rows[i].FeeMinor, d.Rows[i].FeeEvidenceRef = &fee, "finance/private-fee-audit"
+	}
+	write()
+	if r := run(true); !r.FeeEvidenceValidated || r.PaymentFeesReviewed != 3 || r.PaymentFeesUnknown != 0 {
+		t.Fatal("missing fee review counts")
+	}
+	run(true)
+	for name, change := range map[string]func(){
+		"missing fee":       func() { d.Rows[0].FeeMinor = nil },
+		"missing fee audit": func() { d.Rows[1].FeeEvidenceRef = "" },
+		"negative fee":      func() { n := int64(-1); d.Rows[0].FeeMinor = &n },
+		"fee above gross":   func() { n := int64(10001); d.Rows[0].FeeMinor = &n },
+	} {
+		t.Run(name, func(t *testing.T) {
+			saved := append([]billing.LegacyPaymentEvidence(nil), d.Rows...)
+			change()
+			write()
+			run(false)
+			d.Rows = saved
+		})
+	}
+	write()
+	feeRaw, _ := os.ReadFile(evidence)
+	if err := os.WriteFile(evidence, []byte(strings.Replace(string(feeRaw), `"fee_minor":150`, `"fee_minor":151`, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run(false) // No new signed review: altered fee bytes must not be accepted.
+	write()
 	for name, change := range map[string]func(){
 		"amount": func() { d.Rows[0].AmountMinor++ }, "payer": func() { d.Rows[0].PayerEmailKey = "other@example.test" }, "currency": func() { d.Rows[0].Currency = "USD" }, "failed provider": func() { d.Rows[0].Status = "failed" }, "provider reuse": func() { d.Rows[2].ProviderTransactionID = d.Rows[0].ProviderTransactionID }, "manual unapproved": func() { d.Rows[1].Status = "pending" }, "future evidence": func() { d.Rows[0].SettledAt = c.CutoverAt.Add(time.Second) }, "duplicate source": func() { d.Rows[2] = d.Rows[0] }, "missing evidence": func() { d.Rows = d.Rows[:2] },
 	} {
