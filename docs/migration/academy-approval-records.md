@@ -10,7 +10,7 @@ now accepts top-level version 2 to explicitly authorize recording. Nested
 catalogue version remains 1. Version-1 signatures never authorize this command;
 both versions remain usable with the read-only validation command.
 
-Apply tracked migrations through 42 to an isolated `kybern_rehearsal_*` or `kybern_test_*`
+Apply tracked migrations through 43 to an isolated `kybern_rehearsal_*` or `kybern_test_*`
 target. Supply the source/target URLs and trusted review key as documented for
 preflight. The actor additionally needs `academy.legacy_approval.record`; migration
 39 creates this permission but grants it to nobody. Use the normal reviewed

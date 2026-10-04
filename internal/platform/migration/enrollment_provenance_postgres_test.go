@@ -27,3 +27,14 @@ func assertLegacyInstallmentProvenance(t *testing.T, ctx context.Context, db *pg
 		t.Fatal("installment provenance lifecycle", table, binding, immutable, want)
 	}
 }
+
+func assertAcademyInstallmentProvenance(t *testing.T, ctx context.Context, db *pgx.Conn, want bool) {
+	t.Helper()
+	var table, binding bool
+	if err := db.QueryRow(ctx, `SELECT to_regclass('academy.legacy_installment_enrollment_receipts') IS NOT NULL,to_regprocedure('academy.enforce_legacy_installment_enrollment_receipt()') IS NOT NULL`).Scan(&table, &binding); err != nil {
+		t.Fatal(err)
+	}
+	if table != want || binding != want {
+		t.Fatal("Academy installment provenance lifecycle", table, binding, want)
+	}
+}

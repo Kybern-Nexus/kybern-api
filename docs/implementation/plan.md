@@ -330,7 +330,16 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Historical Academy installment relationship validation boundary**.
+Current increment: **Historical Academy installment enrollment persistence building block**.
+PR #200 is merged. Migration 43 records immutable Academy installment/current-lock
+provenance. Internal Identity/Billing/Academy composition inserts confirmed
+installment enrollments atomically with current capacity guards and rollback;
+genuine later live payments release imported locks without rewriting initial
+proof. No signed operator apply or role/access grant is enabled. Rehearsal targets
+require clean 43 exactly; MIG-003/MIG-004 remain In Progress.
+See [Persistence contract](../migration/academy-installment-persistence.md).
+
+Previous increment: **Historical Academy installment relationship validation boundary** (PR #200, merged).
 PR #199 is merged. Academy-owned candidate validation and orchestration bind
 confirmed enrollment to the real initial-payment threshold, with explicit current
 locks for unpaid overdue rows and independent manual suspension. This is a pure

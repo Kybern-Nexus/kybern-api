@@ -111,6 +111,9 @@ func assertAcademyStorage(
 	if version >= 41 {
 		wantTables = append(wantTables, "legacy_enrollment_receipts")
 	}
+	if version >= 43 {
+		wantTables = append(wantTables, "legacy_installment_enrollment_receipts")
+	}
 	slices.Sort(wantTables)
 	if !slices.Equal(gotTables, wantTables) {
 		t.Errorf("Academy tables = %v, want %v", gotTables, wantTables)

@@ -119,6 +119,14 @@ func ImportLegacyEnrollment(ctx context.Context, tx database.Transaction, g Lega
 	if tx == nil || proof.Validate(g) != nil || !legacyEnrollmentDate(at) || at.Before(g.Enrollment.UpdatedAt) || at.Before(g.Profile.UpdatedAt) {
 		return ErrLegacyEnrollmentGraph
 	}
+	if err := insertLegacyEnrollmentRows(ctx, tx, g, at); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO academy.legacy_enrollment_receipts(application_id,enrollment_id,payment_id,payer_user_id,amount_minor,currency,paid_at,initial_digest) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8)`, g.Application.ID, g.Enrollment.ID, proof.PaymentID, proof.PayerUserID, proof.AmountMinor, proof.Currency, proof.PaidAt, proof.InitialDigest[:])
+	return legacyEnrollmentError(ctx, err)
+}
+
+func insertLegacyEnrollmentRows(ctx context.Context, tx database.Transaction, g LegacyEnrollmentGraph, at time.Time) error {
 	a := g.Application
 	var capacity, occupied int
 	if err := tx.QueryRow(ctx, `SELECT h.capacity,(SELECT count(*) FROM academy.enrollments WHERE cohort_id=h.id AND status<>'cancelled')+(SELECT count(*) FROM academy.seat_reservations WHERE cohort_id=h.id AND status='held' AND expires_at>$3) FROM academy.cohorts h JOIN academy.courses c ON c.cohort_id=h.id WHERE h.id=$1::uuid AND c.id=$2::uuid FOR UPDATE OF h`, a.CohortID, a.CourseID, at).Scan(&capacity, &occupied); err != nil {
@@ -141,8 +149,7 @@ func ImportLegacyEnrollment(ctx context.Context, tx database.Transaction, g Lega
 	if err != nil {
 		return legacyEnrollmentError(ctx, err)
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO academy.legacy_enrollment_receipts(application_id,enrollment_id,payment_id,payer_user_id,amount_minor,currency,paid_at,initial_digest) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8)`, a.ID, g.Enrollment.ID, proof.PaymentID, proof.PayerUserID, proof.AmountMinor, proof.Currency, proof.PaidAt, proof.InitialDigest[:])
-	return legacyEnrollmentError(ctx, err)
+	return nil
 }
 
 // InspectLegacyEnrollmentGraph compares original content, not replay authority.

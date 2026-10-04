@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 42})
+	}), migration.State{Version: 43})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -63,6 +63,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyStorage(t, ctx, database)
 	assertLegacyEnrollmentProvenance(t, ctx, database, true)
 	assertLegacyInstallmentProvenance(t, ctx, database, true)
+	assertAcademyInstallmentProvenance(t, ctx, database, true)
 	assertAcademyConstraints(t, ctx, database)
 	assertAcademyApplicationUniqueness(t, ctx, database, true)
 	assertAcademySelfServiceEnrollment(t, ctx, database, true)
@@ -101,7 +102,11 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
+	}), migration.State{Version: 43})
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 1,
 	}), migration.State{Version: 42})
+	assertAcademyInstallmentProvenance(t, ctx, database, false)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown, Steps: 1,
 	}), migration.State{Version: 41})
@@ -325,7 +330,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 42})
+	}), migration.State{Version: 43})
 	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)
 	assertLegacyEnrollmentProvenance(t, ctx, database, true)
 	assertLegacyInstallmentProvenance(t, ctx, database, true)

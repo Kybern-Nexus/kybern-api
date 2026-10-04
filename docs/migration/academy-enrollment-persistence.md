@@ -63,8 +63,8 @@ pre-import target snapshot for migration rollback; never delete proof or fabrica
 live reservations to force a downgrade. A failed down leaves migration-engine dirty
 state for operator investigation; do not blindly force a version.
 
-The shared rehearsal guard now requires clean version 42 exactly; 41, 43 and dirty
-42 are rejected. Operator prerequisite docs are updated while historical evidence
+The shared rehearsal guard now requires clean version 43 exactly; 42, 44 and dirty
+43 are rejected. Operator prerequisite docs are updated while historical evidence
 retains the versions originally observed. No main local database migration or V1
 write is required for the tests: they create and clean up isolated target databases.
 

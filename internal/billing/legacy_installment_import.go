@@ -135,6 +135,13 @@ func (g LegacyInstallmentGraph) Validate() error {
 }
 
 // The digest is structural provenance, not signature or replay authorization.
+func (g LegacyInstallmentGraph) InitialDigest() ([32]byte, error) {
+	if g.Validate() != nil {
+		return [32]byte{}, ErrLegacyInstallmentGraph
+	}
+	return g.digest()
+}
+
 func (g LegacyInstallmentGraph) digest() ([32]byte, error) {
 	// Dates are normalized on a copy; callers retain their original snapshots.
 	utc := func(t *time.Time) *time.Time {
