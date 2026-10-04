@@ -330,13 +330,13 @@ func TestAcademyCurriculumReviewCommandAgainstPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer engine.Close()
-	if state, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 3}); err != nil || state.Version != 38 {
+	if state, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 4}); err != nil || state.Version != 38 {
 		t.Fatalf("down %+v %v", state, err)
 	}
 	if before != fingerprint() {
 		t.Fatal("down changed live records")
 	}
-	if state, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionUp}); err != nil || state.Version != 41 {
+	if state, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionUp}); err != nil || state.Version != 42 {
 		t.Fatalf("up %+v %v", state, err)
 	}
 }

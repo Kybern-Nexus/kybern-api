@@ -258,13 +258,13 @@ func TestWorkforceRosterImportCommandAgainstPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer engine.Close()
-	if result, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 4}); err != nil || result.Version != 37 {
+	if result, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 5}); err != nil || result.Version != 37 {
 		t.Fatalf("down: %+v %v", result, err)
 	}
 	if fingerprint("workforce.members", "workforce.arm_memberships") != staffBefore {
 		t.Fatal("down removed staff")
 	}
-	if result, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionUp}); err != nil || result.Version != 41 {
+	if result, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionUp}); err != nil || result.Version != 42 {
 		t.Fatalf("up: %+v %v", result, err)
 	}
 	grant()

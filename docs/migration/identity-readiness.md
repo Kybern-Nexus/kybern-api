@@ -32,7 +32,7 @@ suspension and other operational changes. It never restores historical state.
 The actor needs the existing `identity.legacy_import.apply` permission and must
 pass the existing Identity authorization checks. No new permissions are granted.
 Version-1 review-only approvals are rejected. Targets must satisfy the normal
-name, clean schema version 41 and source/target separation guards; the ordinary
+name, clean schema version 42 and source/target separation guards; the ordinary
 local `kybern_v2` database is not an import/audit target.
 
 ## Report interpretation
