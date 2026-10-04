@@ -330,7 +330,17 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Domain-owned Billing persistence building block** (implementation and verification).
+Current increment: **Historical Academy/full-payment persistence building block**.
+PR #188 is merged; tracked migration 41 adds immutable historical settlement
+provenance without inventing live reservations or Billing events. Domain-owned
+Academy and Billing writers compose in one transaction for full-paid relationships,
+with imported Identity eligibility, exact inspection, bounded locking and rollback.
+This is an internal adapter, NOT a signed operator apply workflow. Mapping/journal
+composition, write-scope approval, installments/locks, role policy and target
+financial reconciliation remain pending; MIG-003/MIG-004 stay In Progress.
+See [Enrollment persistence contract](../migration/academy-enrollment-persistence.md).
+
+Previous increment: **Domain-owned Billing persistence building block** (PR #197, merged).
 The insert-only transactional adapter persists a fully materialized obligation,
 successful transactions, whole allocations and receipts, validates ledger-derived
 state and supports exact target-content inspection without adopting live records.
