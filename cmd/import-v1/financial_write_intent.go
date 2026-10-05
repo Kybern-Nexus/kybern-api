@@ -72,7 +72,9 @@ func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(st
 		return 2
 	}
 	var r any
-	if project {
+	if project && args[0] == "preview-academy-projection" {
+		r, err = v1import.PreviewAcademyProjection(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	} else if project {
 		r, err = v1import.PreviewFinancialProjection(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 	} else {
 		r, err = v1import.ValidateFinancialWriteIntent(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))

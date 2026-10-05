@@ -31,6 +31,7 @@ const usage = `Usage:
   import-v1 validate-financial-plan PLAN.json SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 validate-financial-write-intent INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 preview-financial-projection INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
+  import-v1 preview-academy-projection INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 validate-academy-enrollments REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-assignment-history REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
@@ -103,7 +104,7 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if len(args) > 0 && args[0] == "validate-financial-write-intent" {
 		return runFinancialWriteIntent(ctx, args, env, out, diagnostics)
 	}
-	if len(args) > 0 && args[0] == "preview-financial-projection" {
+	if len(args) > 0 && (args[0] == "preview-financial-projection" || args[0] == "preview-academy-projection") {
 		return runFinancialWriteIntentMode(ctx, args, env, out, diagnostics, true)
 	}
 	if len(args) > 0 && args[0] == "validate-financial-tuition" {

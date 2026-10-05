@@ -15,6 +15,10 @@ import (
 )
 
 func financialProjectionFixture(t *testing.T, mode string) (VerifiedFinancialWriteIntent, billing.LegacyFinancialSource, time.Time) {
+	return financialProjectionFixtureWithEnrollment(t, mode, nil)
+}
+
+func financialProjectionFixtureWithEnrollment(t *testing.T, mode string, change func(*AcademyEnrollmentDecision)) (VerifiedFinancialWriteIntent, billing.LegacyFinancialSource, time.Time) {
 	t.Helper()
 	c, e, p, pub, priv := writeIntentFixture(t)
 	c.CutoverAt = c.CutoverAt.UTC().Truncate(time.Microsecond)
@@ -113,6 +117,12 @@ func financialProjectionFixture(t *testing.T, mode string) (VerifiedFinancialWri
 	vplan, err := VerifyFinancialPlanReview(raw, ed25519.Sign(priv, raw), pub, vpay, vtu, time.Now())
 	if err != nil {
 		t.Fatal(err)
+	}
+	ec.Version = 2
+	ec.Students[0].CohortID = uuid.NewString()
+	ec.Students[0].Lifecycle = reviewedLifecycle(at)
+	if change != nil {
+		change(&ec.Students[0])
 	}
 	raw, _ = json.Marshal(ec)
 	venroll, err := VerifyAcademyEnrollmentReview(raw, ed25519.Sign(priv, raw), pub, time.Now())
