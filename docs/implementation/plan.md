@@ -330,7 +330,18 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Read-only native Billing projection**.
+Current increment: **Signed Academy lifecycle/profile review**.
+PR #204 is merged. Version-2 enrollment reviews explicitly bind the mapped cohort,
+historical application/profile and enrollment lifecycle evidence. Native Academy
+validation rejects inconsistent chronology; unresolved history remains held.
+Version 1 remains destination-only. This is read-only and does not independently
+prove payment, create Academy records or grant roles. Schema stays 43.
+Actual Academy projection must bind payment confirmation to Billing's exact
+threshold instant. Authorized apply, mappings/journal/replay, roles and
+reconciliation remain pending; MIG-003/MIG-004 stay In Progress.
+See [Lifecycle contract](../migration/academy-lifecycle-review.md).
+
+Previous increment: **Read-only native Billing projection** (PR #204, merged).
 PR #203 is merged. Reviewed version-2 fee evidence and separately signed proposal
 intent are transformed to validated native Billing payment/receipt/installment
 candidates with stable typed IDs. The preview CLI is aggregate-only and read-only;
