@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
+	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 )
 
@@ -82,6 +84,7 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		}
 	}
 	write()
+	projectionMode := false
 	// Verify signed fixture stages independently before exercising the binary.
 	read := func(i int) []byte {
 		t.Helper()
@@ -117,7 +120,8 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		t.Fatal("enrollment fixture verification", err)
 	}
 	intentRaw, _ := json.Marshal(intent)
-	if _, err := VerifyFinancialWriteIntent(intentRaw, ed25519.Sign(priv, intentRaw), key, verifiedEnrollment, verifiedPlan, time.Now()); err != nil {
+	verifiedIntent, err := VerifyFinancialWriteIntent(intentRaw, ed25519.Sign(priv, intentRaw), key, verifiedEnrollment, verifiedPlan, time.Now())
+	if err != nil {
 		t.Fatal("intent fixture verification", err)
 	}
 	fingerprint := func() string {
@@ -135,6 +139,9 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		t.Helper()
 		before := fingerprint()
 		args := append([]string{"validate-financial-write-intent"}, paths...)
+		if projectionMode {
+			args[0] = "preview-financial-projection"
+		}
 		args = append(args, planPaths...)
 		command := exec.CommandContext(ctx, binary, args...)
 		command.Env = env
@@ -158,6 +165,12 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			if json.Unmarshal(out.Bytes(), &r) != nil || !r.SignatureBindingsValidated || !r.PrerequisitesRechecked || r.ApplyEnabled || r.TargetWritten || r.FullMigrationComplete {
 				t.Fatal("incorrect read-only report")
 			}
+			if projectionMode {
+				var projection FinancialProjectionReport
+				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.ProjectionValidated || projection.PaymentGraphs != r.ProposedWrites || projection.InstallmentGraphs != r.ProposedWrites || projection.Collections != r.ProposedWrites {
+					t.Fatal("incorrect native projection counts")
+				}
+			}
 		}
 		return r
 	}
@@ -165,6 +178,55 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		t.Fatal("missing write proposal count")
 	}
 	run(true)
+	var evidenceDocument FinancialEvidenceDocument
+	if json.Unmarshal(read(4), &evidenceDocument) != nil {
+		t.Fatal("invalid evidence fixture")
+	}
+	projectionMode = true
+	if evidenceDocument.Version == 1 {
+		run(false) // Unknown fees cannot be materialized, even with write intent.
+		projectionMode = false
+	} else {
+		run(true)
+		// Prove projected native records bind to the real persistence adapter in
+		// an isolated transaction, then deliberately roll it all back. The CLI
+		// never invokes a writer and no application/import journal is invented.
+		var sourceURL string
+		for _, value := range env {
+			if strings.HasPrefix(value, "KYBERN_V1_DATABASE_URL=") {
+				sourceURL = strings.TrimPrefix(value, "KYBERN_V1_DATABASE_URL=")
+			}
+		}
+		var financialSource billing.LegacyFinancialSource
+		if _, err := inspectFinancialSource(ctx, sourceURL, intent.CutoverAt, func(s billing.LegacyFinancialSource) { financialSource = s }); err != nil {
+			t.Fatal(err)
+		}
+		graphs, err := MaterializeFinancialPayments(verifiedIntent, financialSource, time.Now().UTC().Truncate(time.Microsecond))
+		if err != nil || len(graphs) != 1 || graphs[0].Installments == nil {
+			t.Fatal("native persistence projection", err)
+		}
+		before := fingerprint()
+		rollback := errors.New("projection verification rollback")
+		err = tp.WithinTransaction(ctx, func(tx database.Transaction) error {
+			if err := billing.LockLegacyInstallments(ctx, tx); err != nil {
+				return err
+			}
+			if err := billing.ImportLegacyInstallments(ctx, tx, *graphs[0].Installments); err != nil {
+				return err
+			}
+			present, matches, err := billing.InspectLegacyInstallments(ctx, tx, *graphs[0].Installments)
+			if err != nil {
+				return err
+			}
+			if !present || !matches {
+				return errors.New("projected native content mismatch")
+			}
+			return rollback
+		})
+		if !errors.Is(err, rollback) || fingerprint() != before {
+			t.Fatal("native projection rollback failed", err)
+		}
+	}
 	intent.Students[0].ProposalSHA256 = strings.Repeat("a", 64)
 	write()
 	run(false)

@@ -34,6 +34,7 @@ func runFinancialTuitionFixture(t *testing.T, plan bool) {
 	target := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
 	sp, tp := source.OpenPool(t), target.OpenPool(t)
 	c := tuitionReviewFixture()
+	c.CutoverAt = c.CutoverAt.UTC().Truncate(time.Microsecond)
 	c.SourceDatabase = source.Name()
 	c.TargetDatabase = target.Name()
 	c.SourceRows = 1
