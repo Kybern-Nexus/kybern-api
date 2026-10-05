@@ -3,6 +3,7 @@ package database_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
@@ -36,10 +37,31 @@ func TestLockedSessionAgainstPostgreSQL(t *testing.T) {
 	if !acquired || !errors.Is(err, stop) {
 		t.Fatalf("terminated callback=%t %v", acquired, err)
 	}
-	acquired, err = other.WithAdvisoryLock(ctx, 730003, 1, func(*database.LockedSession) error { return nil })
-	if !acquired || err != nil {
-		t.Fatalf("dead backend leaked lock: %t %v", acquired, err)
+	// pg_terminate_backend signals termination; socket closure can be observed
+	// before PostgreSQL has finished releasing session locks. Check eventual
+	// cleanup within a bounded deadline, not scheduler-dependent immediacy.
+	assertReleased := func(label string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			got, err := other.WithAdvisoryLock(ctx, 730003, 1, func(*database.LockedSession) error { return nil })
+			if err != nil {
+				t.Fatalf("%s cleanup check: %v", label, err)
+			}
+			if got {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s leaked lock after cleanup deadline", label)
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("%s cleanup cancelled: %v", label, ctx.Err())
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
 	}
+	assertReleased("dead backend")
 	// Panic cleanup must also discard the physical connection, not return a
 	// session-scoped lock to an otherwise reusable connection pool.
 	func() {
@@ -50,8 +72,5 @@ func TestLockedSessionAgainstPostgreSQL(t *testing.T) {
 		}()
 		_, _ = pool.WithAdvisoryLock(ctx, 730003, 1, func(*database.LockedSession) error { panic("test") })
 	}()
-	acquired, err = other.WithAdvisoryLock(ctx, 730003, 1, func(*database.LockedSession) error { return nil })
-	if !acquired || err != nil {
-		t.Fatalf("panic leaked lock: %t %v", acquired, err)
-	}
+	assertReleased("panic")
 }

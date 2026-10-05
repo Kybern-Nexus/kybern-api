@@ -29,6 +29,11 @@
   financial CLI race tests using isolated databases; no V1 files were edited.
 - Final read-only check: main local database remains version 41, dirty=false;
   zero `kybern_test_%` databases remain. This increment ran no main migration.
+- First CI attempt passed the migration importer journeys but exposed a timing
+  assumption in the existing advisory-lock cleanup test. It now checks eventual
+  release within five seconds after backend termination/panic, retaining the
+  dead-session write rejection and competing-lock checks. Production lock code
+  is unchanged; 30 real PostgreSQL race-detector repetitions passed.
 
 ## Remaining boundary
 
