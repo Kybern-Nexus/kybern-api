@@ -91,6 +91,10 @@ and the native Billing preview accept the renewed version-2 review read-only.
 
 ## Verification
 
+The read-only [native Academy projection](academy-projection.md) now consumes
+version-2 evidence and binds it to Billing thresholds; this review alone remains
+an unconfirmed claim. Projection still grants no apply or role authority.
+
 See [completion evidence](evidence/mig-003-academy-lifecycle-review.md). MIG-003
 and MIG-004 remain In Progress. Native Academy projection, authorized atomic
 apply, provenance mappings/journal/replay, roles and reconciliation are separate

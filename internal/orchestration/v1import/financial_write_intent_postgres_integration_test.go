@@ -17,6 +17,7 @@ import (
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/legacyenrollment"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 )
 
@@ -102,6 +103,7 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 	}
 	write()
 	projectionMode := false
+	academyMode := false
 	// Verify signed fixture stages independently before exercising the binary.
 	read := func(i int) []byte {
 		t.Helper()
@@ -147,7 +149,24 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		if err := sp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(s)::text v FROM students s UNION ALL SELECT row_to_json(b)::text FROM student_billing b UNION ALL SELECT row_to_json(p)::text FROM payment_history p UNION ALL SELECT row_to_json(w)::text FROM waitlist w UNION ALL SELECT row_to_json(t)::text FROM waitlist_transactions t) s`).Scan(&a); err != nil {
 			t.Fatal(err)
 		}
-		if err := tp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(e)::text v FROM academy.applications e UNION ALL SELECT row_to_json(e)::text FROM academy.enrollments e UNION ALL SELECT row_to_json(l)::text FROM academy.enrollment_payment_locks l UNION ALL SELECT row_to_json(p)::text FROM billing.payments p UNION ALL SELECT row_to_json(t)::text FROM billing.transactions t UNION ALL SELECT row_to_json(r)::text FROM billing.receipts r UNION ALL SELECT row_to_json(r)::text FROM academy.legacy_installment_enrollment_receipts r UNION ALL SELECT row_to_json(r)::text FROM shared.legacy_id_mappings r UNION ALL SELECT row_to_json(o)::text FROM shared.outbox_events o) s`).Scan(&b); err != nil {
+		if err := tp.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (
+			SELECT row_to_json(e)::text v FROM academy.applications e
+			UNION ALL SELECT row_to_json(p)::text FROM academy.application_profiles p
+			UNION ALL SELECT row_to_json(e)::text FROM academy.enrollments e
+			UNION ALL SELECT row_to_json(r)::text FROM academy.seat_reservations r
+			UNION ALL SELECT row_to_json(l)::text FROM academy.enrollment_payment_locks l
+			UNION ALL SELECT row_to_json(r)::text FROM academy.legacy_enrollment_receipts r
+			UNION ALL SELECT row_to_json(r)::text FROM academy.legacy_installment_enrollment_receipts r
+			UNION ALL SELECT row_to_json(p)::text FROM billing.payments p
+			UNION ALL SELECT row_to_json(t)::text FROM billing.transactions t
+			UNION ALL SELECT row_to_json(r)::text FROM billing.receipts r
+			UNION ALL SELECT row_to_json(a)::text FROM billing.allocations a
+			UNION ALL SELECT row_to_json(p)::text FROM billing.installment_plans p
+			UNION ALL SELECT row_to_json(i)::text FROM billing.installments i
+			UNION ALL SELECT row_to_json(r)::text FROM billing.legacy_installment_receipts r
+			UNION ALL SELECT row_to_json(r)::text FROM auth.role_assignments r
+			UNION ALL SELECT row_to_json(r)::text FROM shared.legacy_id_mappings r
+			UNION ALL SELECT row_to_json(o)::text FROM shared.outbox_events o) s`).Scan(&b); err != nil {
 			t.Fatal(err)
 		}
 		return a + b
@@ -158,6 +177,9 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		args := append([]string{"validate-financial-write-intent"}, paths...)
 		if projectionMode {
 			args[0] = "preview-financial-projection"
+		}
+		if academyMode {
+			args[0] = "preview-academy-projection"
 		}
 		args = append(args, planPaths...)
 		command := exec.CommandContext(ctx, binary, args...)
@@ -182,7 +204,12 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			if json.Unmarshal(out.Bytes(), &r) != nil || !r.SignatureBindingsValidated || !r.PrerequisitesRechecked || r.ApplyEnabled || r.TargetWritten || r.FullMigrationComplete {
 				t.Fatal("incorrect read-only report")
 			}
-			if projectionMode {
+			if academyMode {
+				var projection AcademyProjectionReport
+				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.AcademyProjectionValidated || projection.EnrollmentGraphs != r.ProposedWrites || projection.InstallmentEnrollmentGraphs != r.ProposedWrites || projection.FullPaymentGraphs != 0 || projection.CurrentPaymentLocks != 0 {
+					t.Fatal("incorrect Academy projection counts")
+				}
+			} else if projectionMode {
 				var projection FinancialProjectionReport
 				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.ProjectionValidated || projection.PaymentGraphs != r.ProposedWrites || projection.InstallmentGraphs != r.ProposedWrites || projection.Collections != r.ProposedWrites {
 					t.Fatal("incorrect native projection counts")
@@ -202,8 +229,14 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 	projectionMode = true
 	if evidenceDocument.Version == 1 {
 		run(false) // Unknown fees cannot be materialized, even with write intent.
+		academyMode = true
+		run(false)
+		academyMode = false
 		projectionMode = false
 	} else {
+		run(true)
+		academyMode = true
+		run(true)
 		run(true)
 		// Prove projected native records bind to the real persistence adapter in
 		// an isolated transaction, then deliberately roll it all back. The CLI
@@ -243,6 +276,59 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		if !errors.Is(err, rollback) || fingerprint() != before {
 			t.Fatal("native projection rollback failed", err)
 		}
+		academyGraphs, err := MaterializeAcademyEnrollments(verifiedIntent, financialSource, time.Now().UTC().Truncate(time.Microsecond))
+		if err != nil || len(academyGraphs) != 1 || academyGraphs[0].Installments == nil {
+			t.Fatal("Academy native projection", err)
+		}
+		g := academyGraphs[0]
+		err = tp.WithinTransaction(ctx, func(tx database.Transaction) error {
+			if err := billing.LockLegacyInstallments(ctx, tx); err != nil {
+				return err
+			}
+			if err := academy.LockLegacyInstallmentEnrollments(ctx, tx); err != nil {
+				return err
+			}
+			if err := billing.ImportLegacyInstallments(ctx, tx, *g.Financial.Installments); err != nil {
+				return err
+			}
+			proof, err := legacyenrollment.InstallmentProof(*g.Installments, *g.Financial.Installments)
+			if err != nil {
+				return err
+			}
+			if err := academy.ImportLegacyInstallmentEnrollment(ctx, tx, *g.Installments, proof, time.Now().UTC().Truncate(time.Microsecond)); err != nil {
+				return err
+			}
+			present, matches, err := academy.InspectLegacyInstallmentEnrollment(ctx, tx, *g.Installments, proof)
+			if err != nil {
+				return err
+			}
+			if !present || !matches {
+				return errors.New("projected Academy native content mismatch")
+			}
+			return rollback
+		})
+		if !errors.Is(err, rollback) || fingerprint() != before {
+			t.Fatal("Academy projection rollback failed", err)
+		}
+		// A fresh, valid signature cannot override Billing's threshold instant.
+		originalBytes, originalIntent := eraw, intent
+		wrong := e
+		wrong.Students = append([]AcademyEnrollmentDecision(nil), e.Students...)
+		lifecycle := *e.Students[0].Lifecycle
+		lifecycle.PaymentConfirmedAt = lifecycle.PaymentConfirmedAt.Add(time.Second)
+		lifecycle.EnrollmentCreatedAt, lifecycle.ActivatedAt = lifecycle.PaymentConfirmedAt, lifecycle.PaymentConfirmedAt
+		wrong.Students[0].Lifecycle = &lifecycle
+		eraw, _ = json.Marshal(wrong)
+		intent.EnrollmentReviewSHA256 = sha(eraw)
+		intent.Students = append([]FinancialWriteDecision(nil), originalIntent.Students...)
+		intent.Students[0].ProposalSHA256, err = FinancialWriteProposalDigest(intent.EnrollmentReviewSHA256, intent.FinancialPlanSHA256, c.Students[0].SourceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write()
+		run(false)
+		eraw, intent = originalBytes, originalIntent
+		write()
 	}
 	intent.Students[0].ProposalSHA256 = strings.Repeat("a", 64)
 	write()
