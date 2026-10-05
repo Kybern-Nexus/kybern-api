@@ -55,6 +55,23 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 	for _, held := range c.Students[1:] {
 		e.Students = append(e.Students, AcademyEnrollmentDecision{SourceID: held.SourceID, Disposition: "hold", HoldReason: "source_state_unresolved", EvidenceRef: "migration/held-enrollment"})
 	}
+	// Renewed fee bundles also exercise the explicitly reviewed Academy lifecycle
+	// through the actual signed intent/native Billing preview compatibility path.
+	feeBytes, err := os.ReadFile(planPaths[4])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var feeDocument FinancialEvidenceDocument
+	if json.Unmarshal(feeBytes, &feeDocument) != nil {
+		t.Fatal("invalid fee fixture")
+	}
+	if feeDocument.Version == 2 {
+		e.Version = 2
+		if err := tp.QueryRow(ctx, `SELECT cohort_id::text FROM academy.courses WHERE id=$1::uuid`, e.Students[0].CourseID).Scan(&e.Students[0].CohortID); err != nil {
+			t.Fatal(err)
+		}
+		e.Students[0].Lifecycle = reviewedLifecycle(*p.InstallmentDecisions[0].Plan.ActivatedAt)
+	}
 	eraw, _ := json.Marshal(e)
 	rawPlan, err := os.ReadFile(planPaths[0])
 	if err != nil {

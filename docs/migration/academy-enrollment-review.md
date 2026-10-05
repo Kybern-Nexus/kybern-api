@@ -17,6 +17,11 @@ through the existing API.
 
 ## Contract
 
+This section documents version 1 (destination-only). The same command also
+accepts the explicitly signed [version-2 lifecycle/profile contract](academy-lifecycle-review.md).
+Version 1 cannot contain the new fields, even as null, and is never silently
+upgraded. Neither version authorizes writes or independently confirms payment.
+
 Use the existing common `Config` fields: `version: 1`,
 `scope: "academy_enrollment_review"`, a new `run_id`, `namespace`, current
 `actor_id`, the pinned `source_commit` and `migration_tree`, the exact source and
