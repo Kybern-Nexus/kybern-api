@@ -13,6 +13,10 @@ import (
 )
 
 func runFinancialWriteIntent(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	return runFinancialWriteIntentMode(ctx, args, env, out, diagnostics, false)
+}
+
+func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer, project bool) int {
 	if len(args) != 12 {
 		fmt.Fprint(diagnostics, usage)
 		return 2
@@ -67,7 +71,12 @@ func runFinancialWriteIntent(ctx context.Context, args []string, env func(string
 		fmt.Fprintln(diagnostics, err)
 		return 2
 	}
-	r, err := v1import.ValidateFinancialWriteIntent(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	var r any
+	if project {
+		r, err = v1import.PreviewFinancialProjection(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	} else {
+		r, err = v1import.ValidateFinancialWriteIntent(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	}
 	if json.NewEncoder(out).Encode(r) != nil {
 		return 1
 	}

@@ -330,7 +330,16 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Explicit historical payment-fee evidence**.
+Current increment: **Read-only native Billing projection**.
+PR #203 is merged. Reviewed version-2 fee evidence and separately signed proposal
+intent are transformed to validated native Billing payment/receipt/installment
+candidates with stable typed IDs. The preview CLI is aggregate-only and read-only;
+reserved application identities do not create Academy records. Schema stays 43.
+Academy lifecycle transformation, authorized apply, mappings/journal/replay, roles
+and reconciliation remain pending; MIG-003/MIG-004 stay In Progress.
+See [Projection contract](../migration/financial-projection.md).
+
+Previous increment: **Explicit historical payment-fee evidence** (PR #203, merged).
 PR #202 is merged. Version-2 signed payment/evidence review requires an explicit
 integer fee and restricted audit reference for every collection, including
 manual/zero fees. Version 1 remains read-only with unknown fees; gross student
