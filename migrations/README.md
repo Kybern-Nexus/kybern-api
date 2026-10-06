@@ -3,6 +3,11 @@
 Migrations are applied only by the dedicated `cmd/migrate` process. The API and
 worker must never run migrations automatically during startup.
 
+Migration 44 adds `academy.legacy_enrollment.apply` with no automatic role grants.
+Rollback removes the key and its explicit role assignments; re-up does not
+restore assignments. The reviewed rehearsal tools require clean schema 44.
+See [signed apply-approval boundary](../docs/migration/academy-apply-approval.md).
+
 The SQL files are embedded into the executable at build time, so the deployed
 binary and its migrations are one immutable artifact. Run `cmd/migrate up` for
 all pending migrations, `cmd/migrate up N` for a bounded rollout,

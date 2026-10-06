@@ -19,6 +19,11 @@ func financialProjectionFixture(t *testing.T, mode string) (VerifiedFinancialWri
 }
 
 func financialProjectionFixtureWithEnrollment(t *testing.T, mode string, change func(*AcademyEnrollmentDecision)) (VerifiedFinancialWriteIntent, billing.LegacyFinancialSource, time.Time) {
+	v, s, at, _ := financialProjectionSignedFixture(t, mode, change)
+	return v, s, at
+}
+
+func financialProjectionSignedFixture(t *testing.T, mode string, change func(*AcademyEnrollmentDecision)) (VerifiedFinancialWriteIntent, billing.LegacyFinancialSource, time.Time, ed25519.PrivateKey) {
 	t.Helper()
 	c, e, p, pub, priv := writeIntentFixture(t)
 	c.CutoverAt = c.CutoverAt.UTC().Truncate(time.Microsecond)
@@ -144,7 +149,7 @@ func financialProjectionFixtureWithEnrollment(t *testing.T, mode string, change 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return v, source, time.Now().UTC().Truncate(time.Microsecond)
+	return v, source, time.Now().UTC().Truncate(time.Microsecond), priv
 }
 
 func TestFinancialProjection(t *testing.T) {
