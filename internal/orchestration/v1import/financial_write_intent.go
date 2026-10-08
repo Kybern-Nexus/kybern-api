@@ -29,10 +29,11 @@ type FinancialWriteDecision struct {
 	EvidenceRef     string `json:"evidence_ref"`
 }
 type VerifiedFinancialWriteIntent struct {
-	config     FinancialWriteIntent
-	enrollment VerifiedAcademyEnrollmentReview
-	plan       VerifiedFinancialPlanReview
-	verified   bool
+	config       FinancialWriteIntent
+	enrollment   VerifiedAcademyEnrollmentReview
+	plan         VerifiedFinancialPlanReview
+	verified     bool
+	reviewSHA256 string
 }
 
 func (FinancialWriteIntent) Format(s fmt.State, _ rune) {
@@ -65,7 +66,8 @@ func VerifyFinancialWriteIntent(raw, sig []byte, key ed25519.PublicKey, e Verifi
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	v := VerifiedFinancialWriteIntent{enrollment: e, plan: p, verified: true}
+	digest := sha256.Sum256(raw)
+	v := VerifiedFinancialWriteIntent{enrollment: e, plan: p, verified: true, reviewSHA256: hex.EncodeToString(digest[:])}
 	if d.Decode(&v.config) != nil || d.Decode(new(any)) != io.EOF || v.validate(now) != nil {
 		return VerifiedFinancialWriteIntent{}, ErrConfig
 	}

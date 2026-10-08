@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 43})
+	}), migration.State{Version: 44})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -64,6 +64,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertLegacyEnrollmentProvenance(t, ctx, database, true)
 	assertLegacyInstallmentProvenance(t, ctx, database, true)
 	assertAcademyInstallmentProvenance(t, ctx, database, true)
+	assertAcademyApplyPermission(t, ctx, database, true)
 	assertAcademyConstraints(t, ctx, database)
 	assertAcademyApplicationUniqueness(t, ctx, database, true)
 	assertAcademySelfServiceEnrollment(t, ctx, database, true)
@@ -102,7 +103,15 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
+	}), migration.State{Version: 44})
+	// Rollback must remove explicit operator assignments as well as the key.
+	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM (SELECT id FROM auth.roles ORDER BY id LIMIT 1) r,auth.permissions p WHERE p.permission_key='academy.legacy_enrollment.apply'`); err != nil {
+		t.Fatal(err)
+	}
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 1,
 	}), migration.State{Version: 43})
+	assertAcademyApplyPermission(t, ctx, database, false)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown, Steps: 1,
 	}), migration.State{Version: 42})
@@ -330,7 +339,8 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 43})
+	}), migration.State{Version: 44})
+	assertAcademyApplyPermission(t, ctx, database, true)
 	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)
 	assertLegacyEnrollmentProvenance(t, ctx, database, true)
 	assertLegacyInstallmentProvenance(t, ctx, database, true)

@@ -104,6 +104,8 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 	write()
 	projectionMode := false
 	academyMode := false
+	applyMode := false
+	applyPaths := []string{filepath.Join(dir, "apply.json"), filepath.Join(dir, "apply.sig")}
 	// Verify signed fixture stages independently before exercising the binary.
 	read := func(i int) []byte {
 		t.Helper()
@@ -165,6 +167,7 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			UNION ALL SELECT row_to_json(i)::text FROM billing.installments i
 			UNION ALL SELECT row_to_json(r)::text FROM billing.legacy_installment_receipts r
 			UNION ALL SELECT row_to_json(r)::text FROM auth.role_assignments r
+			UNION ALL SELECT row_to_json(r)::text FROM auth.role_permissions r
 			UNION ALL SELECT row_to_json(r)::text FROM shared.legacy_id_mappings r
 			UNION ALL SELECT row_to_json(o)::text FROM shared.outbox_events o) s`).Scan(&b); err != nil {
 			t.Fatal(err)
@@ -180,6 +183,10 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		}
 		if academyMode {
 			args[0] = "preview-academy-projection"
+		}
+		if applyMode {
+			args = append([]string{"validate-academy-apply-approval"}, applyPaths...)
+			args = append(args, paths...)
 		}
 		args = append(args, planPaths...)
 		command := exec.CommandContext(ctx, binary, args...)
@@ -204,7 +211,12 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			if json.Unmarshal(out.Bytes(), &r) != nil || !r.SignatureBindingsValidated || !r.PrerequisitesRechecked || r.ApplyEnabled || r.TargetWritten || r.FullMigrationComplete {
 				t.Fatal("incorrect read-only report")
 			}
-			if academyMode {
+			if applyMode {
+				var approval AcademyApplyApprovalReport
+				if json.Unmarshal(out.Bytes(), &approval) != nil || !approval.ApplyApprovalValidated || !approval.DedicatedPermissionVerified || !approval.AcademyProjectionValidated || approval.EnrollmentGraphs != r.ProposedWrites || approval.Status != "academy_apply_approval_validated_read_only" {
+					t.Fatal("incorrect read-only apply approval")
+				}
+			} else if academyMode {
 				var projection AcademyProjectionReport
 				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.AcademyProjectionValidated || projection.EnrollmentGraphs != r.ProposedWrites || projection.InstallmentEnrollmentGraphs != r.ProposedWrites || projection.FullPaymentGraphs != 0 || projection.CurrentPaymentLocks != 0 {
 					t.Fatal("incorrect Academy projection counts")
@@ -329,6 +341,47 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		run(false)
 		eraw, intent = originalBytes, originalIntent
 		write()
+		approval := academyApplyConfig(verifiedIntent)
+		approvalRaw, _ := json.Marshal(approval)
+		for i, data := range [][]byte{approvalRaw, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, approvalRaw)))} {
+			if err := os.WriteFile(applyPaths[i], data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var existingGrants int
+		if err := tp.QueryRow(ctx, `SELECT count(*) FROM auth.role_permissions rp JOIN auth.permissions p ON p.id=rp.permission_id WHERE p.permission_key=$1`, PermissionApplyAcademyImport).Scan(&existingGrants); err != nil || existingGrants != 0 {
+			t.Fatal("apply permission automatically granted", err)
+		}
+		grantApply := func() {
+			t.Helper()
+			if _, err := tp.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM auth.roles r,auth.permissions p WHERE r.role_key='migration.reviewer' AND p.permission_key=$1`, PermissionApplyAcademyImport); err != nil {
+				t.Fatal(err)
+			}
+		}
+		revokeApply := func() {
+			t.Helper()
+			if _, err := tp.Exec(ctx, `DELETE FROM auth.role_permissions rp USING auth.permissions p WHERE rp.permission_id=p.id AND p.permission_key=$1`, PermissionApplyAcademyImport); err != nil {
+				t.Fatal(err)
+			}
+		}
+		applyMode = true
+		run(false) // General Identity/Academy review authority is insufficient.
+		grantApply()
+		run(true)
+		run(true)
+		revokeApply()
+		run(false) // Current authorization, never cached signature authority.
+		grantApply()
+		if err := os.WriteFile(applyPaths[0], append(approvalRaw, ' '), 0600); err != nil {
+			t.Fatal(err)
+		}
+		run(false)
+		if err := os.WriteFile(applyPaths[0], approvalRaw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		run(true)
+		revokeApply()
+		applyMode = false
 	}
 	intent.Students[0].ProposalSHA256 = strings.Repeat("a", 64)
 	write()

@@ -330,7 +330,16 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Read-only native Academy enrollment projection**.
+Current increment: **Explicit signed Academy apply approval and permission**.
+PR #206 is merged. A separately signed scope binds exact proposal bytes and
+transformation policy. Migration 44 adds dedicated apply permission with no
+automatic grants; its aggregate-only validator rechecks native projection and
+current permission read-only. Old reviews/proposals are never promoted to write
+authority. Target pin advances to clean schema 44; no main local migration or V1
+edits. Actual writer/journal/replay, roles and reconciliation remain pending;
+MIG-003/MIG-004 stay In Progress. See [contract](../migration/academy-apply-approval.md).
+
+Previous increment: **Read-only native Academy enrollment projection** (PR #206, merged).
 PR #205 is merged. Version-2 lifecycle/profile evidence produces stable native
 Academy candidates bound to Billing's exact full/initial payment threshold.
 Manual suspension/disqualification remains independent of current installment
