@@ -28,10 +28,12 @@ type FinancialPlanReview struct {
 	ReceiptDecisions     []billing.LegacyReceiptDecision     `json:"receipt_decisions,omitempty"`
 }
 type VerifiedFinancialPlanReview struct {
-	config   FinancialPlanReview
-	payments VerifiedFinancialEvidenceReview
-	tuition  VerifiedFinancialTuitionReview
-	verified bool
+	config          FinancialPlanReview
+	payments        VerifiedFinancialEvidenceReview
+	tuition         VerifiedFinancialTuitionReview
+	verified        bool
+	reviewKeySHA256 [32]byte
+	reviewSHA256    string
 }
 
 func sameFinancialSnapshot(a, b Config) bool {
@@ -45,7 +47,8 @@ func VerifyFinancialPlanReview(raw, signature []byte, key ed25519.PublicKey, p V
 	var c FinancialPlanReview
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	v := VerifiedFinancialPlanReview{payments: p, tuition: t, verified: true}
+	digest := sha256.Sum256(raw)
+	v := VerifiedFinancialPlanReview{payments: p, tuition: t, verified: true, reviewKeySHA256: sha256.Sum256(key), reviewSHA256: hex.EncodeToString(digest[:])}
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF {
 		return VerifiedFinancialPlanReview{}, ErrConfig
 	}

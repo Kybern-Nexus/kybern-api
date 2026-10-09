@@ -29,6 +29,10 @@ const usage = `Usage:
   import-v1 validate-financial-evidence REVIEW.json SIGNATURE.base64 EVIDENCE.json
   import-v1 validate-financial-tuition REVIEW.json SIGNATURE.base64
   import-v1 validate-financial-plan PLAN.json SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
+  import-v1 validate-financial-write-intent INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
+  import-v1 preview-financial-projection INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
+  import-v1 preview-academy-projection INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
+  import-v1 validate-academy-apply-approval APPROVAL.json APPROVAL_SIGNATURE.base64 INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 validate-academy-enrollments REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-assignment-history REVIEW.json SIGNATURE.base64
   import-v1 validate-academy-catalogue REVIEW.json SIGNATURE.base64
@@ -97,6 +101,12 @@ func main() {
 func run(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
 	if len(args) > 0 && args[0] == "validate-financial-plan" {
 		return runFinancialPlan(ctx, args, env, out, diagnostics)
+	}
+	if len(args) > 0 && (args[0] == "validate-financial-write-intent" || args[0] == "validate-academy-apply-approval") {
+		return runFinancialWriteIntent(ctx, args, env, out, diagnostics)
+	}
+	if len(args) > 0 && (args[0] == "preview-financial-projection" || args[0] == "preview-academy-projection") {
+		return runFinancialWriteIntentMode(ctx, args, env, out, diagnostics, true)
 	}
 	if len(args) > 0 && args[0] == "validate-financial-tuition" {
 		return runFinancialTuition(ctx, args, env, out, diagnostics)

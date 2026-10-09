@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -26,18 +29,32 @@ type AcademyEnrollmentReview struct {
 // Candidate is a proposed destination, not approval of payment or live access.
 // Hold records an unresolved student without inventing a destination or state.
 type AcademyEnrollmentDecision struct {
-	SourceID    string                   `json:"source_id"`
-	EvidenceRef string                   `json:"evidence_ref"`
-	Disposition string                   `json:"disposition"`
-	HoldReason  string                   `json:"hold_reason,omitempty"`
-	UserID      string                   `json:"user_id,omitempty"`
-	CourseID    string                   `json:"course_id,omitempty"`
-	Status      academy.EnrollmentStatus `json:"status,omitempty"`
+	SourceID    string                      `json:"source_id"`
+	EvidenceRef string                      `json:"evidence_ref"`
+	Disposition string                      `json:"disposition"`
+	HoldReason  string                      `json:"hold_reason,omitempty"`
+	UserID      string                      `json:"user_id,omitempty"`
+	CourseID    string                      `json:"course_id,omitempty"`
+	Status      academy.EnrollmentStatus    `json:"status,omitempty"`
+	CohortID    string                      `json:"cohort_id,omitempty"`
+	Lifecycle   *AcademyEnrollmentLifecycle `json:"lifecycle,omitempty"`
+}
+
+func (AcademyEnrollmentReview) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "[REDACTED ACADEMY ENROLLMENT REVIEW]")
+}
+func (AcademyEnrollmentDecision) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "[REDACTED ACADEMY ENROLLMENT DECISION]")
+}
+func (VerifiedAcademyEnrollmentReview) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "[REDACTED VERIFIED ACADEMY ENROLLMENT REVIEW]")
 }
 
 type VerifiedAcademyEnrollmentReview struct {
-	config   AcademyEnrollmentReview
-	verified bool
+	config          AcademyEnrollmentReview
+	verified        bool
+	reviewKeySHA256 [32]byte
+	reviewSHA256    string
 }
 
 func VerifyAcademyEnrollmentReview(raw, signature []byte, key ed25519.PublicKey, now time.Time) (VerifiedAcademyEnrollmentReview, error) {
@@ -50,13 +67,30 @@ func VerifyAcademyEnrollmentReview(raw, signature []byte, key ed25519.PublicKey,
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || c.validate(now) != nil {
 		return VerifiedAcademyEnrollmentReview{}, ErrConfig
 	}
-	return VerifiedAcademyEnrollmentReview{config: c, verified: true}, nil
+	if c.Version == 1 {
+		var fields struct {
+			Students []map[string]json.RawMessage `json:"students"`
+		}
+		if json.Unmarshal(raw, &fields) != nil {
+			return VerifiedAcademyEnrollmentReview{}, ErrConfig
+		}
+		for _, row := range fields.Students {
+			for _, key := range []string{"cohort_id", "lifecycle"} {
+				if _, ok := row[key]; ok {
+					return VerifiedAcademyEnrollmentReview{}, ErrConfig
+				}
+			}
+		}
+	}
+	digest := sha256.Sum256(raw)
+	return VerifiedAcademyEnrollmentReview{config: c, verified: true, reviewKeySHA256: sha256.Sum256(key), reviewSHA256: hex.EncodeToString(digest[:])}, nil
 }
 
 func (c AcademyEnrollmentReview) validate(now time.Time) error {
 	b := c.Config
 	b.Scope = Scope
-	if b.validate(now) != nil || c.Scope != AcademyEnrollmentReviewScope || c.Version != 1 || c.BatchSize != 0 || c.CutoverAt.After(now) || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || len(c.Students) < 1 || len(c.Students) > 10000 || int64(len(c.Students)) != c.SourceRows {
+	b.Version = 1 // Review versions are independent of shared import batching.
+	if b.validate(now) != nil || c.Scope != AcademyEnrollmentReviewScope || (c.Version != 1 && c.Version != 2) || c.BatchSize != 0 || c.CutoverAt.After(now) || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || len(c.Students) < 1 || len(c.Students) > 10000 || int64(len(c.Students)) != c.SourceRows {
 		return ErrConfig
 	}
 	seen, destinations := map[string]bool{}, map[string]bool{}
@@ -70,13 +104,20 @@ func (c AcademyEnrollmentReview) validate(now time.Time) error {
 			if !canonicalUUID(v.UserID) || !canonicalUUID(v.CourseID) || v.HoldReason != "" || (v.Status != academy.EnrollmentStatusActive && v.Status != academy.EnrollmentStatusSuspended && v.Status != academy.EnrollmentStatusDisqualified) {
 				return ErrConfig
 			}
+			if c.Version == 1 {
+				if v.CohortID != "" || v.Lifecycle != nil {
+					return ErrConfig
+				}
+			} else if !canonicalUUID(v.CohortID) || validateAcademyLifecycle(v, c.CutoverAt) != nil {
+				return ErrConfig
+			}
 			key := v.UserID + ":" + v.CourseID
 			if destinations[key] {
 				return ErrConfig
 			}
 			destinations[key] = true
 		case "hold":
-			if v.UserID != "" || v.CourseID != "" || v.Status != "" {
+			if v.UserID != "" || v.CourseID != "" || v.Status != "" || v.CohortID != "" || v.Lifecycle != nil {
 				return ErrConfig
 			}
 			switch v.HoldReason {
@@ -104,6 +145,7 @@ type AcademyEnrollmentReviewReport struct {
 	FinancialReviewRequired    int              `json:"financial_review_required"`
 	SourceReasons              map[string]int64 `json:"source_reasons"`
 	ReviewValidated            bool             `json:"review_validated"`
+	LifecycleEvidenceReviewed  int              `json:"lifecycle_evidence_reviewed"`
 	EnrollmentImportReady      bool             `json:"enrollment_import_ready"`
 	BillingReconciled          bool             `json:"billing_reconciled"`
 	StudentRolesAssigned       bool             `json:"student_roles_assigned"`
@@ -182,6 +224,9 @@ func ValidateAcademyEnrollmentReview(ctx context.Context, v VerifiedAcademyEnrol
 			if cohort.CreatedByRunID != course.CreatedByRunID {
 				return ErrTarget
 			}
+			if c.Version == 2 && cohort.TargetID != decision.CohortID {
+				return ErrTarget
+			}
 			imported, activation, e := identity.InspectLegacySubject(ctx, tx, identity.UserID(decision.UserID))
 			if e != nil {
 				return ErrUnavailable
@@ -216,6 +261,9 @@ func ValidateAcademyEnrollmentReview(ctx context.Context, v VerifiedAcademyEnrol
 			continue
 		}
 		r.Candidates++
+		if c.Version == 2 {
+			r.LifecycleEvidenceReviewed++
+		}
 		switch decision.Status {
 		case academy.EnrollmentStatusActive:
 			r.Active++

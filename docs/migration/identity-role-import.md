@@ -17,7 +17,7 @@ This migration exception is not self-registration for new instructors.
 1. Complete the [principal import](identity-principal-import.md) against the
    pinned read-only V1 snapshot (migration 32). Every original principal receipt
    and canonical/alias mapping is rechecked; missing prerequisites are not repaired.
-2. Use an isolated migration-40 target named `kybern_rehearsal_*` or
+2. Use an isolated migration-43 target named `kybern_rehearsal_*` or
    `kybern_test_*`, different from the source. Ordinary `kybern_v2` and production
    targets are rejected. Preserve trusted snapshot provenance and the separately
    managed Ed25519 review key described in the [runner contract](import-runner.md).

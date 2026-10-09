@@ -353,3 +353,22 @@ ports, preserving exclusive schema ownership and later service extraction.
 - ACY-008: implemented installment schedules, overdue access policy,
   permissioned manual settlements, and learner reconciliation projections.
 - Later Billing work: refunds, reversals, disputes, and accounting exports.
+
+## Historical installment persistence (MIG-003 building block)
+
+Migration 42 separates historical activation causation from a real live payment
+event. Billing owns immutable `legacy_installment_receipts`, with exact plan/payment
+binding, original activation instant, snapshot time and initial graph digest. There
+are no cross-domain foreign keys or queries. Live activated plans still require
+their real event unless exact historical activation proof exists; imports never
+substitute a journal/transaction UUID as an event.
+
+A pending imported plan can later activate from a genuine live event, retaining
+its pending initial receipt. A historically activated plan cannot replace its
+original activation with an invented event or different instant. Later collections
+and completion remain possible. Internal domain adapters preserve explicit uneven
+schedule amounts, dates and ledger-derived state rather than applying today's
+equal-split constructor. Signed authority, Academy locks, mappings/journal and
+financial reconciliation remain orchestration work, not capabilities of this
+adapter. Empty down/up is supported; populated downgrade requires restoring the
+pre-import target snapshot. See [the contract](../migration/billing-installment-persistence.md).

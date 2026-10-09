@@ -56,6 +56,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		eraw, _ := json.Marshal(evidence)
 		p := FinancialEvidenceReview{Config: c.Config, ReviewedAt: c.ReviewedAt, EvidenceSHA256: sha(eraw)}
 		p.Scope = FinancialEvidenceScope
+		p.Version = evidence.Version
 		praw, _ := json.Marshal(p)
 		traw, _ := json.Marshal(c)
 		plan.PaymentReviewSHA256 = sha(praw)
@@ -166,7 +167,16 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	if r := run(true); !r.ReceiptReviewValidated || r.HistoricalReceipts != 1 {
 		t.Fatalf("missing receipt review %+v", r)
 	}
+	testFinancialWriteIntentCLI(t, c, plan, binary, env, paths, priv, sp, tp)
 	run(true)
+	// Fee evidence changes exact prerequisite bytes: renew the review, plan and
+	// independently signed intent, never mutate an existing approval in place.
+	evidence.Version = 2
+	fee := int64(150)
+	evidence.Rows[0].FeeMinor, evidence.Rows[0].FeeEvidenceRef = &fee, "finance/provider-fee"
+	write()
+	run(true)
+	testFinancialWriteIntentCLI(t, c, plan, binary, env, paths, priv, sp, tp)
 	plan.ReceiptDecisions[0].AmountMinor++
 	write()
 	run(false)
@@ -299,7 +309,8 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		plan.SourceSHA256 = c.SourceSHA256
 	}
 	refresh()
-	evidence.Rows = append(evidence.Rows, billing.LegacyPaymentEvidence{SourceTable: "waitlist_transactions", SourceID: waitpay, Kind: "paystack", Reference: "private-deposit-ref", AmountMinor: 4000, Currency: billing.CurrencyNGN, PayerEmailKey: "private-student@example.test", SettledAt: created, Status: "success", ProviderTransactionID: "private-provider-2", EvidenceRef: "finance/deposit"})
+	waitlistFee := int64(60)
+	evidence.Rows = append(evidence.Rows, billing.LegacyPaymentEvidence{SourceTable: "waitlist_transactions", SourceID: waitpay, Kind: "paystack", Reference: "private-deposit-ref", AmountMinor: 4000, Currency: billing.CurrencyNGN, PayerEmailKey: "private-student@example.test", SettledAt: created, Status: "success", ProviderTransactionID: "private-provider-2", EvidenceRef: "finance/deposit", FeeMinor: &waitlistFee, FeeEvidenceRef: "finance/waitlist-fee"})
 	plan.Allocations = append(plan.Allocations, billing.LegacyAllocationProposal{SourceTable: "waitlist_transactions", SourceID: waitpay, Disposition: "hold", HoldReason: "destination_unresolved", EvidenceRef: "finance/held"})
 	write()
 	if r := run(true); r.HeldPayments != 1 {

@@ -36,8 +36,10 @@ through a narrow permission-evaluation port; Academy does not query `auth`
 tables or create cross-schema user foreign keys.
 
 Billing remains the only financial source of truth. Academy contains no payment
-amount, transaction, gateway reference, webhook receipt, or Paystack state. A
-later use case consumes a verified Billing event and activates enrollment.
+ledger, transactions, gateway references, webhook receipts or Paystack state. Live
+enrollment consumes verified Billing causation. Historical import receipts retain
+an immutable settlement assertion for audit (including amount/currency), not a
+second balance or a source of current payment state.
 
 ## Cohorts
 
@@ -667,7 +669,7 @@ Academy.
 ### Instructor administration
 
 `academy.instructor.administer` authorizes the private admin directory and
-instructor-access removal. Migration 43 grants it to `platform.admin` only.
+instructor-access removal. Migration 47 grants it to `platform.admin` only.
 The directory exposes Identity email and status only to this explicit permission;
 it includes identities with instructor-role history, not unaccepted invitations.
 Staffing mutations additionally require `academy.course.administer`.
@@ -686,3 +688,29 @@ The instructor-admin orchestration records actor, subject, operation, and reason
 in the transactional outbox. Existing sessions do not gain new access: each
 protected operation continues to check current Identity permissions. Removing
 instructor access is not Identity account deletion or staff-employment termination.
+
+## Historical enrollment causation (MIG-003 building block)
+
+Tracked migration 41 distinguishes live checkout causation from imported historical
+full settlement. `academy.legacy_enrollment_receipts` is immutable Academy-owned
+provenance, referencing an exact confirmed application/enrollment and recording a
+Billing assertion (payment/payer/amount/currency/paid instant) and initial graph
+digest. Cross-domain Billing/Identity references remain opaque; Academy performs
+no cross-schema queries or foreign keys for them.
+
+The internal `legacyenrollment` orchestration composes domain-owned writes in one
+caller-owned transaction, Billing before Academy, after imported Identity checks.
+Full-payment graph validation and deferred Academy constraints enforce the
+relationship; later enrollment lifecycle changes do not rewrite its initial cause.
+Receipt-specific checks address affected applications rather than rescanning all
+historical receipts on every live lifecycle update.
+
+Live confirmation still needs a real confirmed reservation/Billing event. Imports
+create neither fake reservations/events nor access grants/notifications. This
+adapter does not verify signed operator intent or authorize replay: the future
+import coordinator must bind trusted evidence, stable mappings and immutable
+journal provenance before exposure. Installments remain unsupported here.
+
+Empty schema down/up is reversible; populated provenance must not be discarded.
+Rollback after imports requires the reviewed pre-import target snapshot. See
+[the detailed contract](../migration/academy-enrollment-persistence.md).

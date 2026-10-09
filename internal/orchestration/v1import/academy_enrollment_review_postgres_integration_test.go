@@ -198,7 +198,23 @@ func TestAcademyEnrollmentReviewCommandAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("bad report %+v", r)
 	}
 	run(true)
+	if r.LifecycleEvidenceReviewed != 0 {
+		t.Fatal("v1 gained lifecycle evidence")
+	}
+	c.Version = 2
+	c.Students[0].CohortID = lookup("cohorts", "1", "academy.cohorts")
+	c.Students[0].Lifecycle = reviewedLifecycle(created)
+	if r = run(true); r.LifecycleEvidenceReviewed != 1 || r.EnrollmentImportReady || r.BillingReconciled || r.TargetWritten {
+		t.Fatal("incorrect lifecycle readiness")
+	}
+	run(true)
 	original := c.Students[0]
+	c.Students[0].CohortID = uuid.NewString()
+	run(false)
+	c.Students[0] = original
+	c.Students[0].Lifecycle = nil
+	run(false)
+	c.Students[0] = original
 	c.Students[0].UserID = owner
 	run(false)
 	c.Students[0] = original
@@ -213,6 +229,10 @@ func TestAcademyEnrollmentReviewCommandAgainstPostgreSQL(t *testing.T) {
 	refresh()
 	run(false)
 	c.Students[0].Status = academy.EnrollmentStatusSuspended
+	c.Students[0].Lifecycle = reviewedLifecycle(created)
+	suspendedAt := created.Add(time.Second)
+	c.Students[0].Lifecycle.SuspendedAt = &suspendedAt
+	c.Students[0].Lifecycle.ReasonCode = "historical_administrative_suspension"
 	if r = run(true); r.Suspended != 1 {
 		t.Fatal("manual lock omitted")
 	}

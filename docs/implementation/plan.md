@@ -330,7 +330,96 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Domain-owned Billing persistence building block** (implementation and verification).
+Current increment: **Explicit signed Academy apply approval and permission**.
+PR #206 is merged. A separately signed scope binds exact proposal bytes and
+transformation policy. Migration 44 adds dedicated apply permission with no
+automatic grants; its aggregate-only validator rechecks native projection and
+current permission read-only. Old reviews/proposals are never promoted to write
+authority. Target pin advances to clean schema 44; no main local migration or V1
+edits. Actual writer/journal/replay, roles and reconciliation remain pending;
+MIG-003/MIG-004 stay In Progress. See [contract](../migration/academy-apply-approval.md).
+
+Previous increment: **Read-only native Academy enrollment projection** (PR #206, merged).
+PR #205 is merged. Version-2 lifecycle/profile evidence produces stable native
+Academy candidates bound to Billing's exact full/initial payment threshold.
+Manual suspension/disqualification remains independent of current installment
+payment locks. The new aggregate-only preview is read-only, preserving holds;
+no roles, journal/replay, schema/HTTP changes or actual import are enabled.
+Authorized apply, provenance and reconciliation remain pending; MIG-003/MIG-004
+stay In Progress. See [Projection contract](../migration/academy-projection.md).
+
+Previous increment: **Signed Academy lifecycle/profile review** (PR #205, merged).
+PR #204 is merged. Version-2 enrollment reviews explicitly bind the mapped cohort,
+historical application/profile and enrollment lifecycle evidence. Native Academy
+validation rejects inconsistent chronology; unresolved history remains held.
+Version 1 remains destination-only. This is read-only and does not independently
+prove payment, create Academy records or grant roles. Schema stays 43.
+Actual Academy projection must bind payment confirmation to Billing's exact
+threshold instant. Authorized apply, mappings/journal/replay, roles and
+reconciliation remain pending; MIG-003/MIG-004 stay In Progress.
+See [Lifecycle contract](../migration/academy-lifecycle-review.md).
+
+Previous increment: **Read-only native Billing projection** (PR #204, merged).
+PR #203 is merged. Reviewed version-2 fee evidence and separately signed proposal
+intent are transformed to validated native Billing payment/receipt/installment
+candidates with stable typed IDs. The preview CLI is aggregate-only and read-only;
+reserved application identities do not create Academy records. Schema stays 43.
+Academy lifecycle transformation, authorized apply, mappings/journal/replay, roles
+and reconciliation remain pending; MIG-003/MIG-004 stay In Progress.
+See [Projection contract](../migration/financial-projection.md).
+
+Previous increment: **Explicit historical payment-fee evidence** (PR #203, merged).
+PR #202 is merged. Version-2 signed payment/evidence review requires an explicit
+integer fee and restricted audit reference for every collection, including
+manual/zero fees. Version 1 remains read-only with unknown fees; gross student
+allocations are not reduced and missing fees are never defaulted to zero.
+Schema stays 43; no apply/roles/journal/replay is enabled. MIG-003/MIG-004 remain
+In Progress. See [Fee contract](../migration/financial-fee-evidence.md).
+
+Previous increment: **Separately signed financial write-proposal intent boundary** (PR #202, merged).
+PR #201 is merged. A new independently signed scope binds exact enrollment and
+version-3 financial reviews, explicit per-student proposals/holds and proposal
+digests. Its CLI rechecks existing prerequisites read-only; existing signatures
+are not silently promoted to write authority. Schema stays 43 and no apply,
+roles, mappings/journal/replay or source transformation is enabled.
+MIG-003/MIG-004 remain In Progress. See [Intent contract](../migration/financial-write-intent.md).
+
+Previous increment: **Historical Academy installment enrollment persistence building block** (PR #201, merged).
+PR #200 is merged. Migration 43 records immutable Academy installment/current-lock
+provenance. Internal Identity/Billing/Academy composition inserts confirmed
+installment enrollments atomically with current capacity guards and rollback;
+genuine later live payments release imported locks without rewriting initial
+proof. No signed operator apply or role/access grant is enabled. Rehearsal targets
+require clean 43 exactly; MIG-003/MIG-004 remain In Progress.
+See [Persistence contract](../migration/academy-installment-persistence.md).
+
+Previous increment: **Historical Academy installment relationship validation boundary** (PR #200, merged).
+PR #199 is merged. Academy-owned candidate validation and orchestration bind
+confirmed enrollment to the real initial-payment threshold, with explicit current
+locks for unpaid overdue rows and independent manual suspension. This is a pure
+validation boundary, not an Academy writer or signed operator import. Schema
+remains 42. Academy provenance/persistence and atomic composition remain next;
+MIG-003/MIG-004 stay In Progress. See [Relationship contract](../migration/academy-installment-relationship.md).
+
+Previous increment: **Historical Billing installment persistence building block** (PR #199, merged).
+PR #198 is merged. Migration 42 records immutable installment snapshot provenance,
+distinguishing historical activation from real live payment events. Internal
+INSERT-only persistence preserves explicit uneven schedules and ledger-derived
+activation/payment/overdue state. No signed operator apply, Academy lock import or
+access grant is enabled. Those remain next dependencies; MIG-003/MIG-004 stay
+In Progress. See [Installment persistence](../migration/billing-installment-persistence.md).
+
+Previous increment: **Historical Academy/full-payment persistence building block** (PR #198, merged).
+PR #188 is merged; tracked migration 41 adds immutable historical settlement
+provenance without inventing live reservations or Billing events. Domain-owned
+Academy and Billing writers compose in one transaction for full-paid relationships,
+with imported Identity eligibility, exact inspection, bounded locking and rollback.
+This is an internal adapter, NOT a signed operator apply workflow. Mapping/journal
+composition, write-scope approval, installments/locks, role policy and target
+financial reconciliation remain pending; MIG-003/MIG-004 stay In Progress.
+See [Enrollment persistence contract](../migration/academy-enrollment-persistence.md).
+
+Previous increment: **Domain-owned Billing persistence building block** (PR #197, merged).
 The insert-only transactional adapter persists a fully materialized obligation,
 successful transactions, whole allocations and receipts, validates ledger-derived
 state and supports exact target-content inspection without adopting live records.

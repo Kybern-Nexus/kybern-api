@@ -24,13 +24,17 @@ type LegacyPaymentEvidence struct {
 	Status                string    `json:"status"`
 	ProviderTransactionID string    `json:"provider_transaction_id,omitempty"`
 	EvidenceRef           string    `json:"evidence_ref"`
+	// Nil means unknown, not zero. Versioned migration reviews require explicit
+	// evidence before a fee can be materialized into a native transaction.
+	FeeMinor       *int64 `json:"fee_minor,omitempty"`
+	FeeEvidenceRef string `json:"fee_evidence_ref,omitempty"`
 }
 
 func (LegacyPaymentEvidence) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "[REDACTED PAYMENT EVIDENCE]")
 }
 
-type LegacyPaymentEvidenceCounts struct{ PaystackPayments, ManualPayments int }
+type LegacyPaymentEvidenceCounts struct{ PaystackPayments, ManualPayments, FeesReviewed, FeesUnknown int }
 
 func ValidateLegacyPaymentEvidence(source LegacyFinancialSource, evidence []LegacyPaymentEvidence, cutover time.Time) (LegacyPaymentEvidenceCounts, error) {
 	r := LegacyPaymentEvidenceCounts{}
@@ -75,6 +79,18 @@ func ValidateLegacyPaymentEvidence(source LegacyFinancialSource, evidence []Lega
 		money, err := NewMoney(e.AmountMinor, e.Currency)
 		if !ok || err != nil || money.IsZero() || amount != e.AmountMinor || e.Currency != CurrencyNGN || e.Kind != l.p.Gateway || e.Reference != l.p.Reference || e.PayerEmailKey == "" || e.PayerEmailKey != l.email || e.SettledAt.IsZero() || e.SettledAt.After(cutover) || e.EvidenceRef == "" {
 			return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+		}
+		if e.FeeMinor == nil {
+			if e.FeeEvidenceRef != "" {
+				return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+			}
+			r.FeesUnknown++
+		} else {
+			fee, err := NewMoney(*e.FeeMinor, e.Currency)
+			if err != nil || fee.MinorUnits > e.AmountMinor || e.FeeEvidenceRef == "" {
+				return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
+			}
+			r.FeesReviewed++
 		}
 		switch e.Kind {
 		case "paystack":
