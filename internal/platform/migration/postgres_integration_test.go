@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 44})
+	}), migration.State{Version: 47})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -50,6 +50,12 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	t.Cleanup(func() {
 		_ = database.Close(context.Background())
 	})
+
+	// Revert the three operational additions before the existing historical
+	// migration-by-migration rollback sequence, which starts at version 44.
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 3,
+	}), migration.State{Version: 44})
 
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
@@ -103,8 +109,11 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 44})
+	}), migration.State{Version: 47})
 	// Rollback must remove explicit operator assignments as well as the key.
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 3,
+	}), migration.State{Version: 44})
 	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM (SELECT id FROM auth.roles ORDER BY id LIMIT 1) r,auth.permissions p WHERE p.permission_key='academy.legacy_enrollment.apply'`); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +348,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 44})
+	}), migration.State{Version: 47})
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)
 	assertLegacyEnrollmentProvenance(t, ctx, database, true)

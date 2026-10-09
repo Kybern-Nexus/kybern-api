@@ -326,6 +326,8 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
+Integration baseline (2026-10-09): application work is reconciled with main through PR #207. Canonical migrations 41–44 are unchanged; operational changes are 45–47. The exact rehearsal/apply-approval target is now 47, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). The migration increments described below retain their historical version numbers.
+
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
