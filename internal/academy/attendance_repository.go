@@ -281,10 +281,10 @@ func (store *PostgreSQLAttendanceStore) ListSessionAttendance(ctx context.Contex
 		return nil, 0, mapAcademyReadError("count session attendance", err)
 	}
 	rows, err := store.db.Query(ctx, `
-		SELECT `+qualifiedAttendanceProjection+`, profile.first_name, profile.last_name
+		SELECT `+qualifiedAttendanceProjection+`, COALESCE(profile.first_name,''), COALESCE(profile.last_name,'')
 		FROM academy.attendance_records AS attendance
 		JOIN academy.enrollments AS enrollment ON enrollment.id = attendance.enrollment_id
-		JOIN academy.application_profiles AS profile ON profile.application_id = enrollment.application_id
+		LEFT JOIN academy.application_profiles AS profile ON profile.application_id = enrollment.application_id
 		WHERE attendance.session_id=$1::uuid
 		ORDER BY attendance.first_joined_at, attendance.id
 		LIMIT $2 OFFSET $3`, sessionID, limit, offset)

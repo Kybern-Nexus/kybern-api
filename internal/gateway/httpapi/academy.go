@@ -15,6 +15,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/instructoradmin"
 )
 
 const (
@@ -173,6 +174,9 @@ type ReportingUseCases interface {
 }
 
 type AcademyAPI struct {
+	instructors    *instructoradmin.Service
+	qaFixtures     AcademyQAFixtureUseCases
+	workspace      AcademyWorkspaceUseCases
 	logger         *slog.Logger
 	sessions       *SessionMiddleware
 	admin          AcademyAdministrationUseCases
@@ -313,6 +317,8 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		return ErrInvalidAcademyAPI
 	}
 	api.route(mux, "GET /v1/academy/cohorts", http.MethodGet, http.HandlerFunc(api.listCohorts), false)
+	api.registerWorkspace(mux)
+	api.registerInstructorAdministration(mux)
 	api.route(mux, "GET /v1/academy/cohorts/{cohortID}/courses", http.MethodGet, http.HandlerFunc(api.listCourses), false)
 	api.route(mux, "POST /v1/academy/cohorts", http.MethodPost, http.HandlerFunc(api.createCohort), true)
 	api.route(mux, "POST /v1/academy/cohorts/{cohortID}/courses", http.MethodPost, http.HandlerFunc(api.createCourse), true)
@@ -2371,7 +2377,7 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrEnrollmentNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound), errors.Is(err, academy.ErrDisciplinaryActionNotFound), errors.Is(err, academy.ErrCapstoneNotFound), errors.Is(err, academy.ErrAlumniProfileNotFound):
+	case errors.Is(err, academy.ErrInstructorAssignmentNotFound), errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrEnrollmentNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound), errors.Is(err, academy.ErrDisciplinaryActionNotFound), errors.Is(err, academy.ErrCapstoneNotFound), errors.Is(err, academy.ErrAlumniProfileNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
 	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrDisciplineForbidden), errors.Is(err, academy.ErrCapstoneForbidden), errors.Is(err, academy.ErrReportingForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden), errors.Is(err, enrollmentbilling.ErrForbidden), errors.Is(err, billing.ErrManualPaymentForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})

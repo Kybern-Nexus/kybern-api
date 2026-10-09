@@ -23,6 +23,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/identitynotification"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/instructoradmin"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
@@ -297,6 +298,23 @@ func main() {
 		os.Exit(1)
 	}
 	manualPayments, err := billing.NewManualPaymentService(db, gatewayBillingAuthorizer{authorization: authorization})
+	academyAPI.ConfigureInstructors(instructoradmin.New(db))
+	if err := academyAPI.ConfigureWorkspace(academyAdministration); err != nil {
+		logger.Error("Academy workspace HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
+	if cfg.AcademyQAFixturesEnabled {
+		fixtures, err := academy.NewDevelopmentEnrollmentFixtures(db, academyIdentity)
+		if err != nil {
+			logger.Error("QA enrollment fixtures startup failed", "error", err)
+			os.Exit(1)
+		}
+		if err := academyAPI.ConfigureDevelopmentFixtures(fixtures); err != nil {
+			logger.Error("QA enrollment fixtures HTTP startup failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Warn("Development QA enrollment fixtures enabled", "cohort_code_prefix", "qa-")
+	}
 	if err != nil {
 		logger.Error("Manual payment startup failed", "error", err)
 		os.Exit(1)

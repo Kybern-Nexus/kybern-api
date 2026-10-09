@@ -347,6 +347,13 @@ data remains unchanged.
 
 ## PostgreSQL validation
 
+Migration `000042` completes `platform.admin` operational grants for Academy
+reporting, discipline, graduation, manual payment recording, Workforce,
+Consulting, and Content. It does not assign the role to any user or grant legacy
+import permissions. Existing instructor-role grants are unchanged. Its rollback
+revokes this explicit permission set, including any pre-existing manual grants
+of the same permissions to this role; review those before rolling back.
+
 Run `make test-migrations` while the repository's Compose PostgreSQL service is
 available on port 5435. The integration test creates a uniquely named temporary
 database, validates the complete apply, partial rollback, full rollback, and
@@ -354,3 +361,7 @@ reapply lifecycle plus the resulting schemas, tables, indexes, and constraints,
 and removes that database after the test. Override
 `MIGRATION_TEST_DATABASE_URL` when validating against another PostgreSQL
 instance.
+
+Migration `000043` adds `academy.instructor.administer` and grants it to the
+existing `platform.admin` role. Rollback removes this grant and permission;
+PostgreSQL refuses permission deletion if another role was manually granted it.

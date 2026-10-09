@@ -139,6 +139,13 @@ func TestAcademyAttendanceAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("unenrolled join error = %v", err)
 	}
 
+	if _, err := pool.Exec(ctx, `DELETE FROM academy.application_profiles WHERE application_id=(SELECT application_id FROM academy.enrollments WHERE id=$1::uuid)`, joined.Attendance.EnrollmentID); err != nil {
+		t.Fatal(err)
+	}
+	roster, err = service.ListSession(ctx, academy.UserID(academyLeadUserID), created.Session.ID, 20, 0)
+	if err != nil || roster.Total != 1 || len(roster.Items) != 1 || roster.Items[0].FirstName != "" {
+		t.Fatalf("profile-independent attendance = %+v, %v", roster, err)
+	}
 	assertAttendanceDatabaseInvariants(t, ctx, pool, joined.Attendance)
 	assertAttendanceEventPrivacy(t, ctx, pool, joined.Attendance)
 }

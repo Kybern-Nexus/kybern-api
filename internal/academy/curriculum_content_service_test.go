@@ -111,6 +111,70 @@ func TestCurriculumContentServiceAllowsReviewerPreviewAndActiveLearnerRead(t *te
 	}
 }
 
+func TestCurriculumContentServiceAssignedInstructorReadKeepsOwnerOnlyWrites(t *testing.T) {
+	createdAt := testAcademyTime()
+	course := newTestCourse(t)
+	owner := newTestInstructorAssignment(t, course.ID, testInstructorAssignment)
+	approved := newApprovedCurriculum(t, course, owner, createdAt)
+	now := approved.UpdatedAt.Add(time.Minute)
+	for _, role := range []CourseInstructorRole{CourseInstructorRoleLead, CourseInstructorRoleAssistant} {
+		for _, status := range []CurriculumVersionStatus{CurriculumVersionStatusDraft, CurriculumVersionStatusChangesRequested, CurriculumVersionStatusInReview, CurriculumVersionStatusApproved} {
+			t.Run(string(role)+"/"+string(status), func(t *testing.T) {
+				version := approved
+				version.Status = status
+				assignment := owner
+				assignment.InstructorUserID = testApplicantID
+				assignment.Role = role
+				store := &curriculumContentStoreStub{course: course, version: version, assignment: assignment}
+				authorizer := &administrationAuthorizerStub{decisions: map[string]bool{
+					permissionDecisionKey(testApplicantID, PermissionCurriculumManage): true,
+				}}
+				service, err := NewCurriculumContentService(store, authorizer, &academyIDGeneratorStub{}, administrationClockStub{now: now})
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := service.GetVersionContent(context.Background(), testApplicantID, version.ID)
+				if err != nil || result.Version.ID != version.ID {
+					t.Fatalf("assigned instructor read: result=%+v error=%v", result, err)
+				}
+				_, err = service.ReplaceVersionContent(context.Background(), ReplaceCurriculumContentInput{ActorID: testApplicantID, VersionID: version.ID, ExpectedUpdatedAt: version.UpdatedAt})
+				if !errors.Is(err, ErrCurriculumContentForbidden) || store.replaceCalls != 0 {
+					t.Fatalf("non-owner write: error=%v writes=%d", err, store.replaceCalls)
+				}
+				delete(authorizer.decisions, permissionDecisionKey(testApplicantID, PermissionCurriculumManage))
+				if _, err = service.GetVersionContent(context.Background(), testApplicantID, version.ID); !errors.Is(err, ErrCurriculumContentForbidden) {
+					t.Fatalf("missing permission read: %v", err)
+				}
+			})
+		}
+	}
+	for _, scenario := range []string{"unassigned", "other course", "revoked", "future"} {
+		t.Run(scenario, func(t *testing.T) {
+			assignment := owner
+			assignment.InstructorUserID = testApplicantID
+			switch scenario {
+			case "unassigned":
+				assignment.InstructorUserID = testInstructorID
+			case "other course":
+				assignment.CourseID = "d0000000-0000-0000-0000-000000000099"
+			case "revoked":
+				assignment.RevokedAt = &now
+			case "future":
+				assignment.AssignedAt = now.Add(time.Minute)
+			}
+			store := &curriculumContentStoreStub{course: course, version: approved, assignment: assignment}
+			authorizer := &administrationAuthorizerStub{decisions: map[string]bool{permissionDecisionKey(testApplicantID, PermissionCurriculumManage): true}}
+			service, err := NewCurriculumContentService(store, authorizer, &academyIDGeneratorStub{}, administrationClockStub{now: now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = service.GetVersionContent(context.Background(), testApplicantID, approved.ID); !errors.Is(err, ErrCurriculumContentForbidden) {
+				t.Fatalf("unauthorized read: %v", err)
+			}
+		})
+	}
+}
+
 type curriculumContentStoreStub struct {
 	course           Course
 	version          CurriculumVersion
