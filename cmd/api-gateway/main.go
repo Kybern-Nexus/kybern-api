@@ -147,6 +147,15 @@ func main() {
 		logger.Error("Identity HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
+	profileService, err := identity.NewAccountProfileService(db)
+	if err != nil {
+		logger.Error("Account profile startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err = identityAPI.ConfigureAccountProfiles(profileService); err != nil {
+		logger.Error("Account profile API startup failed", "error", err)
+		os.Exit(1)
+	}
 	if !emailEnabled {
 		logger.Warn("Identity one-time-secret delivery disabled", "reason", "explicit email configuration is not enabled")
 	}
@@ -434,6 +443,10 @@ func main() {
 	}
 	if err := academyAPI.ConfigureCapstones(academyCapstones); err != nil {
 		logger.Error("Academy capstone HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureCertificates(academy.NewCertificateService(academy.NewPostgreSQLCapstoneStore(db))); err != nil {
+		logger.Error("Academy certificate HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
 	academyReporting, err := academy.NewPostgreSQLReportingService(db, academyIdentity)

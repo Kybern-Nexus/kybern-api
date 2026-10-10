@@ -131,6 +131,7 @@ Owns:
 - Roles
 - Permissions
 - Account status
+- Caller-owned basic account names (first, last and display name)
 - Password recovery
 - Email verification
 - Invitations

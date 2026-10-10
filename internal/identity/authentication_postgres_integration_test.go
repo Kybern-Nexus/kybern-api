@@ -197,12 +197,12 @@ func TestAuthenticationUseCasesAgainstPostgreSQL(t *testing.T) {
 	clock.now = baseTime.Add(13 * time.Minute)
 	current, err := service.CurrentUser(ctx, login.Session.Secret.Encoded())
 	if err != nil || current.User.ID != user.ID ||
-		current.SessionID != login.Session.Session.ID {
+		current.SessionID != login.Session.Session.ID || !current.MustChangePassword {
 		t.Fatalf("CurrentUser() = %+v, %v", current, err)
 	}
 	principal, err := service.VerifySession(ctx, login.Session.Secret.Encoded())
 	if err != nil || principal.UserID != user.ID ||
-		principal.SessionID != login.Session.Session.ID {
+		principal.SessionID != login.Session.Session.ID || !principal.MustChangePassword {
 		t.Fatalf("VerifySession() = %+v, %v", principal, err)
 	}
 

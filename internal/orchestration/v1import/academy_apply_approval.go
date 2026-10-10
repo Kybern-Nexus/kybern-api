@@ -16,7 +16,7 @@ import (
 
 const AcademyApplyApprovalScope = "academy_enrollment_apply_approval"
 const AcademyApplyTransformation = "academy_enrollment_projection_v1"
-const AcademyApplyTargetVersion = 49
+const AcademyApplyTargetVersion = 50
 const PermissionApplyAcademyImport = "academy.legacy_enrollment.apply"
 
 // Separate apply approval; never a proposal signature promoted to write/replay.

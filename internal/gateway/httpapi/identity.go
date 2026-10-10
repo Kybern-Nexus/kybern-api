@@ -89,6 +89,7 @@ type IdentitySecurityTelemetry interface {
 }
 
 type IdentityAPI struct {
+	profiles          AccountProfileUseCases
 	logger            *slog.Logger
 	policy            *BrowserPolicy
 	sessions          *SessionMiddleware
@@ -137,10 +138,21 @@ func (api *IdentityAPI) Register(mux *http.ServeMux) error {
 		return ErrInvalidIdentityAPI
 	}
 	api.route(mux, "POST /v1/auth/login", http.MethodPost, http.HandlerFunc(api.login))
-	api.route(mux, "POST /v1/auth/refresh", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.refresh)))
-	api.route(mux, "POST /v1/auth/logout", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.logout)))
-	api.route(mux, "GET /v1/auth/me", http.MethodGet, api.sessions.Require(http.HandlerFunc(api.currentUser)))
-	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
+	api.route(mux, "POST /v1/auth/refresh", http.MethodPost, api.sessions.RequireSessionLifecycleMutation(http.HandlerFunc(api.refresh)))
+	api.route(mux, "POST /v1/auth/logout", http.MethodPost, api.sessions.RequireSessionLifecycleMutation(http.HandlerFunc(api.logout)))
+	if api.profiles != nil {
+		private := func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				next.ServeHTTP(w, r)
+			})
+		}
+		mux.Handle("GET /v1/auth/profile", private(api.sessions.Require(http.HandlerFunc(api.getAccountProfile))))
+		mux.Handle("PUT /v1/auth/profile", private(api.sessions.RequireMutation(http.HandlerFunc(api.replaceAccountProfile))))
+		mux.HandleFunc("/v1/auth/profile", methodNotAllowed(http.MethodGet, http.MethodPut))
+	}
+	api.route(mux, "GET /v1/auth/me", http.MethodGet, api.sessions.RequireSessionLifecycle(http.HandlerFunc(api.currentUser)))
+	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireSessionLifecycleMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
 	api.route(mux, "POST /v1/auth/password-reset/request", http.MethodPost, http.HandlerFunc(api.requestPasswordReset))
 	api.route(mux, "POST /v1/auth/password-reset/confirm", http.MethodPost, http.HandlerFunc(api.confirmPasswordReset))
 	api.route(mux, "POST /v1/auth/password-setup/request", http.MethodPost, http.HandlerFunc(api.requestPasswordSetup))
@@ -271,7 +283,7 @@ func (api *IdentityAPI) currentUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteSuccess(w, http.StatusOK, map[string]any{
-		"user": userResponse(result.User), "sessionId": string(result.SessionID),
+		"user": userResponse(result.User), "sessionId": string(result.SessionID), "mustChangePassword": result.MustChangePassword,
 	})
 }
 

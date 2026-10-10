@@ -321,3 +321,52 @@ func sessionMiddlewareRequest() *http.Request {
 	})
 	return request
 }
+
+func TestTemporaryPasswordGatePreservesOnlySessionLifecycle(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		mutation, lifecycle bool
+	}{
+		{"product read", false, false}, {"product mutation", true, false},
+		{"session inspection", false, true}, {"password replacement and logout", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			verifier := &sessionVerifierStub{principal: gatewayauth.Principal{UserID: sessionMiddlewareUserID, SessionID: sessionMiddlewareSessionID, MustChangePassword: true}}
+			middleware := newTestSessionMiddleware(t, &logs, verifier)
+			called := false
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(http.StatusNoContent) })
+			var handler http.Handler
+			if tc.lifecycle {
+				if tc.mutation {
+					handler = middleware.RequireSessionLifecycleMutation(next)
+				} else {
+					handler = middleware.RequireSessionLifecycle(next)
+				}
+			} else {
+				if tc.mutation {
+					handler = middleware.RequireMutation(next)
+				} else {
+					handler = middleware.Require(next)
+				}
+			}
+			request := sessionMiddlewareRequest()
+			request.Header.Set("Origin", "http://localhost:3000")
+			request.Header.Set(CSRFHeaderName, testCSRFSecret)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if tc.lifecycle {
+				if !called || recorder.Code != http.StatusNoContent {
+					t.Fatalf("lifecycle rejected: %d", recorder.Code)
+				}
+			} else {
+				if called || recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "PASSWORD_CHANGE_REQUIRED") {
+					t.Fatalf("product restriction missing: %d", recorder.Code)
+				}
+				if len(recorder.Result().Cookies()) != 0 {
+					t.Fatal("restricted session cookie must remain available for password replacement")
+				}
+			}
+		})
+	}
+}
