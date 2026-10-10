@@ -97,6 +97,11 @@ Priority 1 is complete on merged API `b851d06`, admin `85558b8`, and Academy
 - **Live inbox acceptance remains pending:** a controlled test recipient must
   approve the message and confirm receipt and completion. Synthetic provider
   acceptance does not establish real delivery. No production import ran.
+  A user-approved live employee invitation was accepted by Resend on
+  2026-10-10 against the local development database. The pending staff record
+  and issued expiry were confirmed; recipient inbox confirmation and frontend
+  completion are still pending. The local gateway and admin app were started
+  for this acceptance check. No email address or action secret is recorded here.
 
 ## Remaining increments
 
