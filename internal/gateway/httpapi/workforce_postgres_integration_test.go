@@ -8,13 +8,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/identitynotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification/resend"
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
 	"github.com/Kybern-Nexus/kybern-api/internal/workforce"
 	"github.com/Kybern-Nexus/kybern-api/migrations"
@@ -52,7 +56,52 @@ func TestWorkforceHTTPAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	delivery := &capturingWorkforceDelivery{}
+	var providerCalls atomic.Int32
+	var providerFail atomic.Bool
+	providerFail.Store(true)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		providerCalls.Add(1)
+		var payload struct {
+			Text string
+			To   []string
+		}
+		if r.URL.Path != "/emails" || r.Header.Get("Authorization") != "Bearer re_workforce_synthetic" || json.NewDecoder(r.Body).Decode(&payload) != nil {
+			t.Error("invalid staff provider handoff")
+		}
+		found := false
+		for _, line := range strings.Split(payload.Text, "\n") {
+			if !strings.HasPrefix(line, "https://") {
+				continue
+			}
+			u, err := url.Parse(line)
+			if err != nil || u.Host != "admin.example.test" || u.Path != "/accept-staff-invitation" || u.RawQuery != "" {
+				t.Error("staff invitation routed incorrectly")
+				continue
+			}
+			values, _ := url.ParseQuery(u.Fragment)
+			found = values.Get("token") != ""
+		}
+		if !found || len(payload.To) != 1 {
+			t.Error("missing staff acceptance action")
+		}
+		if providerFail.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, "private-provider-error")
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"74000000-0000-4000-8000-000000000001"}`)
+	}))
+	defer provider.Close()
+	endpoint, _ := url.Parse(provider.URL)
+	sender, err := resend.New(resend.Config{APIKey: "re_workforce_synthetic", From: "Kybern <security@example.test>", ActionBaseURL: "https://academy.example.test", AdminActionBaseURL: "https://admin.example.test", AcademyActionBaseURL: "https://academy.example.test"}, &http.Client{Transport: identityResendTestTransport{endpoint}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notificationDelivery, err := identitynotification.New(sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery := &capturingWorkforceDelivery{forward: notificationDelivery}
 	api, err := NewWorkforceAPI(slog.New(slog.NewTextHandler(io.Discard, nil)), sessions, service, delivery, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +111,15 @@ func TestWorkforceHTTPAgainstPostgreSQL(t *testing.T) {
 	cookie := &http.Cookie{Name: DefaultLocalSessionCookieName, Value: testSessionSecret}
 
 	assertWorkforceCORS(t, handler)
+	failed := serveWorkforceRequest(handler, http.MethodPost, "/v1/admin/workforce/invitations", `{"email":"workforce-http-engineer@example.com","relationship":"contractor"}`, cookie, true)
+	if failed.Code != http.StatusServiceUnavailable || strings.Contains(failed.Body.String(), "private-provider-error") || strings.Contains(failed.Body.String(), delivery.created.Token.Encoded()) {
+		t.Fatal("failed staff delivery did not fail safely")
+	}
+	providerFail.Store(false)
 	memberID := inviteAndAcceptWorkforceHTTPMember(t, handler, cookie, delivery)
+	if providerCalls.Load() != 2 {
+		t.Fatalf("staff provider sends = %d, want 2", providerCalls.Load())
+	}
 	assertWorkforceHTTPReadsAndAuthorization(t, ctx, pool, handler, cookie, verifier, memberID)
 	assertWorkforceHTTPArmLifecycle(t, handler, cookie, memberID)
 	assertWorkforceHTTPAccessAndMemberLifecycle(t, handler, cookie, memberID)
@@ -341,9 +398,15 @@ func workforceJSONPathString(t *testing.T, body []byte, path ...string) string {
 	return result
 }
 
-type capturingWorkforceDelivery struct{ created identity.CreatedInvitation }
+type capturingWorkforceDelivery struct {
+	created identity.CreatedInvitation
+	forward WorkforceInvitationDelivery
+}
 
-func (delivery *capturingWorkforceDelivery) DeliverInvitation(_ context.Context, created identity.CreatedInvitation) error {
+func (delivery *capturingWorkforceDelivery) DeliverInvitation(ctx context.Context, created identity.CreatedInvitation) error {
 	delivery.created = created
+	if delivery.forward != nil {
+		return delivery.forward.DeliverInvitation(ctx, created)
+	}
 	return nil
 }

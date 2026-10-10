@@ -174,31 +174,32 @@ type ReportingUseCases interface {
 }
 
 type AcademyAPI struct {
-	instructors    *instructoradmin.Service
-	qaFixtures     AcademyQAFixtureUseCases
-	workspace      AcademyWorkspaceUseCases
-	logger         *slog.Logger
-	sessions       *SessionMiddleware
-	admin          AcademyAdministrationUseCases
-	applications   AcademyApplicationUseCases
-	catalog        AcademyCatalogUseCases
-	checkout       EnrollmentCheckoutUseCases
-	billingSummary EnrollmentBillingUseCases
-	curriculum     CurriculumContentUseCases
-	classSessions  ClassSessionUseCases
-	attendance     AttendanceUseCases
-	assignments    AssignmentUseCases
-	labs           LabUseCases
-	discussions    DiscussionUseCases
-	notifications  NotificationUseCases
-	policy         *BrowserPolicy
-	access         ApplicantAccessUseCases
-	delivery       ApplicantAccessDelivery
-	manualPayments ManualPaymentUseCases
-	discipline     DisciplineUseCases
-	capstones      CapstoneUseCases
-	reporting      ReportingUseCases
-	clock          func() time.Time
+	instructors     *instructoradmin.Service
+	qaFixtures      AcademyQAFixtureUseCases
+	workspace       AcademyWorkspaceUseCases
+	logger          *slog.Logger
+	sessions        *SessionMiddleware
+	admin           AcademyAdministrationUseCases
+	applications    AcademyApplicationUseCases
+	catalog         AcademyCatalogUseCases
+	checkout        EnrollmentCheckoutUseCases
+	billingSummary  EnrollmentBillingUseCases
+	curriculum      CurriculumContentUseCases
+	classSessions   ClassSessionUseCases
+	attendance      AttendanceUseCases
+	assignments     AssignmentUseCases
+	assignmentMedia AssignmentMediaUseCases
+	labs            LabUseCases
+	discussions     DiscussionUseCases
+	notifications   NotificationUseCases
+	policy          *BrowserPolicy
+	access          ApplicantAccessUseCases
+	delivery        ApplicantAccessDelivery
+	manualPayments  ManualPaymentUseCases
+	discipline      DisciplineUseCases
+	capstones       CapstoneUseCases
+	reporting       ReportingUseCases
+	clock           func() time.Time
 }
 
 func (api *AcademyAPI) ConfigureEnrollmentBilling(service EnrollmentBillingUseCases) error {
@@ -344,6 +345,10 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "POST /v1/academy/sessions/{sessionID}/join", http.HandlerFunc(api.joinClassSession), true)
 		api.curriculumRoute(mux, "GET /v1/academy/sessions/{sessionID}/attendance", http.HandlerFunc(api.listSessionAttendance), false)
 		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/attendance/me", http.HandlerFunc(api.getAttendanceHistory), false)
+	}
+	if api.assignmentMedia != nil {
+		api.curriculumRoute(mux, "POST /v1/academy/assignments/{assignmentID}/files", http.HandlerFunc(api.uploadAssignmentFile), true)
+		api.curriculumRoute(mux, "GET /v1/academy/assignment-submissions/{submissionID}/files/{fileID}", http.HandlerFunc(api.openAssignmentFile), false)
 	}
 	if api.assignments != nil {
 		api.curriculumRoute(mux, "POST /v1/academy/courses/{courseID}/weeks/{weekID}/assignments", http.HandlerFunc(api.createAssignment), true)
@@ -498,6 +503,10 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/join", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/attendance", methodNotAllowed(http.MethodGet))
 		mux.HandleFunc("/v1/academy/courses/{courseID}/attendance/me", methodNotAllowed(http.MethodGet))
+	}
+	if api.assignmentMedia != nil {
+		mux.HandleFunc("/v1/academy/assignments/{assignmentID}/files", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/assignment-submissions/{submissionID}/files/{fileID}", methodNotAllowed(http.MethodGet))
 	}
 	if api.assignments != nil {
 		mux.HandleFunc("/v1/academy/courses/{courseID}/weeks/{weekID}/assignments", methodNotAllowed(http.MethodPost))
@@ -2556,8 +2565,7 @@ func assignmentSubmissionResponse(value academy.AssignmentSubmission, manager bo
 	for _, revision := range value.Revisions {
 		files := make([]any, 0, len(revision.Files))
 		for _, file := range revision.Files {
-			// ObjectKey deliberately stays server-side. OPS-006 will exchange it for
-			// an ownership-checked short-lived download URL.
+			// ObjectKey stays server-side. Private reads use the authorized file endpoint.
 			files = append(files, map[string]any{
 				"id": file.ID, "position": file.Position, "filename": file.Filename,
 				"contentType": file.ContentType, "sizeBytes": file.SizeBytes,

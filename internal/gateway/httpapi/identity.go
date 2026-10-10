@@ -16,6 +16,7 @@ import (
 
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification"
 )
 
 const maximumIdentityRequestBytes = 16 * 1024
@@ -332,7 +333,7 @@ func (api *IdentityAPI) requestPasswordReset(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if delivery != nil {
-		if err := api.delivery.DeliverPasswordReset(r.Context(), *delivery); err != nil {
+		if err := api.delivery.DeliverPasswordReset(notification.WithActionOrigin(r.Context(), r.Header.Get("Origin")), *delivery); err != nil {
 			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "password_reset", "error", err)...)
 		}
 	}
@@ -388,7 +389,7 @@ func (api *IdentityAPI) requestPasswordSetup(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if issued != nil {
-		if err := delivery.DeliverPasswordSetup(r.Context(), *issued); err != nil {
+		if err := delivery.DeliverPasswordSetup(notification.WithActionOrigin(r.Context(), r.Header.Get("Origin")), *issued); err != nil {
 			api.observeSecurity(r, identity.SecurityOperationPasswordSetupIssue, identity.SecurityReasonRequestAccepted, ErrIdentityDeliveryOffline)
 			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "password_setup")...)
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
@@ -440,7 +441,7 @@ func (api *IdentityAPI) requestEmailVerification(w http.ResponseWriter, r *http.
 		return
 	}
 	if delivery != nil {
-		if err := api.delivery.DeliverEmailVerification(r.Context(), *delivery); err != nil {
+		if err := api.delivery.DeliverEmailVerification(notification.WithActionOrigin(r.Context(), r.Header.Get("Origin")), *delivery); err != nil {
 			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "email_verification", "error", err)...)
 		}
 	}

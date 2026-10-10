@@ -124,6 +124,12 @@ func (api *WorkforceAPI) inviteStaff(w http.ResponseWriter, r *http.Request) {
 		api.writeUnavailable(w, r, "invitation_delivery_ready", ErrInvalidWorkforceAPI)
 		return
 	}
+	if ready, ok := api.delivery.(interface{ Ready(context.Context) error }); ok {
+		if err := ready.Ready(r.Context()); err != nil {
+			api.writeUnavailable(w, r, "invitation_delivery_ready", err)
+			return
+		}
+	}
 	created, err := api.useCases.InviteStaff(r.Context(), workforceaccess.InviteStaffInput{
 		ActorID: actor, Email: request.Email, Relationship: request.Relationship,
 	})

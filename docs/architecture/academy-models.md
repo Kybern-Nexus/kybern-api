@@ -439,9 +439,10 @@ ten ordered file metadata records. Pending and failed work may be resubmitted
 before the deadline, up to twenty revisions; passed work is terminal. Backing
 object keys must be learner-prefixed and path-safe, but are never returned by
 the HTTP API or written to logs/events. ACY-004 records only the business
-metadata and checksum. Upload/download authorization and short-lived S3 URLs
-remain the Platform media boundary scheduled in OPS-006, so local Academy tests
-do not depend on AWS.
+metadata and checksum. Upload/download authorization now uses the private Gateway workflow and Platform
+S3 adapter described in [`assignment-media.md`](assignment-media.md). Assignment
+acceptance uses a synthetic S3 server; deployment policies and orphan cleanup
+remain OPS-006. Actual production AWS storage is not required for local tests.
 
 Each grade is an immutable revision tied to the submission's current revision.
 The server and database derive `passed` or `failed` from score and the assignment

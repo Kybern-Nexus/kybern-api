@@ -277,7 +277,7 @@ Goal: operate V2 securely and reliably on AWS.
 | OPS-003 | ECS API Gateway and worker services | TODO |
 | OPS-004 | Aurora PostgreSQL and migration task | TODO |
 | OPS-005 | ElastiCache Redis | TODO |
-| OPS-006 | S3 media storage | TODO |
+| OPS-006 | S3 media storage | PARTIAL — private assignment adapter, upload/read contract and UI implemented; deployment policies, orphan cleanup and live storage acceptance remain ([scope](../architecture/assignment-media.md)) |
 | OPS-007 | SES and notification configuration | TODO |
 | OPS-008 | ECR and deployment pipelines | TODO |
 | OPS-009 | CloudFront, WAF, Route 53, and certificates | TODO |
@@ -502,3 +502,15 @@ isolated stage success is not a completed migration.
 
 Next dependency work: complete **MIG-004** financial evidence/target comparisons,
 then continue **MIG-003** application/enrollment and Billing persistence.
+
+## Priority 2 application increments — 2026-10-10
+
+| ID | Task | Status |
+|---|---|---|
+| ADM-NOT-001 | Personal permission-scoped operational inbox and read state | DONE |
+| ADM-NOT-002 | Durable worker delivery and retry/ownership acceptance | DONE |
+| ADM-NOT-003 | Admin inbox filters, states and shared unread badge | DONE |
+
+See [Priority 2 acceptance](priority-2.md). Canonical migration/V1 target pin is
+49; older apply approvals require renewed review/signatures. These increments
+do not complete production provider or V1 migration rehearsal acceptance.

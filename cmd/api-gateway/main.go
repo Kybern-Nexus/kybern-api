@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
+	"github.com/Kybern-Nexus/kybern-api/internal/admin"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing/paystack"
 	"github.com/Kybern-Nexus/kybern-api/internal/consulting"
@@ -20,6 +21,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/publiccache"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/adminnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/identitynotification"
@@ -28,6 +30,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/media"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification/resend"
 	platformredis "github.com/Kybern-Nexus/kybern-api/internal/platform/redis"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/telemetry"
@@ -211,6 +214,17 @@ func main() {
 		logger.Error("Academy authorization startup failed", "error", err)
 		os.Exit(1)
 	}
+	adminInbox, err := admin.NewService(db, adminnotification.Authorizer{Identity: authorization})
+	if err != nil {
+		logger.Error("Admin notifications startup failed", "error", err)
+		os.Exit(1)
+	}
+	adminInboxAPI, err := httpapi.NewAdminNotificationsAPI(logger, sessionMiddleware, adminInbox)
+	if err != nil {
+		logger.Error("Admin notification API startup failed", "error", err)
+		os.Exit(1)
+	}
+	serverOptions = append(serverOptions, httpapi.WithAdminNotificationsAPI(adminInboxAPI))
 	contentService, err := content.NewPostgreSQLService(db, gatewayContentAuthorizer{authorization: authorization})
 	if err != nil {
 		logger.Error("Content service startup failed", "error", err)
@@ -269,12 +283,14 @@ func main() {
 		logger.Error("Workforce access startup failed", "error", err)
 		os.Exit(1)
 	}
-	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, nil, telemetryRuntime)
+	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, identityDelivery, telemetryRuntime)
 	if err != nil {
 		logger.Error("Workforce HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
-	logger.Warn("Workforce invitation delivery disabled", "reason", "a notification adapter is not configured")
+	if !emailEnabled {
+		logger.Warn("Workforce invitation delivery disabled", "reason", "explicit email configuration is not enabled")
+	}
 	serverOptions = append(serverOptions, httpapi.WithWorkforceAPI(workforceAPI))
 	academyIdentity := gatewayAcademyIdentity{
 		users: identity.NewUserRepository(db), authorization: authorization,
@@ -364,6 +380,13 @@ func main() {
 		logger.Error("Academy assignment startup failed", "error", err)
 		os.Exit(1)
 	}
+	mediaStorage, err := media.LoadS3(startupCtx, cfg.Environment)
+	if err != nil {
+		logger.Error("Private media configuration failed", "error", err)
+		os.Exit(1)
+	}
+	academyAssignments.ConfigureMedia(mediaStorage)
+	academyAPI.ConfigureAssignmentMedia(academyAssignments)
 	if err := academyAPI.ConfigureAssignments(academyAssignments); err != nil {
 		logger.Error("Academy assignment HTTP startup failed", "error", err)
 		os.Exit(1)
