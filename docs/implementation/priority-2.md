@@ -64,7 +64,7 @@ Priority 1 is complete on merged API `b851d06`, admin `85558b8`, and Academy
   and production webpack build passed. Academy: 128 tests passed; typecheck,
   lint, and production webpack build passed.
 
-## 3. Workforce invitation delivery and auth-email routing — implemented, 2026-10-10
+## 3. Workforce invitation delivery and auth-email routing — completed, 2026-10-10
 
 - Gateway Workforce invitations now use the configured Identity notification
   adapter instead of an unconditionally disabled delivery port. Readiness is
@@ -94,20 +94,19 @@ Priority 1 is complete on merged API `b851d06`, admin `85558b8`, and Academy
   and production webpack build passed. Backend full race/PostgreSQL, vet/build,
   formatting, and API compatibility checks passed. No schema or OpenAPI change
   is required; generated API types remain current.
-- **Live inbox acceptance remains pending:** a controlled test recipient must
-  approve the message and confirm receipt and completion. Synthetic provider
-  acceptance does not establish real delivery. No production import ran.
-  A user-approved live employee invitation was accepted by Resend on
-  2026-10-10 against the local development database. The pending staff record
-  and issued expiry were confirmed; recipient inbox confirmation and frontend
-  completion are still pending. The local gateway and admin app were started
-  for this acceptance check. No email address or action secret is recorded here.
+- Live development acceptance completed: the user confirmed receipt and setup
+  after the approved employee invitation was accepted by Resend. Read-only
+  database verification confirmed the invitation was consumed, email verified,
+  Identity account and employee relationship active, and first-login password
+  change completed with sign-in recorded. The Workforce role is present and no
+  platform administrator role was granted. No recipient address or secret is
+  recorded here. This validates the local development journey; production
+  provider/domain deployment and migration cutover remain separate.
 
 ## Remaining increments
 
-3. Controlled live inbox acceptance for Workforce invitation delivery.
 4. Paid admissions to confirmed payment, password setup, and learner access.
 5. Assignment upload and document preview before/after submission.
 6. Admin notifications with real backend delivery and read state.
 
-Items 3–6 are pending; the existing screens alone do not establish acceptance.
+Items 4–6 are pending; the existing screens alone do not establish acceptance.
