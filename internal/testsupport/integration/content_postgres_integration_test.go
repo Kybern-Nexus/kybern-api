@@ -26,7 +26,7 @@ func TestContentProfileAndProjectsAgainstPostgreSQL(t *testing.T) {
 	authorization := setupAcademyAdministrationIdentity(t, ctx, db, base)
 	if _, err := identity.NewAuthorizationRepository(db).GrantPermission(ctx, identity.RolePermission{
 		RoleID: academyAdminRoleID, PermissionID: contentPermissionID, GrantedAt: base.Add(3 * time.Second),
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant Content permission: %v", err)
 	}
 	service, err := content.NewPostgreSQLService(db, contentIdentityAuthorizer{service: authorization})

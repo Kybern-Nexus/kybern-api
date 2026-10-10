@@ -127,6 +127,13 @@ func TestAcademyLabsAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("archived public lab = %+v, %v", public, err)
 	}
 
+	if _, err := pool.Exec(ctx, `DELETE FROM academy.application_profiles WHERE application_id=(SELECT application_id FROM academy.enrollments WHERE id=$1::uuid)`, first.Submission.EnrollmentID); err != nil {
+		t.Fatal(err)
+	}
+	public, err = service.PublicDetail(ctx, created.Lab.ID)
+	if err != nil || len(public.Winners) != 1 || public.Winners[0].FirstName != "" {
+		t.Fatalf("profile-independent winner = %+v, %v", public, err)
+	}
 	assertLabDatabaseInvariants(t, ctx, pool, created.Lab.ID, first.Submission.ID)
 	assertLabEventPrivacy(t, ctx, pool, created.Lab.ID)
 }

@@ -200,9 +200,6 @@ func (service *CurriculumContentService) authorizeVersionRead(
 		}
 		return ErrCurriculumContentForbidden
 	}
-	if version.CreatedByUserID != actorID {
-		return ErrCurriculumContentForbidden
-	}
 	if err := service.requirePermission(ctx, actorID, PermissionCurriculumManage); err != nil {
 		return err
 	}

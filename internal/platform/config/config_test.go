@@ -6,6 +6,7 @@ import (
 )
 
 func TestLoadDefaults(t *testing.T) {
+	t.Setenv("ACADEMY_QA_FIXTURES_ENABLED", "")
 	t.Setenv("APP_ENV", "")
 	t.Setenv("HTTP_PORT", "")
 	t.Setenv("SHUTDOWN_TIMEOUT", "")
@@ -85,6 +86,26 @@ func TestLoadDefaults(t *testing.T) {
 		cfg.ApplicationDraftCleanupInterval != defaultDraftCleanupInterval ||
 		cfg.ApplicationDraftCleanupBatchSize != defaultDraftCleanupBatchSize {
 		t.Errorf("draft retention defaults = %s/%s/%s/%d", cfg.ApplicationDraftInactiveAfter, cfg.ApplicationDraftPurgeAfter, cfg.ApplicationDraftCleanupInterval, cfg.ApplicationDraftCleanupBatchSize)
+	}
+}
+
+func TestQAFixturesRequireExplicitDevelopmentFlag(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("ACADEMY_QA_FIXTURES_ENABLED", "")
+	cfg, err := Load()
+	if err != nil || cfg.AcademyQAFixturesEnabled {
+		t.Fatalf("default=%+v err=%v", cfg, err)
+	}
+	t.Setenv("ACADEMY_QA_FIXTURES_ENABLED", "true")
+	cfg, err = Load()
+	if err != nil || !cfg.AcademyQAFixturesEnabled {
+		t.Fatalf("enabled=%+v err=%v", cfg, err)
+	}
+	for _, environment := range []string{"production", "staging", "test"} {
+		t.Setenv("APP_ENV", environment)
+		if _, err = Load(); err == nil {
+			t.Fatalf("fixtures enabled in %s", environment)
+		}
 	}
 }
 

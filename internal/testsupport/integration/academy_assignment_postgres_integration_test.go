@@ -144,6 +144,13 @@ func TestAcademyAssignmentsAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("denied assignment list error = %v", err)
 	}
 
+	if _, err := pool.Exec(ctx, `DELETE FROM academy.application_profiles WHERE application_id=(SELECT application_id FROM academy.enrollments WHERE id=$1::uuid)`, first.Submission.EnrollmentID); err != nil {
+		t.Fatal(err)
+	}
+	roster, err = service.ListSubmissions(ctx, academy.UserID(academyLeadUserID), created.Assignment.ID, 20, 0)
+	if err != nil || roster.Total != 1 || len(roster.Items) != 1 || roster.Items[0].FirstName != "" {
+		t.Fatalf("profile-independent roster = %+v, %v", roster, err)
+	}
 	assertAssignmentDatabaseInvariants(t, ctx, pool, created.Assignment, first.Submission.ID)
 	assertAssignmentEventPrivacy(t, ctx, pool, created.Assignment.ID)
 }

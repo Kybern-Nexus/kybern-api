@@ -169,7 +169,7 @@ func grantDisciplinePermission(t *testing.T, ctx context.Context, pool academy.A
 	t.Helper()
 	if _, err := identity.NewAuthorizationRepository(pool).GrantPermission(ctx, identity.RolePermission{
 		RoleID: academyAdminRoleID, PermissionID: disciplinePermissionID, GrantedAt: base.Add(3 * time.Second),
-	}); err != nil {
+	}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant discipline permission: %v", err)
 	}
 }

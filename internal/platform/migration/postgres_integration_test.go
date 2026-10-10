@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 44})
+	}), migration.State{Version: 47})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -50,6 +50,12 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	t.Cleanup(func() {
 		_ = database.Close(context.Background())
 	})
+
+	// Revert the three operational additions before the existing historical
+	// migration-by-migration rollback sequence, which starts at version 44.
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 3,
+	}), migration.State{Version: 44})
 
 	assertSchemas(t, ctx, database)
 	assertOutboxTable(t, ctx, database)
@@ -103,8 +109,11 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 44})
+	}), migration.State{Version: 47})
 	// Rollback must remove explicit operator assignments as well as the key.
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 3,
+	}), migration.State{Version: 44})
 	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM (SELECT id FROM auth.roles ORDER BY id LIMIT 1) r,auth.permissions p WHERE p.permission_key='academy.legacy_enrollment.apply'`); err != nil {
 		t.Fatal(err)
 	}
@@ -339,6 +348,18 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
+	}), migration.State{Version: 47})
+	// Validate the new operational grants before exercising the historical
+	// baseline assertions, which deliberately require unassigned permissions.
+	for _, key := range []string{"academy.instructor.administer", "academy.reporting.read", "content.manage", "workforce.member.read"} {
+		var granted bool
+		if err := database.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM auth.role_permissions rp JOIN auth.roles r ON r.id=rp.role_id JOIN auth.permissions p ON p.id=rp.permission_id WHERE r.role_key='platform.admin' AND p.permission_key=$1)`, key).Scan(&granted); err != nil || !granted {
+			t.Fatalf("operational permission %s: granted=%t error=%v", key, granted, err)
+		}
+	}
+	assertAcademyApplyPermission(t, ctx, database, true)
+	assertState(t, runMigration(t, ctx, engine, migration.Command{
+		Direction: migration.DirectionDown, Steps: 3,
 	}), migration.State{Version: 44})
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)
