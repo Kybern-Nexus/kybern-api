@@ -3,11 +3,13 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/paidenrollment"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification/resend"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/outbox"
 	platformworker "github.com/Kybern-Nexus/kybern-api/internal/platform/worker"
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
@@ -361,7 +364,47 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	)
 	validWebhook.assertStatus(t, http.StatusOK)
 
+	providerEmails := make(chan string, 1)
+	emailProvider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var message struct {
+			Text string
+			To   []string
+		}
+		if r.URL.Path != "/emails" || r.Header.Get("Authorization") != "Bearer re_enrollment_synthetic" || json.NewDecoder(r.Body).Decode(&message) != nil {
+			t.Error("invalid enrollment email provider handoff")
+			w.WriteHeader(400)
+			return
+		}
+		if len(message.To) != 1 || message.To[0] != "learner-e2e@example.com" {
+			t.Error("incorrect learner email recipient")
+		}
+		found := false
+		for _, line := range strings.Split(message.Text, "\n") {
+			if !strings.HasPrefix(line, "https://") {
+				continue
+			}
+			u, err := url.Parse(line)
+			if err != nil || u.Host != "academy.example.test" || u.Path != "/set-password" || u.RawQuery != "" {
+				t.Error("enrollment setup link routed incorrectly")
+				continue
+			}
+			fragment, _ := url.ParseQuery(u.Fragment)
+			providerEmails <- fragment.Get("token")
+			found = true
+		}
+		if !found {
+			t.Error("enrollment email omitted setup link")
+		}
+		_, _ = io.WriteString(w, `{"id":"74000000-0000-4000-8000-000000000003"}`)
+	}))
+	defer emailProvider.Close()
+	emailEndpoint, _ := url.Parse(emailProvider.URL)
+	emailSender, err := resend.New(resend.Config{APIKey: "re_enrollment_synthetic", From: "Kybern <security@example.test>", ActionBaseURL: "https://admin.example.test", AdminActionBaseURL: "https://admin.example.test", AcademyActionBaseURL: "https://academy.example.test"}, &http.Client{Transport: identityResendTestTransport{emailEndpoint}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	sender := newEnrollmentE2ERetryingSender()
+	sender.forward = emailSender
 	paidHandler, err := paidenrollment.NewPostgreSQLHandler(pool)
 	if err != nil {
 		t.Fatalf("construct paid-enrollment handler: %v", err)
@@ -413,6 +456,14 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	}
 	failedToken := sender.failedToken()
 	deliveredToken := delivered.Action.Secret.Encoded()
+	select {
+	case sent := <-providerEmails:
+		if sent != deliveredToken {
+			t.Fatal("provider email did not carry the delivered setup action")
+		}
+	case <-ctx.Done():
+		t.Fatal("provider enrollment email missing")
+	}
 	if failedToken == "" || failedToken == deliveredToken {
 		t.Fatal("notification retry did not rotate its first-password setup token")
 	}
@@ -943,6 +994,7 @@ func performEnrollmentE2EWebhook(
 }
 
 type enrollmentE2ERetryingSender struct {
+	forward   notification.Sender
 	mu        sync.Mutex
 	failed    string
 	delivered chan notification.Message
@@ -955,7 +1007,7 @@ func newEnrollmentE2ERetryingSender() *enrollmentE2ERetryingSender {
 func (*enrollmentE2ERetryingSender) Ready(context.Context) error { return nil }
 
 func (sender *enrollmentE2ERetryingSender) Send(
-	_ context.Context,
+	ctx context.Context,
 	message notification.Message,
 ) error {
 	sender.mu.Lock()
@@ -966,6 +1018,11 @@ func (sender *enrollmentE2ERetryingSender) Send(
 	if sender.failed == "" {
 		sender.failed = message.Action.Secret.Encoded()
 		return errors.New("forced first notification delivery failure")
+	}
+	if sender.forward != nil {
+		if err := sender.forward.Send(ctx, message); err != nil {
+			return err
+		}
 	}
 	sender.delivered <- message
 	return nil

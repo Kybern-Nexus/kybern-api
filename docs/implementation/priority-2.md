@@ -103,10 +103,45 @@ Priority 1 is complete on merged API `b851d06`, admin `85558b8`, and Academy
   recorded here. This validates the local development journey; production
   provider/domain deployment and migration cutover remain separate.
 
+## 4. Paid admissions to learner access — completed, 2026-10-10
+
+- Paid-enrollment HTTP/PostgreSQL acceptance now passes the enrollment email
+  through the Resend adapter and a synthetic HTTP provider. It checks the
+  Academy setup URL, recipient, fragment-only token, and then uses that token
+  for password setup, fresh sign-in, and authorized learner course access.
+  Existing acceptance also covers signed payment webhooks, duplicate events,
+  server pricing, worker retry, revocation of failed setup tokens, setup replay
+  rejection, and financial/enrollment durability.
+- Payment-return UI derives status from application progress. A provider return
+  is not payment confirmation, a confirmed seat with a pending enrollment is
+  provisioning, and only an active enrollment renders the active success state.
+  Preview outcome buttons and the unsupported full-payment selector are removed.
+- Checkout initialization waits for matching applicant/course progress and a
+  payable state with a held seat. Returning from checkout or already-confirmed enrollment never
+  initializes another checkout. Errors, expired application sessions, mismatched
+  links, reservation renewal/capacity failures, and provisioning all have
+  explicit recovery actions. Automatic confirmation polling stops after two
+  minutes, with manual checks still available.
+- Academy now implements `/password-setup` using the existing non-enumerating
+  request endpoint. Login and enrollment confirmation link to it. The request
+  does not create an account or grant enrollment. Success requires a new sign-in
+  before entering the learner workspace.
+- Password setup follows the API's 15–1,024-character contract, accepts long
+  passphrases without invented complexity requirements, and captures/scrubs
+  action links consistently during hydration. A queued hash event no longer
+  clears a captured token after URL scrubbing; transport retries retain it,
+  and successful setup clears token/password fields.
+- Academy: 140 tests passed, including 12 new payment/setup recovery scenarios;
+  typecheck, lint, and production webpack build passed. Full backend race tests
+  with PostgreSQL, vet/build, formatting, and API compatibility passed.
+- No OpenAPI or database migration changes. No real payment, live Paystack
+  settlement, production enrollment, or bulk migration email was performed.
+  Live payment-provider deployment acceptance remains separate from these
+  isolated application checks.
+
 ## Remaining increments
 
-4. Paid admissions to confirmed payment, password setup, and learner access.
 5. Assignment upload and document preview before/after submission.
 6. Admin notifications with real backend delivery and read state.
 
-Items 4–6 are pending; the existing screens alone do not establish acceptance.
+Items 5–6 are pending; the existing screens alone do not establish acceptance.
