@@ -8,6 +8,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/consulting"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/adminnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification"
 	platformworker "github.com/Kybern-Nexus/kybern-api/internal/platform/worker"
 	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/integration"
@@ -25,6 +26,11 @@ func TestWorkerHandlersAgainstPostgreSQL(t *testing.T) {
 	for _, eventType := range academy.NotificationEventTypes {
 		if eventType != academy.AcademyEnrollmentActivatedEventType {
 			wantWithoutSender = append(wantWithoutSender, eventType)
+		}
+	}
+	for _, kind := range adminnotification.EventTypes {
+		if !slices.Contains(wantWithoutSender, kind) {
+			wantWithoutSender = append(wantWithoutSender, kind)
 		}
 	}
 	slices.Sort(wantWithoutSender)
@@ -47,8 +53,8 @@ func TestWorkerHandlersAgainstPostgreSQL(t *testing.T) {
 	if _, ok := registry.Handler(academy.AcademyEnrollmentActivatedEventType); !ok {
 		t.Fatalf("handler %q is not registered", academy.AcademyEnrollmentActivatedEventType)
 	}
-	if _, ok := registry.Handler(consulting.LeadCreatedEventType); ok {
-		t.Fatalf("handler %q must remain disabled without a destination", consulting.LeadCreatedEventType)
+	if _, ok := registry.Handler(consulting.LeadCreatedEventType); !ok {
+		t.Fatalf("handler %q must deliver in-app without an email destination", consulting.LeadCreatedEventType)
 	}
 
 	registry = platformworker.NewRegistry()

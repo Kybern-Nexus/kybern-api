@@ -14,7 +14,7 @@ with no batching. It uses common Config fields plus:
 - `intent_sha256`: SHA-256 of exact signed intent document bytes (including
   whitespace), transitively binding enrollment/financial/evidence/tuition and holds.
 - `transformation`: exactly `academy_enrollment_projection_v1`.
-- `target_schema_version`: exactly 48, not arbitrary latest.
+- `target_schema_version`: exactly 49, not arbitrary latest.
 
 Actor/run/namespace/source/target/commit/tree/count/hash/cutover must agree with
 intent. Approval expiry cannot outlive intent. All prerequisites must also still
@@ -36,10 +36,10 @@ Identity operator decision. This work assigns it only in isolated test fixtures,
 never in the main database. Down removes the key and its role assignments,
 touching no unrelated permission or enrollment; re-up starts unassigned again.
 
-The exact reviewed rehearsal target pin advances to clean schema 48. Older,
+The exact reviewed rehearsal target pin advances to clean schema 49. Older,
 future and dirty targets fail closed. V1 source remains at its pinned version-32
 contract. Approval validation does not run migrations or imports. Existing
-schema-47 approvals require review and a new signature for schema 48.
+schema-48 approvals require review and a new signature for schema 49.
 
 ## Read-only validation / future writer boundary
 

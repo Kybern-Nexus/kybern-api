@@ -39,6 +39,8 @@ tags:
     description: Course-scoped assignment definitions, immutable submissions, grading, and feedback.
   - name: Academy Discussions
     description: Exact-course threads, replies, reactions, mentions, media metadata, and moderation.
+  - name: Admin Notifications
+    description: Personal permission-scoped operational inbox and persistent read state.
   - name: Academy Notifications
     description: Durable, preference-aware in-app activity for authenticated Academy users.
   - name: Applications
@@ -2574,6 +2576,76 @@ paths:
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/notifications:
+    get:
+      tags: [Admin Notifications]
+      operationId: listAdminNotifications
+      summary: List current permission-scoped personal operational notifications
+      description: Requires admin.notification.read. Each notice also requires its current domain permission. History expires after 180 days; clients render fixed kinds and destinations.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: unreadOnly, in: query, schema: { type: boolean, default: false } }
+        - { name: category, in: query, schema: { type: string, enum: [academy, people, consulting] } }
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/AdminNotificationListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "403": { description: Current permission or browser mutation authorization denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "404": { description: Notification not available to the caller., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "500": { description: Notification service unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  /v1/admin/notifications/unread-count:
+    get:
+      tags: [Admin Notifications]
+      operationId: getAdminNotificationUnreadCount
+      summary: Count current permission-scoped unread notifications
+      description: Requires admin.notification.read. Each notice also requires its current domain permission. History expires after 180 days; clients render fixed kinds and destinations.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationUnreadCountSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "403": { description: Current permission or browser mutation authorization denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "404": { description: Notification not available to the caller., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "500": { description: Notification service unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  /v1/admin/notifications/{notificationID}/read:
+    post:
+      tags: [Admin Notifications]
+      operationId: markAdminNotificationRead
+      summary: Idempotently mark one personal operational notification read
+      description: Requires admin.notification.read. Each notice also requires its current domain permission. History expires after 180 days; clients render fixed kinds and destinations.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+        - { name: notificationID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/AdminNotificationSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "403": { description: Current permission or browser mutation authorization denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "404": { description: Notification not available to the caller., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "500": { description: Notification service unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  /v1/admin/notifications/read-all:
+    post:
+      tags: [Admin Notifications]
+      operationId: markAllAdminNotificationsRead
+      summary: Mark all currently accessible personal notifications read
+      description: Requires admin.notification.read. Each notice also requires its current domain permission. History expires after 180 days; clients render fixed kinds and destinations.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationReadAllSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "403": { description: Current permission or browser mutation authorization denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "404": { description: Notification not available to the caller., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "500": { description: Notification service unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
   /v1/academy/notifications:
     get:
       tags: [Academy Notifications]
@@ -6241,6 +6313,27 @@ components:
         courseUpdates: { $ref: "#/components/schemas/NotificationChannelPreference" }
         coursework: { $ref: "#/components/schemas/NotificationChannelPreference" }
         discussions: { $ref: "#/components/schemas/NotificationChannelPreference" }
+    AdminNotification:
+      type: object
+      required: [id, category, kind, subjectId, createdAt, readAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        category: { type: string, enum: [academy, people, consulting] }
+        kind: { type: string, enum: [curriculum_submitted, session_rescheduled, session_cancelled, instructor_invitation_accepted, staff_status_changed, consulting_enquiry] }
+        subjectId: { $ref: "#/components/schemas/UUID" }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, "null"], format: date-time }
+    AdminNotificationSuccess:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/AdminNotification" }
+    AdminNotificationListSuccess:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AdminNotification" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
     NotificationSuccess:
       type: object
       additionalProperties: false

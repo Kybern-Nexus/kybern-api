@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 48})
+	}), migration.State{Version: 49})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -66,17 +66,23 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertInstructorReportingGrant(true)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown, Steps: 1,
-	}), migration.State{Version: 47})
+	}), migration.State{Version: 48})
+	var adminInboxExists bool
+	if err := database.QueryRow(ctx, `SELECT to_regclass('admin.notifications') IS NOT NULL`).Scan(&adminInboxExists); err != nil || adminInboxExists {
+		t.Fatalf("admin inbox rollback: %v %v", adminInboxExists, err)
+	}
+	assertInstructorReportingGrant(true)
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionDown, Steps: 1}), migration.State{Version: 47})
 	assertInstructorReportingGrant(false)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionUp, Steps: 1,
-	}), migration.State{Version: 48})
+		Direction: migration.DirectionUp, Steps: 2,
+	}), migration.State{Version: 49})
 	assertInstructorReportingGrant(true)
 
-	// Revert the four operational additions before the existing historical
+	// Revert the five operational additions before the existing historical
 	// migration-by-migration rollback sequence, which starts at version 44.
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 4,
+		Direction: migration.DirectionDown, Steps: 5,
 	}), migration.State{Version: 44})
 
 	assertSchemas(t, ctx, database)
@@ -131,10 +137,10 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 48})
+	}), migration.State{Version: 49})
 	// Rollback must remove explicit operator assignments as well as the key.
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 4,
+		Direction: migration.DirectionDown, Steps: 5,
 	}), migration.State{Version: 44})
 	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM (SELECT id FROM auth.roles ORDER BY id LIMIT 1) r,auth.permissions p WHERE p.permission_key='academy.legacy_enrollment.apply'`); err != nil {
 		t.Fatal(err)
@@ -370,7 +376,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 48})
+	}), migration.State{Version: 49})
 	// Validate the new operational grants before exercising the historical
 	// baseline assertions, which deliberately require unassigned permissions.
 	for _, key := range []string{"academy.instructor.administer", "academy.reporting.read", "content.manage", "workforce.member.read"} {
@@ -381,7 +387,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	}
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 4,
+		Direction: migration.DirectionDown, Steps: 5,
 	}), migration.State{Version: 44})
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)

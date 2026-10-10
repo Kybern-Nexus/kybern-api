@@ -381,3 +381,12 @@ the same permission to that role. Reapply restores it. V1 Academy apply approval
 now requires an explicitly reviewed clean schema-48 target; schema-47 approvals
 must be reviewed and signed again before any import. No import is run by this
 migration.
+
+Migration `000049` creates the private admin operational inbox and grants
+`admin.notification.read` to `platform.admin`. Recipients and reads also require
+the current owning-domain permission. Notices deduplicate on event/recipient/
+kind/subject, expire after 180 days, and have immutable content/read history.
+Down removes only this inbox and entry permission; re-up does not replay
+already acknowledged outbox events. The exact reviewed V1 apply target is now
+schema 49; schema-48 approvals require fresh review/signatures. No import is
+run. See [admin notifications](../docs/architecture/admin-notifications.md).

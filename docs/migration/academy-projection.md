@@ -71,7 +71,7 @@ onboarding event is invented.
 
 The [separate apply approval and permission](academy-apply-approval.md) now have
 a read-only validator. This preview remains non-apply evidence; the current
-reviewed target pin is schema 48 rather than the older schema-43 deployment.
+reviewed target pin is schema 49 rather than the older schema-43 deployment.
 
 Success has `status: "academy_projection_validated_read_only"` and
 `academy_projection_validated: true`. Only aggregate `enrollment_graphs`,

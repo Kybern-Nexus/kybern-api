@@ -212,7 +212,7 @@ func TestLegacyEnrollmentPersistenceAgainstPostgreSQL(t *testing.T) {
 	engine, err := migration.New(db.URL(), migrations.Files)
 	require(t, err)
 	t.Cleanup(func() { require(t, engine.Close()) })
-	if _, err = engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 8}); err == nil {
+	if _, err = engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 9}); err == nil {
 		t.Fatal("populated provenance rolled back destructively")
 	}
 	if !equalCounts(before, counts()) {

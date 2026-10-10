@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
+	"github.com/Kybern-Nexus/kybern-api/internal/admin"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing/paystack"
 	"github.com/Kybern-Nexus/kybern-api/internal/consulting"
@@ -20,6 +21,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/publiccache"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/adminnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/identitynotification"
@@ -212,6 +214,17 @@ func main() {
 		logger.Error("Academy authorization startup failed", "error", err)
 		os.Exit(1)
 	}
+	adminInbox, err := admin.NewService(db, adminnotification.Authorizer{Identity: authorization})
+	if err != nil {
+		logger.Error("Admin notifications startup failed", "error", err)
+		os.Exit(1)
+	}
+	adminInboxAPI, err := httpapi.NewAdminNotificationsAPI(logger, sessionMiddleware, adminInbox)
+	if err != nil {
+		logger.Error("Admin notification API startup failed", "error", err)
+		os.Exit(1)
+	}
+	serverOptions = append(serverOptions, httpapi.WithAdminNotificationsAPI(adminInboxAPI))
 	contentService, err := content.NewPostgreSQLService(db, gatewayContentAuthorizer{authorization: authorization})
 	if err != nil {
 		logger.Error("Content service startup failed", "error", err)

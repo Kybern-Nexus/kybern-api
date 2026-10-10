@@ -172,8 +172,43 @@ Priority 1 is complete on merged API `b851d06`, admin `85558b8`, and Academy
   configuration, deployment and migration boundaries are in
   [assignment-media.md](../architecture/assignment-media.md).
 
-## Remaining increment
+## 6. Admin notifications — implemented, 2026-10-10
 
-6. Admin notifications with real backend delivery and read state.
+- Replaced the placeholder with operational activity, area/read filters,
+  server pagination, read-one/read-all, accessible loading/empty/error states,
+  and a shared top-bar unread badge. No teaching/assessment responsibilities
+  are added to the admin workspace.
+- Added the admin-owned persistent inbox, session/CSRF-protected contract and
+  outbox delivery for curriculum review, instructor invitation acceptance,
+  Workforce status, Consulting enquiries and class schedule changes. Event
+  retries deduplicate; read state is immutable and retained for 180 days.
+- Both delivery and reads require current inbox/domain grants. Isolated
+  PostgreSQL acceptance covers recipients, replay, ownership, revoked access,
+  filters, totals, expiry and idempotent reads. HTTP checks cover session/CSRF
+  enforcement and caller-derived scope. Existing Academy/email handlers remain
+  composed rather than replaced.
+- Migration 49 adds the inbox permission/table. V1 apply remains pinned to an
+  exact reviewed schema, now 49; renewal of older approval signatures is
+  required. Downgrade/provenance checks are adjusted to reach their intended
+  historical migration. No V1 import or live email is performed.
+- Full backend race/PostgreSQL tests, migration up/down, vet/build, formatting
+  and API compatibility passed. Admin: 35 tests passed; typecheck, production
+  webpack build and lint passed (114 pre-existing warnings, zero errors).
+  Academy generated types were refreshed and typecheck passed.
+- Local development schema is clean at 49. The Gateway was restarted and the
+  live endpoint correctly returns 401 without a session. No local worker is
+  currently running; new notices require the worker process. A worker was not
+  started here because its configured handlers can deliver queued live emails.
+  Isolated acceptance verifies projection delivery without external mail.
+  No fake notices, live messages, production storage writes or imports ran.
 
-The remaining screen alone does not establish acceptance.
+## Remaining acceptance boundaries
+
+All six Priority 2 application increments are implemented. This does not claim
+production cutover or live provider acceptance. The upload bucket write/read
+acceptance and deployment policies remain tracked under OPS-006; payment-provider
+settlement and full V1 rehearsal/cutover remain separate. The admin inbox is
+in-app only; no unsupported email preference controls are exposed.
+
+See [admin-notifications.md](../architecture/admin-notifications.md) for supported
+events, permission semantics, worker composition and rollout requirements.
