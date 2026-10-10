@@ -147,6 +147,15 @@ func main() {
 		logger.Error("Identity HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
+	profileService, err := identity.NewAccountProfileService(db)
+	if err != nil {
+		logger.Error("Account profile startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err = identityAPI.ConfigureAccountProfiles(profileService); err != nil {
+		logger.Error("Account profile API startup failed", "error", err)
+		os.Exit(1)
+	}
 	if !emailEnabled {
 		logger.Warn("Identity one-time-secret delivery disabled", "reason", "explicit email configuration is not enabled")
 	}

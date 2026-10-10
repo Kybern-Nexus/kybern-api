@@ -236,7 +236,7 @@ func TestV1ImportGuardsAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("missing actor=%v", err)
 	}
 	seedActor(t, pool, config.ActorID)
-	// The reviewed target pin advances with migration 49, not to "any latest"
+	// The reviewed target pin advances with migration 50, not to "any latest"
 	// schema. Older, future and dirty targets still fail closed before writes.
 	for _, version := range []int{44, AcademyApplyTargetVersion - 1, AcademyApplyTargetVersion + 1} {
 		if _, err := pool.Exec(ctx, `UPDATE public.schema_migrations SET version=$1`, version); err != nil {
@@ -250,7 +250,7 @@ func TestV1ImportGuardsAgainstPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Run(ctx, signConfig(t, config), source.URL(), target.URL(), false); !errors.Is(err, ErrTarget) {
-		t.Fatalf("dirty version 49 accepted: %v", err)
+		t.Fatalf("dirty version 50 accepted: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE public.schema_migrations SET dirty=false`); err != nil {
 		t.Fatal(err)

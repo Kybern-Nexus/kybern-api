@@ -26,8 +26,8 @@ Identity model package.
 ## Users
 
 One `User` represents the same human across Kybern products. Identity owns the
-login address and account status; product profiles remain in their owning
-modules.
+login address, account status and a caller-owned basic account profile.
+Product profiles remain in their owning modules.
 
 The model stores both the trimmed display email and its lowercase normalized
 form. The normalized value is the login and uniqueness key. User states are:
@@ -424,3 +424,20 @@ labels to prevent sensitive data exposure and unbounded cardinality. Telemetry
 observation never changes an Identity use-case result. Public recovery requests
 use the same `request_accepted` telemetry reason whether or not an eligible
 subject exists, preserving the API's non-enumerating contract.
+
+## Basic account profiles — P3-001
+
+`auth.account_profiles` stores optional account first/last/display names by
+stable Identity user ID. GET returns blank names/version zero when no row exists.
+PUT requires all names (100/100/160 Unicode characters), trims surrounding
+whitespace, rejects blank/control-containing names and uses an expected integer
+version to prevent lost updates. GET/PUT require a regular active session;
+mandatory password changes must be completed first. No elevated role is needed
+to edit one's own names. The caller ID is always session-derived.
+
+This is shared basic account metadata; application answers, published alumni
+profiles and certificate names remain Academy records. Email, status, roles and
+credentials cannot be changed through this endpoint. There is no automatic
+application-name import or historical-name rewrite. Profile names do not enter
+outbox events or logs. Once populated, migration 50 refuses a destructive down
+without an explicit preservation plan.

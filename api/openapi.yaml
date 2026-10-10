@@ -2040,6 +2040,37 @@ paths:
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
           $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/profile:
+    get:
+      tags: [Authentication]
+      operationId: getAccountProfile
+      summary: Read the caller’s basic account profile
+      description: Active regular sessions only. Application-only sessions and required first-login password changes cannot access this profile. No email, role, application, or graduation records are changed. An absent profile has empty names and version zero.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Caller-owned account profile., content: { application/json: { schema: { $ref: "#/components/schemas/AccountProfileSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/IdentityUnavailable" }
+        "403": { description: Account or browser mutation policy denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "409": { description: Expected profile version differs from the saved version., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    put:
+      tags: [Authentication]
+      operationId: replaceAccountProfile
+      summary: Replace the caller’s basic account profile
+      description: Active regular sessions only. Application-only sessions and required first-login password changes cannot access this profile. No email, role, application, or graduation records are changed. An absent profile has empty names and version zero.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReplaceAccountProfileRequest" } } } }
+      responses:
+        "200": { description: Caller-owned account profile., content: { application/json: { schema: { $ref: "#/components/schemas/AccountProfileSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/IdentityUnavailable" }
+        "403": { description: Account or browser mutation policy denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "409": { description: Expected profile version differs from the saved version., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
   /v1/auth/me:
     get:
       tags: [Authentication]
@@ -6861,6 +6892,31 @@ components:
       minLength: 15
       maxLength: 1024
       writeOnly: true
+    AccountProfile:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, displayName, version, updatedAt]
+      properties:
+        firstName: { type: string, maxLength: 100 }
+        lastName: { type: string, maxLength: 100 }
+        displayName: { type: string, maxLength: 160 }
+        version: { type: integer, minimum: 0 }
+        updatedAt: { type: [string, "null"], format: date-time }
+    ReplaceAccountProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, displayName, expectedVersion]
+      properties:
+        firstName: { type: string, minLength: 1, maxLength: 100 }
+        lastName: { type: string, minLength: 1, maxLength: 100 }
+        displayName: { type: string, minLength: 1, maxLength: 160 }
+        expectedVersion: { type: integer, minimum: 0 }
+    AccountProfileSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/AccountProfile" }
     User:
       type: object
       additionalProperties: false

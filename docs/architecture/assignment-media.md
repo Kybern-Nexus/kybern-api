@@ -77,7 +77,7 @@ checksum and content type before binding any imported file metadata. Imported
 objects need matching S3 metadata (encoded filename and sha256) in the target
 private bucket, or a separately reviewed legacy read adapter; this implementation
 fails closed on missing/mismatched metadata. Do not fabricate upload receipts to
-make a V1 document appear available. The canonical V1 apply target is 49 after the admin inbox migration.
+make a V1 document appear available. The canonical V1 apply target is 50 after the account profile migration.
 
 ## Evidence
 

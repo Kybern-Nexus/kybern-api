@@ -65,7 +65,7 @@ supported outbox events can generate retained notices on processing. Previously
 acknowledged events are not backfilled. No synthetic notifications are inserted
 into the development or production inbox as part of this implementation.
 
-The exact V1 Academy rehearsal/apply target is now clean schema 49. Older
+The exact V1 Academy rehearsal/apply target is now clean schema 50 after the account profile migration. Older
 approvals require renewed review/signatures. No V1 import or email replay is
 performed by this migration. Notification history is a V2 operational stream,
 not a substitute for imported V1 evidence.

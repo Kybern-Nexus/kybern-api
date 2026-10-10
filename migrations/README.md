@@ -390,3 +390,9 @@ Down removes only this inbox and entry permission; re-up does not replay
 already acknowledged outbox events. The exact reviewed V1 apply target is now
 schema 49; schema-48 approvals require fresh review/signatures. No import is
 run. See [admin notifications](../docs/architecture/admin-notifications.md).
+
+Migration `000050` adds Identity-owned basic account profiles with optimistic
+versions. It does not populate profiles from Academy or rewrite existing
+applications, alumni, or graduation data. Down refuses to erase saved profiles.
+The exact V1 Academy apply target is now schema 50; older approvals require
+renewed review/signatures. No import is run by this migration.

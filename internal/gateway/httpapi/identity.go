@@ -89,6 +89,7 @@ type IdentitySecurityTelemetry interface {
 }
 
 type IdentityAPI struct {
+	profiles          AccountProfileUseCases
 	logger            *slog.Logger
 	policy            *BrowserPolicy
 	sessions          *SessionMiddleware
@@ -139,6 +140,17 @@ func (api *IdentityAPI) Register(mux *http.ServeMux) error {
 	api.route(mux, "POST /v1/auth/login", http.MethodPost, http.HandlerFunc(api.login))
 	api.route(mux, "POST /v1/auth/refresh", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.refresh)))
 	api.route(mux, "POST /v1/auth/logout", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.logout)))
+	if api.profiles != nil {
+		private := func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				next.ServeHTTP(w, r)
+			})
+		}
+		mux.Handle("GET /v1/auth/profile", private(api.sessions.Require(http.HandlerFunc(api.getAccountProfile))))
+		mux.Handle("PUT /v1/auth/profile", private(api.sessions.RequireMutation(http.HandlerFunc(api.replaceAccountProfile))))
+		mux.HandleFunc("/v1/auth/profile", methodNotAllowed(http.MethodGet, http.MethodPut))
+	}
 	api.route(mux, "GET /v1/auth/me", http.MethodGet, api.sessions.Require(http.HandlerFunc(api.currentUser)))
 	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
 	api.route(mux, "POST /v1/auth/password-reset/request", http.MethodPost, http.HandlerFunc(api.requestPasswordReset))
