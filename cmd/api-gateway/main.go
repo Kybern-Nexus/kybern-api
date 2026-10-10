@@ -269,12 +269,14 @@ func main() {
 		logger.Error("Workforce access startup failed", "error", err)
 		os.Exit(1)
 	}
-	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, nil, telemetryRuntime)
+	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, identityDelivery, telemetryRuntime)
 	if err != nil {
 		logger.Error("Workforce HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
-	logger.Warn("Workforce invitation delivery disabled", "reason", "a notification adapter is not configured")
+	if !emailEnabled {
+		logger.Warn("Workforce invitation delivery disabled", "reason", "explicit email configuration is not enabled")
+	}
 	serverOptions = append(serverOptions, httpapi.WithWorkforceAPI(workforceAPI))
 	academyIdentity := gatewayAcademyIdentity{
 		users: identity.NewUserRepository(db), authorization: authorization,

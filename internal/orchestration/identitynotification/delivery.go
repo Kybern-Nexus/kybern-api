@@ -28,7 +28,7 @@ func (d *Delivery) Ready(ctx context.Context) error {
 	}
 	return nil
 }
-func (d *Delivery) send(ctx context.Context, user identity.UserID, email, kind string, token identity.OneTimeSecretToken, expires time.Time) error {
+func (d *Delivery) send(ctx context.Context, user identity.UserID, email, kind string, token identity.OneTimeSecretToken, expires time.Time, parameters ...map[string]string) error {
 	if d.Ready(ctx) != nil {
 		return notification.ErrDeliveryUnavailable
 	}
@@ -46,6 +46,9 @@ func (d *Delivery) send(ctx context.Context, user identity.UserID, email, kind s
 	defer clear(material)
 	id := uuid.NewSHA1(uuid.NameSpaceOID, material).String()
 	message := notification.Message{CorrelationID: string(user), IdempotencyKey: id, Template: kind, Recipient: email, Action: &notification.OneTimeAction{Kind: kind, Secret: secret, ExpiresAt: expires}}
+	if len(parameters) > 0 {
+		message.Parameters = parameters[0]
+	}
 	if message.Validate() != nil {
 		return notification.ErrInvalidMessage
 	}
@@ -55,7 +58,23 @@ func (d *Delivery) send(ctx context.Context, user identity.UserID, email, kind s
 	return nil
 }
 func (d *Delivery) DeliverInvitation(ctx context.Context, v identity.CreatedInvitation) error {
-	return d.send(ctx, v.User.ID, v.User.Email, "identity.invitation.v1", v.Token, v.Secret.ExpiresAt)
+	kind, audience := "identity.invitation.v1", ""
+	switch v.Role.Key {
+	case identity.PrivilegedRoleAdministrator:
+		audience = "admin"
+	case identity.PrivilegedRoleInstructor:
+		audience = "academy"
+	case identity.PrivilegedRoleWorkforceMember:
+		kind, audience = "workforce.invitation.v1", "admin"
+	case "": // Compatibility with delivery-only callers; gateway invitations carry a role.
+	default:
+		return notification.ErrInvalidMessage
+	}
+	parameters := map[string]string{}
+	if audience != "" {
+		parameters["audience"] = audience
+	}
+	return d.send(ctx, v.User.ID, v.User.Email, kind, v.Token, v.Secret.ExpiresAt, parameters)
 }
 func (d *Delivery) DeliverPasswordReset(ctx context.Context, v identity.PasswordResetDelivery) error {
 	return d.send(ctx, v.UserID, v.Email, "identity.password_reset.v1", v.Token, v.ExpiresAt)

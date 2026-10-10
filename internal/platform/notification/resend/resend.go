@@ -23,8 +23,9 @@ import (
 var ErrConfiguration = errors.New("invalid Resend Identity email configuration")
 
 type Config struct {
-	APIKey, From, ActionBaseURL string
-	AllowLocalHTTP              bool
+	APIKey, From, ActionBaseURL              string
+	AdminActionBaseURL, AcademyActionBaseURL string
+	AllowLocalHTTP                           bool
 }
 
 func (Config) Format(s fmt.State, _ rune)   { _, _ = io.WriteString(s, "[REDACTED email configuration]") }
@@ -40,13 +41,16 @@ func Load(getenv func(string) string) (Config, bool, error) {
 	if enabled != "true" {
 		return Config{}, false, ErrConfiguration
 	}
-	c := Config{APIKey: getenv("RESEND_API_KEY"), From: getenv("IDENTITY_EMAIL_FROM"), ActionBaseURL: getenv("IDENTITY_EMAIL_ACTION_BASE_URL"), AllowLocalHTTP: getenv("APP_ENV") == "development" || getenv("APP_ENV") == "test" || getenv("APP_ENV") == ""}
-	if c.validate() != nil {
+	c := Config{APIKey: getenv("RESEND_API_KEY"), From: getenv("IDENTITY_EMAIL_FROM"), ActionBaseURL: getenv("IDENTITY_EMAIL_ACTION_BASE_URL"), AdminActionBaseURL: getenv("IDENTITY_EMAIL_ADMIN_BASE_URL"), AcademyActionBaseURL: getenv("IDENTITY_EMAIL_ACADEMY_BASE_URL"), AllowLocalHTTP: getenv("APP_ENV") == "development" || getenv("APP_ENV") == "test" || getenv("APP_ENV") == ""}
+	if c.AdminActionBaseURL == "" || c.AcademyActionBaseURL == "" || c.validate() != nil {
 		return Config{}, false, ErrConfiguration
 	}
 	return c, true, nil
 }
 func (c Config) validate() error {
+	if c.ActionBaseURL == "" {
+		return ErrConfiguration
+	}
 	if !strings.HasPrefix(c.APIKey, "re_") || len(c.APIKey) <= 3 || len(c.APIKey) > 512 {
 		return ErrConfiguration
 	}
@@ -61,13 +65,18 @@ func (c Config) validate() error {
 	if _, err := mail.ParseAddress(c.From); err != nil {
 		return ErrConfiguration
 	}
-	u, err := url.Parse(c.ActionBaseURL)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || len(c.ActionBaseURL) > 2048 {
-		return ErrConfiguration
-	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
-	if u.Scheme != "https" && !(c.AllowLocalHTTP && local && u.Scheme == "http") {
-		return ErrConfiguration
+	for _, base := range []string{c.ActionBaseURL, c.AdminActionBaseURL, c.AcademyActionBaseURL} {
+		if base == "" {
+			continue
+		}
+		u, err := url.Parse(base)
+		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || len(base) > 2048 {
+			return ErrConfiguration
+		}
+		local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
+		if u.Scheme != "https" && !(c.AllowLocalHTTP && local && u.Scheme == "http") {
+			return ErrConfiguration
+		}
 	}
 	return nil
 }
@@ -125,6 +134,39 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 	}
 
 	var content emailContent
+	base := s.config.ActionBaseURL
+	adminBase, academyBase := s.config.AdminActionBaseURL, s.config.AcademyActionBaseURL
+	if adminBase == "" {
+		adminBase = base
+	}
+	if academyBase == "" {
+		academyBase = base
+	}
+	switch m.Template {
+	case "academy.applicant_access.v1", "academy.enrollment.confirmed.v1":
+		base = academyBase
+	case "workforce.invitation.v1":
+		base = adminBase
+	case "identity.invitation.v1":
+		switch m.Parameters["audience"] {
+		case "admin":
+			base = adminBase
+		case "academy":
+			base = academyBase
+		case "":
+		default:
+			return notification.ErrInvalidMessage
+		}
+	default:
+		origin := notification.ActionOrigin(ctx)
+		for _, configured := range []string{adminBase, academyBase} {
+			u, _ := url.Parse(configured)
+			if origin != "" && origin == u.Scheme+"://"+u.Host {
+				base = configured
+				break
+			}
+		}
+	}
 	switch m.Template {
 	case "identity.email_verification.v1":
 		if m.Action == nil || m.Action.Kind != m.Template {
@@ -165,7 +207,7 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 			buttonText: "Set Up Password",
 			footNote:   "This setup link expires after 24 hours and can only be used once.",
 		}
-	case "identity.invitation.v1":
+	case "identity.invitation.v1", "workforce.invitation.v1":
 		if m.Action == nil || m.Action.Kind != m.Template {
 			return notification.ErrInvalidMessage
 		}
@@ -176,7 +218,13 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 			bodyText:   "You have been invited to join Kybern. Click the button below to accept your invitation and configure your account.",
 			path:       "/accept-invitation",
 			buttonText: "Accept Invitation",
-			footNote:   "This invitation link expires after 7 days.",
+			footNote:   "This invitation is single-use. Its expiry is shown below.",
+		}
+		if m.Template == "workforce.invitation.v1" {
+			content.subject = "Your Kybern staff invitation"
+			content.headline = "Join the Kybern team"
+			content.bodyText = "Accept your staff invitation and create your initial password. You will replace it during your first sign-in. Your employee or contractor relationship will become active; application access is granted separately by an administrator."
+			content.path = "/accept-staff-invitation"
 		}
 	case "academy.applicant_access.v1":
 		if m.Action == nil || m.Action.Kind != m.Template {
@@ -248,7 +296,7 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		return notification.ErrInvalidMessage
 	}
 
-	u, _ := url.Parse(s.config.ActionBaseURL)
+	u, _ := url.Parse(base)
 	u.Path = strings.TrimRight(u.Path, "/") + content.path
 	u.RawPath = ""
 

@@ -91,3 +91,23 @@ func TestDeliveryMappingAndSanitization(t *testing.T) {
 		t.Fatal("accepted nil sender")
 	}
 }
+
+func TestInvitationAudienceMapping(t *testing.T) {
+	sender := &captureSender{}
+	delivery, _ := New(sender)
+	token, _ := identity.NewOneTimeSecretToken(base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("b", 32))))
+	for _, tc := range []struct{ role, template, audience string }{
+		{identity.PrivilegedRoleAdministrator, "identity.invitation.v1", "admin"},
+		{identity.PrivilegedRoleInstructor, "identity.invitation.v1", "academy"},
+		{identity.PrivilegedRoleWorkforceMember, "workforce.invitation.v1", "admin"},
+	} {
+		err := delivery.DeliverInvitation(t.Context(), identity.CreatedInvitation{User: identity.User{ID: identity.UserID(uuid.NewString()), Email: "recipient@example.test"}, Role: identity.Role{Key: tc.role}, Token: token, Secret: identity.OneTimeSecret{ExpiresAt: time.Now().Add(time.Hour)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		message := sender.messages[len(sender.messages)-1]
+		if message.Template != tc.template || message.Parameters["audience"] != tc.audience {
+			t.Error("wrong invitation audience")
+		}
+	}
+}

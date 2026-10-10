@@ -64,9 +64,43 @@ Priority 1 is complete on merged API `b851d06`, admin `85558b8`, and Academy
   and production webpack build passed. Academy: 128 tests passed; typecheck,
   lint, and production webpack build passed.
 
+## 3. Workforce invitation delivery and auth-email routing — implemented, 2026-10-10
+
+- Gateway Workforce invitations now use the configured Identity notification
+  adapter instead of an unconditionally disabled delivery port. Readiness is
+  checked before invitation issuance. Disabled delivery still fails closed.
+- Invitation purpose selects the frontend: administrators use admin,
+  instructors use Academy, and staff use admin's public
+  `/accept-staff-invitation`. The staff page calls the Workforce acceptance
+  endpoint, activates the working relationship, and explains that application
+  access must be granted separately. First login still requires changing the
+  initial password. No admin role is granted by staff acceptance.
+- Password reset, setup, and verification use the requesting Origin only when
+  it exactly matches a configured app origin; other origins use the configured
+  generic fallback. Applicant and enrollment links always use Academy.
+- Enabled gateway/worker configuration requires explicit admin and Academy
+  base URLs. Both were added to the ignored local development environment;
+  deployed configurations need the corresponding variables before restart.
+  No sender credentials are changed or checked into the repository.
+- Invitation emails show the actual issued expiry instead of a hardcoded
+  seven-day claim. Action tokens remain fragment-only and are scrubbed by the
+  acceptance page; they do not enter browser storage or HTTP response bodies.
+- Real adapter/synthetic-provider PostgreSQL acceptance passed for Workforce
+  issuance, provider failure, reissue, acceptance/replay, and relationship/access
+  lifecycle. Routing tests cover all supported authentication purposes, both
+  frontend origins, and hostile-origin fallback. Offline preflight creates no
+  invitation. These tests send no real emails.
+- Admin: 27 tests passed; typecheck, lint (zero errors, 114 existing warnings),
+  and production webpack build passed. Backend full race/PostgreSQL, vet/build,
+  formatting, and API compatibility checks passed. No schema or OpenAPI change
+  is required; generated API types remain current.
+- **Live inbox acceptance remains pending:** a controlled test recipient must
+  approve the message and confirm receipt and completion. Synthetic provider
+  acceptance does not establish real delivery. No production import ran.
+
 ## Remaining increments
 
-3. Workforce invitation delivery and authentication-email routing.
+3. Controlled live inbox acceptance for Workforce invitation delivery.
 4. Paid admissions to confirmed payment, password setup, and learner access.
 5. Assignment upload and document preview before/after submission.
 6. Admin notifications with real backend delivery and read state.
