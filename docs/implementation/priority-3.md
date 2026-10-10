@@ -6,7 +6,7 @@
 |---|---|---|
 | P3-001 | Personal profile editing in Academy and Admin | DONE — shared API, forms and acceptance complete |
 | P3-002 | Graduation, certificates and verification | DONE — certificate API, PDF download, verification and acceptance complete |
-| P3-003 | Permission, responsive and error-state coverage | TODO |
+| P3-003 | Permission, responsive and error-state coverage | DONE — session gate, recovery states and browser coverage complete |
 | P3-004 | Separate public website in kybern-web | TODO |
 
 ## P3-001 audit — 2026-10-10
@@ -99,3 +99,46 @@ users, live email, payments or storage objects were changed. Redis-specific
 acceptance is not claimed without TEST_REDIS_URL.
 
 Next increment: P3-003 — remaining permission, responsive and error states.
+
+## P3-003 implementation — 2026-10-10
+
+The user approved the missing server-backed first-login flag and route gate.
+GET `/v1/auth/me` now includes `mustChangePassword`; Identity also propagates
+that durable credential policy to Gateway session verification. Restricted
+sessions receive 403 `PASSWORD_CHANGE_REQUIRED` on protected product reads and
+mutations. Current-user inspection, refresh, logout and first-password
+replacement remain available with existing CSRF/origin validation. The flag is
+read from PostgreSQL, never granted or removed by browser storage. No migration
+is required; the canonical V1 apply target stays 50.
+
+Academy and Admin derive their first-login redirects from the server session
+response, including a fresh browser load. Academy pauses enrollment/curriculum
+and notification reads while restricted. Sign-out remains available on password
+setup. Account changes and expired sessions remove all product query data while
+preserving the active auth observer, so the UI immediately reflects sign-out.
+A failed session lookup stays retryable instead of pretending the user logged
+out. Progress no longer dereferences an enrollment during initial loading.
+
+Admin main-query failures now show explicit permission/retry states in course,
+curriculum, delivery, conduct, alumni, portfolio, project, blog, moderation and
+consulting workspaces. Instructor overview reports use the same recovery model;
+permission copy no longer assumes every caller is a learner. Both apps have
+route-error/not-found/global recovery and focus-visible styles. Mobile drawers
+make the background inert, trap focus, support Escape, restore focus, and adapt
+to desktop resize. Reduced-motion preferences are respected. Existing browser
+tests now read test credentials from environment variables.
+
+Acceptance: Academy 178 unit tests and Admin 49 passed. Both passed typecheck,
+lint and production webpack builds. Academy lint is clean; Admin retains 105
+warnings and zero errors. Full Go regressions passed; focused Identity/Gateway
+race tests with isolated PostgreSQL fixtures passed. Chromium passed 22
+synthetic checks: learner cold-load layouts at 320/768/1440px, session recovery,
+instructor/Admin mobile navigation, 14 Admin read-workspace permission failures,
+and fresh-browser first-login redirects in both apps with zero product reads.
+This is the recorded coverage matrix, not a claim that every possible viewport
+or failure combination was exercised. No real accounts, emails, payments,
+certificates, S3 objects or V1 imports were changed. Local API and Academy
+servers were refreshed for review.
+
+Next increment: P3-004 — separate public website in kybern-web. Provider
+acceptance and V1 rehearsal remain tracked independently.

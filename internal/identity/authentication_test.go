@@ -578,8 +578,9 @@ func TestCurrentUserAndPrincipalUseAuthoritativeSessionVerification(t *testing.T
 	user, _ := authenticationFixtures(t, now.Add(-time.Hour))
 	secret := mustAuthenticationSessionSecret(t)
 	store := &authenticationStoreStub{
-		verifiedSession: Session{ID: SessionID(authTestSessionID), UserID: user.ID},
-		findUser:        user,
+		verifiedSession:    Session{ID: SessionID(authTestSessionID), UserID: user.ID},
+		findUser:           user,
+		passwordCredential: Credential{MustChangeAtNextLogin: true},
 	}
 	service := newAuthenticationServiceForTest(
 		t,
@@ -591,11 +592,11 @@ func TestCurrentUserAndPrincipalUseAuthoritativeSessionVerification(t *testing.T
 	)
 	principal, err := service.VerifySession(context.Background(), secret.Encoded())
 	if err != nil || principal.UserID != user.ID ||
-		principal.SessionID != SessionID(authTestSessionID) {
+		principal.SessionID != SessionID(authTestSessionID) || !principal.MustChangePassword {
 		t.Fatalf("VerifySession() = %+v, %v", principal, err)
 	}
 	current, err := service.CurrentUser(context.Background(), secret.Encoded())
-	if err != nil || current.User.ID != user.ID || current.SessionID != principal.SessionID {
+	if err != nil || current.User.ID != user.ID || current.SessionID != principal.SessionID || !current.MustChangePassword {
 		t.Fatalf("CurrentUser() = %+v, %v", current, err)
 	}
 	if store.verifyInterval != 5*time.Minute {

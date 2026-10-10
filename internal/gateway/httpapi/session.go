@@ -47,13 +47,13 @@ func NewSessionMiddleware(
 // Require verifies the opaque session cookie and adds the minimal Gateway
 // principal to the request context before the protected handler is called.
 func (middleware *SessionMiddleware) Require(next http.Handler) http.Handler {
-	return middleware.require(next, false, false)
+	return middleware.require(next, false, false, false)
 }
 
 // RequireMutation additionally enforces trusted-origin and session-bound CSRF
 // validation before propagating the authenticated principal.
 func (middleware *SessionMiddleware) RequireMutation(next http.Handler) http.Handler {
-	return middleware.require(next, true, false)
+	return middleware.require(next, true, false, false)
 }
 
 // OptionalMutation allows an anonymous mutation when no session cookie is
@@ -61,13 +61,14 @@ func (middleware *SessionMiddleware) RequireMutation(next http.Handler) http.Han
 // session, trusted-origin, and CSRF checks as every authenticated mutation;
 // an invalid credential is never silently downgraded to a guest request.
 func (middleware *SessionMiddleware) OptionalMutation(next http.Handler) http.Handler {
-	return middleware.require(next, true, true)
+	return middleware.require(next, true, true, false)
 }
 
 func (middleware *SessionMiddleware) require(
 	next http.Handler,
 	mutation bool,
 	optional bool,
+	allowPasswordChange bool,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		protectAuthenticatedResponse(w.Header())
@@ -150,6 +151,11 @@ func (middleware *SessionMiddleware) require(
 				"invalid_principal",
 				gatewayauth.ErrSessionVerificationUnavailable,
 			)
+			return
+		}
+		if principal.MustChangePassword && !allowPasswordChange {
+			middleware.observeSecurity(r, mutation, "failure", "password_change_required")
+			WriteError(w, http.StatusForbidden, APIError{Code: "PASSWORD_CHANGE_REQUIRED", Message: "Replace your temporary password before continuing."})
 			return
 		}
 		middleware.observeSecurity(r, mutation, "success", "authenticated")
@@ -244,4 +250,16 @@ func protectAuthenticatedResponse(header http.Header) {
 
 func sessionMiddlewareField(field string, message string) error {
 	return fmt.Errorf("%w: %s %s", ErrInvalidSessionMiddleware, field, message)
+}
+
+// RequireSessionLifecycle permits session inspection while a temporary password
+// is restricted. Product routes must use Require instead.
+func (middleware *SessionMiddleware) RequireSessionLifecycle(next http.Handler) http.Handler {
+	return middleware.require(next, false, false, true)
+}
+
+// RequireSessionLifecycleMutation retains origin and CSRF validation for password
+// replacement, session renewal, and logout, including restricted sessions.
+func (middleware *SessionMiddleware) RequireSessionLifecycleMutation(next http.Handler) http.Handler {
+	return middleware.require(next, true, false, true)
 }

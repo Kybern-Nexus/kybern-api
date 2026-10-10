@@ -30,7 +30,8 @@ each product.
 The API Gateway extracts the session cookie and verifies it through the
 Identity `SessionVerifier` application port. It never reads Identity tables or
 verifies password hashes itself. A successful verification produces a minimal
-transport principal containing stable user and session identifiers.
+transport principal containing stable user and session identifiers, plus the
+Identity-owned temporary-password restriction.
 
 Authentication answers who the caller is. The owning business module still
 decides whether that principal may perform a domain action. Frontends are never
@@ -218,3 +219,18 @@ identity migration is complete. Federation remains a future Identity adapter.
 - [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
 - [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 - [OWASP Cross-Site Request Forgery Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+
+## First-login enforcement — 2026-10-10
+
+The user approved exposing `mustChangePassword` on GET `/v1/auth/me`. Identity
+reads the active credential policy during both session and browser-mutation
+verification. Credential lookup failures fail closed; accounts without an
+active password credential keep their existing session lifecycle.
+
+Gateway product wrappers reject a restricted principal with HTTP 403 and
+`PASSWORD_CHANGE_REQUIRED`, without deleting the cookie. Explicit lifecycle
+wrappers allow only current-user inspection, first-login password replacement,
+refresh and logout. Mutation exemptions retain origin/CSRF checks. Public
+routes remain independent of cookie state. Replacing the password still revokes
+all existing sessions and requires sign-in again. Frontends derive this gate
+from the server response; browser preferences do not grant product access.

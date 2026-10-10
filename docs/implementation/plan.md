@@ -518,12 +518,12 @@ do not complete production provider or V1 migration rehearsal acceptance.
 ## Priority 3 — Remaining product scope
 
 Completed product increments: **P3-001 — Personal profile editing** and
-**P3-002 — Graduation certificates and verification**. Both have API/UI delivery
+**P3-002 — Graduation certificates and verification**, and
+**P3-003 — Permission, responsive and error-state coverage**. These have API/UI delivery
 and acceptance recorded in the Priority 3 tracker. The canonical schema and V1
 apply target remain 50; certificates read existing graduation snapshots.
 
-Next: **P3-003 — Permission, responsive and error-state coverage**, followed by
-P3-004, the separate public website.
+Next: **P3-004 — The separate public website**.
 
 See [Priority 3 delivery tracker](priority-3.md). V1 migration rehearsal and
 Priority 2 live-provider acceptance remain separate outstanding tracks.

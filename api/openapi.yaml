@@ -7108,13 +7108,16 @@ components:
     CurrentUserData:
       type: object
       additionalProperties: false
-      required: [user, sessionId]
+      required: [user, sessionId, mustChangePassword]
       properties:
         user:
           $ref: "#/components/schemas/User"
         sessionId:
           type: string
           format: uuid
+        mustChangePassword:
+          type: boolean
+          description: Server-owned temporary-password restriction. Replace the password before accessing protected product routes.
     Invitation:
       type: object
       additionalProperties: false
