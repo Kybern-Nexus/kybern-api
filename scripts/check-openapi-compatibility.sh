@@ -22,6 +22,7 @@ git show "${base_ref}:${spec}" >"$base_spec"
 go tool oasdiff breaking \
   --allow-external-refs=false \
   --fail-on ERR \
+  --err-ignore api/openapi-compatibility-exceptions.txt \
   --format "$format" \
   "$base_spec" \
   "$spec"

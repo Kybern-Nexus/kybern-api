@@ -30,7 +30,7 @@ func TestAcademyReportingAgainstPostgreSQL(t *testing.T) {
 	authorization := setupAcademyAdministrationIdentity(t, ctx, pool, base)
 	repository := identity.NewAuthorizationRepository(pool)
 	for _, roleID := range []identity.RoleID{academyAdminRoleID, academyInstructorRoleID} {
-		if _, err := repository.GrantPermission(ctx, identity.RolePermission{RoleID: roleID, PermissionID: reportingPermissionID, GrantedAt: base.Add(3 * time.Second)}); err != nil {
+		if _, err := repository.GrantPermission(ctx, identity.RolePermission{RoleID: roleID, PermissionID: reportingPermissionID, GrantedAt: base.Add(3 * time.Second)}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 			t.Fatalf("grant reporting permission to %s: %v", roleID, err)
 		}
 	}

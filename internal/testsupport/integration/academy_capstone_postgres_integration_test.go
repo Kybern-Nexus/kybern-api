@@ -28,7 +28,7 @@ func TestAcademyCapstoneGraduationAndAlumniAgainstPostgreSQL(t *testing.T) {
 	pool := testDatabase.OpenPool(t)
 	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	authorization := setupAcademyAdministrationIdentity(t, ctx, pool, base)
-	if _, err := identity.NewAuthorizationRepository(pool).GrantPermission(ctx, identity.RolePermission{RoleID: academyAdminRoleID, PermissionID: capstonePermissionID, GrantedAt: base.Add(3 * time.Second)}); err != nil {
+	if _, err := identity.NewAuthorizationRepository(pool).GrantPermission(ctx, identity.RolePermission{RoleID: academyAdminRoleID, PermissionID: capstonePermissionID, GrantedAt: base.Add(3 * time.Second)}); err != nil && !errors.Is(err, identity.ErrRolePermissionAlreadyGranted) {
 		t.Fatalf("grant graduation permission: %v", err)
 	}
 	users := identity.NewUserRepository(pool)

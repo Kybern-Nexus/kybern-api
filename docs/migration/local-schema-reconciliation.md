@@ -82,3 +82,20 @@ checks, not regression or migration-rehearsal proof.
 - Automated regression suites and a fresh-database/reversal rehearsal were not
   run in this increment. Existing migration assertions were updated for version
   47; their execution remains outstanding before release.
+
+## Pre-publication checks — 2026-10-10
+
+The isolated PostgreSQL migration apply/rollback/reapply suite passed after
+updating historical permission assertions to account for operational grants at
+47. These tests create and remove their own temporary databases.
+The OpenAPI compatibility exception is limited to documenting the already
+enforced CSRF header on curriculum creation: the pre-existing gateway registers
+that POST with browser-mutation checks. No middleware protection is relaxed.
+All other breaking-change findings continue to fail the compatibility gate.
+
+The final `TEST_DATABASE_URL=... go test -race -count=1 ./...` run passed,
+including the PostgreSQL integration and migration lifecycle checks. `go vet`,
+command builds, OpenAPI validation, and the compatibility gate also passed.
+Redis integration was not enabled in that local run; GitHub CI covers Redis.
+The earlier verification limitations above describe the October 9 increment,
+not these October 10 pre-publication checks. No V1 import was executed.
