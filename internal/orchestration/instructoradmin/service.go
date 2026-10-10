@@ -5,13 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
+	"time"
+
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/outbox"
 	"github.com/google/uuid"
-	"strings"
-	"time"
 )
 
 const PermissionManage = "academy.instructor.administer"
@@ -164,9 +166,18 @@ func (s *Service) Change(ctx context.Context, actor academy.UserID, user, operat
 		if !exists {
 			return academy.ErrInstructorAssignmentNotFound
 		}
-		// Serialize concurrent administrative changes for this identity.
-		if _, err := tx.Exec(ctx, `SELECT id FROM auth.users WHERE id=$1::uuid FOR UPDATE`, user); err != nil {
-			return err
+		// A handover and revocation must serialize on both identities. Otherwise
+		// replacement eligibility can become stale before its lead assignment
+		// commits. Stable ordering also prevents opposing handovers deadlocking.
+		identities := []string{user}
+		if operation == "replace-lead" && replacement != user {
+			identities = append(identities, replacement)
+		}
+		sort.Strings(identities)
+		for _, target := range identities {
+			if _, err := tx.Exec(ctx, `SELECT id FROM auth.users WHERE id=$1::uuid FOR UPDATE`, target); err != nil {
+				return err
+			}
 		}
 		if operation != "revoke-access" {
 			permissions, e := identity.NewPostgreSQLAuthorizationService(tx)

@@ -24,13 +24,51 @@ Priority 1 is complete on merged API `b851d06`, admin `85558b8`, and Academy
 - API contract and migration sequence are unchanged; regeneration of API types
   is not required for this increment.
 
+## 2. Instructor lifecycle acceptance — completed, 2026-10-10
+
+- PostgreSQL acceptance now covers assistant assignment/removal, required lead
+  handover, stale handover conflicts, self-removal protection, and access
+  revocation. Revocation retains the Identity account, unrelated roles,
+  curriculum, and archived assignment history. Independent teaching authority
+  from another role blocks removal rather than falsely reporting it complete.
+- Concurrent revocations produce one successful change and one conflict, with
+  one success audit. Handover locks both instructor accounts in stable UUID
+  order so replacement eligibility cannot change concurrently through this
+  administration workflow. A deterministic PostgreSQL lock check covers this.
+- Migration 48 grants the standard instructor role `academy.reporting.read`.
+  Exact-course assignment checks still constrain instructor reports; no global
+  reporting access is granted. Apply, rollback, and reapply are verified.
+  The local development database is now clean at schema 48.
+- The V1 apply target pin advances to 48. Schema-47 approvals must be reviewed
+  and signed again. No V1 import or production data change was performed.
+- Existing Identity HTTP acceptance passed for invitation issue/acceptance,
+  token reuse rejection, first login, required password change, session
+  termination, and sign-in with the permanent password. Captured email delivery
+  in these tests does not establish live provider delivery; that is increment 3.
+- Academy invitation links now hydrate consistently and remove the token from
+  the URL after capture. Tokens stay in the mounted screen's memory, are cleared
+  on success, and survive a transport retry; they are not stored in browser
+  storage. Five new component tests cover these states. Four new first-login
+  tests cover validation, session restoration, failure recovery, and fresh sign-in.
+- Admin directory reads wait for authentication. Five new component tests cover
+  assignment confirmation, meaningful audit reasons, lead/self-removal guards,
+  and conflict recovery. Copy no longer suggests that inviting an existing
+  account restores instructor access: the invitation contract rejects existing
+  active accounts. A dedicated access-restoration workflow remains outside this
+  lifecycle-removal increment.
+- Full backend race suite passed with PostgreSQL acceptance enabled, including
+  migration and V1 import regression checks. Go vet/build, formatting, and API
+  compatibility passed. The API contract did not change, so generated frontend
+  schemas remain current.
+- Admin: 24 tests passed; typecheck, lint (zero errors, 114 existing warnings),
+  and production webpack build passed. Academy: 128 tests passed; typecheck,
+  lint, and production webpack build passed.
+
 ## Remaining increments
 
-2. Instructor lifecycle acceptance: invitation, first login, staffing changes,
-   lead handover, removal, access revocation, audit/history preservation.
 3. Workforce invitation delivery and authentication-email routing.
 4. Paid admissions to confirmed payment, password setup, and learner access.
 5. Assignment upload and document preview before/after submission.
 6. Admin notifications with real backend delivery and read state.
 
-Items 2–6 are pending; the existing screens alone do not establish acceptance.
+Items 3–6 are pending; the existing screens alone do not establish acceptance.
