@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/media"
 )
 
 const PermissionAssignmentManage = "academy.assignment.manage"
@@ -63,6 +66,7 @@ type AssignmentService struct {
 	authorizer AdministrationAuthorizer
 	ids        AcademyIDGenerator
 	clock      AdministrationClock
+	media      media.Storage
 }
 
 type CreateAssignmentInput struct {
@@ -258,6 +262,22 @@ func (service *AssignmentService) Submit(ctx context.Context, input SubmitAssign
 		input.RepositoryURL, input.Comment, fileIDs, input.Files, assignment, input.ActorID, now,
 	); err != nil {
 		return AssignmentSubmissionResult{}, err
+	}
+	// Files must exist in private storage with server-verified metadata. Reused
+	// references must belong to this learner AND this exact assignment.
+	for _, file := range input.Files {
+		if service.media == nil {
+			return AssignmentSubmissionResult{}, ErrAssignmentUnavailable
+		}
+		if !strings.HasPrefix(file.ObjectKey, assignmentUploadPrefix(input.ActorID, assignment.ID)) {
+			return AssignmentSubmissionResult{}, ErrAssignmentForbidden
+		}
+		if err := service.media.Verify(ctx, file.ObjectKey, assignmentFileMetadata(file)); err != nil {
+			if errors.Is(err, media.ErrMismatch) {
+				return AssignmentSubmissionResult{}, invalidField("assignment_files", "must match uploaded content")
+			}
+			return AssignmentSubmissionResult{}, ErrAssignmentUnavailable
+		}
 	}
 	submission, created, err := service.store.SubmitAssignmentRevision(
 		ctx, assignment.ID, enrollment.ID, AssignmentSubmissionID(submissionID),

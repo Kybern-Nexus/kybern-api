@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/mediastore"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -160,6 +162,8 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("construct assignment service: %v", err)
 	}
+	assignments.ConfigureMedia(mediastore.New(t))
+	academyAPI.ConfigureAssignmentMedia(assignments)
 	if err := academyAPI.ConfigureAssignments(assignments); err != nil {
 		t.Fatalf("configure assignments: %v", err)
 	}
@@ -619,14 +623,39 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	if !bytes.Contains(assignmentList.body, []byte(`"title":"Ship a secure service"`)) {
 		t.Fatalf("learner assignment list = %s", assignmentList.body)
 	}
+	uploadedFile := performAssignmentUpload(t, harness, client, assignmentID, login.CSRFToken, "evidence.pdf", []byte("%PDF-1.7\nSynthetic learner evidence\n%%EOF"))
+	uploadedFile.assertStatus(t, http.StatusCreated)
+	var uploadEnvelope struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(uploadedFile.body, &uploadEnvelope); err != nil {
+		t.Fatal(err)
+	}
+	blockedUpload := performAssignmentUpload(t, harness, instructorClient, assignmentID, instructorLogin.CSRFToken, "evidence.pdf", []byte("%PDF-1.7"))
+	blockedUpload.assertStatus(t, http.StatusForbidden)
+	invalidUpload := performAssignmentUpload(t, harness, client, assignmentID, login.CSRFToken, "evidence.pdf", []byte("not a PDF"))
+	invalidUpload.assertStatus(t, http.StatusBadRequest)
+	csrfUpload := performAssignmentUpload(t, harness, client, assignmentID, "", "evidence.pdf", []byte("%PDF-1.7"))
+	csrfUpload.assertStatus(t, http.StatusForbidden)
+	tampered := make(map[string]any)
+	for key, value := range uploadEnvelope.Data {
+		tampered[key] = value
+	}
+	tampered["sha256"] = strings.Repeat("f", 64)
+	rejected := harness.requestJSON(t, client, http.MethodPost, "/v1/academy/assignments/"+assignmentID+"/submissions", map[string]any{"repositoryUrl": "https://github.com/example/e2e-assignment", "comment": "", "files": []map[string]any{tampered}}, login.CSRFToken)
+	rejected.assertStatus(t, http.StatusBadRequest)
+	wrongAssignment := make(map[string]any)
+	for key, value := range uploadEnvelope.Data {
+		wrongAssignment[key] = value
+	}
+	wrongAssignment["objectKey"] = "assignments/" + learnerUserID + "/ffffffff-ffff-4fff-8fff-ffffffffffff/object"
+	wrongScope := harness.requestJSON(t, client, http.MethodPost, "/v1/academy/assignments/"+assignmentID+"/submissions", map[string]any{"repositoryUrl": "https://github.com/example/e2e-assignment", "comment": "", "files": []map[string]any{wrongAssignment}}, login.CSRFToken)
+	wrongScope.assertStatus(t, http.StatusForbidden)
 	submittedAssignment := harness.requestJSON(
 		t, client, http.MethodPost, "/v1/academy/assignments/"+assignmentID+"/submissions",
 		map[string]any{
 			"repositoryUrl": "https://github.com/example/e2e-assignment", "comment": "Ready for review.",
-			"files": []map[string]any{{
-				"objectKey": "assignments/" + learnerUserID + "/evidence.pdf", "filename": "evidence.pdf",
-				"contentType": "application/pdf", "sizeBytes": 4096, "sha256": strings.Repeat("c", 64),
-			}},
+			"files": []map[string]any{uploadEnvelope.Data},
 		}, login.CSRFToken,
 	)
 	submittedAssignment.assertStatus(t, http.StatusCreated)
@@ -635,6 +664,30 @@ func TestPaidEnrollmentEndToEndAgainstPostgreSQL(t *testing.T) {
 	}
 	assignmentSubmissionID := responseNestedString(t, submittedAssignment.body, "data", "id")
 	assignmentRevisionID := responseNestedString(t, submittedAssignment.body, "data", "currentRevisionId")
+	var submissionEnvelope struct {
+		Data struct {
+			Revisions []struct {
+				Files []struct {
+					ID string `json:"id"`
+				} `json:"files"`
+			} `json:"revisions"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(submittedAssignment.body, &submissionEnvelope); err != nil {
+		t.Fatal(err)
+	}
+	fileID := submissionEnvelope.Data.Revisions[0].Files[0].ID
+	filePath := "/v1/academy/assignment-submissions/" + assignmentSubmissionID + "/files/" + fileID
+	for _, authorizedClient := range []*http.Client{client, instructorClient} {
+		opened := harness.request(t, authorizedClient, http.MethodGet, filePath, nil, "")
+		opened.assertStatus(t, http.StatusOK)
+		if string(opened.body) != "%PDF-1.7\nSynthetic learner evidence\n%%EOF" || opened.header.Get("Cache-Control") != "no-store" || opened.header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatal("private file bytes/headers mismatch")
+		}
+	}
+	anonymous := harness.request(t, harness.newClient(t), http.MethodGet, filePath, nil, "")
+	anonymous.assertStatus(t, http.StatusUnauthorized)
+
 	assignmentClock.now = assignmentClock.now.Add(time.Minute)
 	gradedAssignment := harness.requestJSON(
 		t, instructorClient, http.MethodPost, "/v1/academy/assignment-submissions/"+assignmentSubmissionID+"/grades",
@@ -1170,4 +1223,37 @@ func assertEnrollmentE2EDurability(
 		strings.Contains(deliveredSecret.String(), deliveredToken) {
 		t.Fatal("sensitive token String method exposed the raw value")
 	}
+}
+
+func performAssignmentUpload(t *testing.T, harness *identityE2EHarness, client *http.Client, assignmentID, csrf, filename string, contents []byte) identityE2EResponse {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(contents); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequestWithContext(harness.ctx, http.MethodPost, harness.server.URL+"/v1/academy/assignments/"+assignmentID+"/files", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.Header.Set("Origin", identityE2EOrigin)
+	request.Header.Set("X-CSRF-Token", csrf)
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	contents, err = io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return identityE2EResponse{status: response.StatusCode, header: response.Header.Clone(), body: contents}
 }

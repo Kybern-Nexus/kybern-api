@@ -139,9 +139,41 @@ Priority 1 is complete on merged API `b851d06`, admin `85558b8`, and Academy
   Live payment-provider deployment acceptance remains separate from these
   isolated application checks.
 
-## Remaining increments
+## 5. Assignment upload and document preview — implemented, 2026-10-10
 
-5. Assignment upload and document preview before/after submission.
+- Added private, session/CSRF-protected multipart uploads and authorized file
+  reads to OpenAPI. The Platform S3 adapter uses immutable conditional writes,
+  server-side encryption, and SHA-256 checksums; Academy owns eligibility,
+  learner/assignment scope and submitted-revision access. Submission verifies
+  stored metadata rather than accepting caller assertions. Disabled storage
+  fails closed; repository-only work remains available.
+- Student forms upload selected documents with cancellation/removal and explicit
+  retries, enforce file count/size, and block submission until uploads complete.
+  Documents preview before and after submission; the server response immediately
+  populates the current revision. Students and instructors can inspect previous
+  revision files. PDF/image/text previews use temporary local blob URLs;
+  DOCX/ZIP use downloads without external document viewers.
+- API and Academy acceptance use isolated PostgreSQL and the real AWS SDK
+  against a synthetic S3 HTTP server. Coverage includes content validation,
+  immutable storage, forged metadata, wrong assignment scope, CSRF, learner and
+  instructor reads, previous revisions, unauthorized reads, and grading.
+- Full backend race/PostgreSQL suite, vet/build, formatting and API compatibility
+  passed. Academy: 153 unit/component tests passed; typecheck, lint and production webpack
+  build passed. Academy/admin generated API models were refreshed; admin
+  typecheck passed. No migration is added; canonical schema and V1 pin remain 48.
+- The user-selected production bucket/region are configured only in the ignored
+  local environment. Read-only AWS checks confirm bucket access and all four
+  Block Public Access protections. No production object was uploaded, replaced
+  or deleted. Live Put/Get acceptance, IAM deployment verification, orphan
+  cleanup, quotas and malware scanning remain explicitly tracked under OPS-006.
+- V1 document copies must preserve manifest provenance and verify byte/metadata
+  equivalence before binding imported submissions; absent/mismatched objects
+  fail closed. No V1 copy/import ran in this increment. Detailed contract,
+  configuration, deployment and migration boundaries are in
+  [assignment-media.md](../architecture/assignment-media.md).
+
+## Remaining increment
+
 6. Admin notifications with real backend delivery and read state.
 
-Items 5–6 are pending; the existing screens alone do not establish acceptance.
+The remaining screen alone does not establish acceptance.

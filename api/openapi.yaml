@@ -1019,6 +1019,70 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/assignments/{assignmentID}/files:
+    post:
+      tags: [Academy]
+      operationId: uploadAssignmentFile
+      summary: Upload one private assignment document
+      description: Requires an active unlocked exact-course enrollment and an open assignment accepting files. Passed work cannot upload. The Gateway verifies actual content, computes SHA-256, and stores an immutable private object. The write-only receipt may only be submitted by this learner for this assignment. Supported files are PDF, PNG, JPEG, WebP, UTF-8 text (txt/md/csv/log), DOCX and ZIP. Maximum 50 MiB per file. No public object URLs or browser storage credentials.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/CSRFToken" }
+        - name: assignmentID
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/UUID" }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: Exactly one file, between 1 byte and 50 MiB. }
+      responses:
+        "201":
+          description: Private upload receipt; retain only in the current submission form.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssignmentUploadSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/assignment-submissions/{submissionID}/files/{fileID}:
+    get:
+      tags: [Academy]
+      operationId: readAssignmentFile
+      summary: Read a private document from a submitted revision
+      description: Only the submission owner with permitted active/completed enrollment, or an authorized manager assigned to the exact course (existing administration policy also applies), may read. File IDs are resolved inside this submission, including previous revisions. Every request is authorized; responses are private and never cached. Object keys are never returned. Browsers may preview PDFs, images and text after fetching the document; DOCX/ZIP are downloads.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: submissionID
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/UUID" }
+        - name: fileID
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/UUID" }
+      responses:
+        "200":
+          description: Private document bytes with attachment disposition, verified content type, and no-store cache policy.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/assignments/{assignmentID}/submissions:
     parameters: [{ $ref: "#/components/parameters/AssignmentID" }]
     get:
@@ -5813,6 +5877,12 @@ components:
         repositoryRequired: { type: boolean }
         filesAllowed: { type: boolean }
         maximumFiles: { type: integer, minimum: 0, maximum: 10 }
+    AssignmentUploadSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/AssignmentFileInput" }
     AssignmentFileInput:
       type: object
       additionalProperties: false

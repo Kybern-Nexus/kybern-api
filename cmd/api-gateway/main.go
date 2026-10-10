@@ -28,6 +28,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/media"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification/resend"
 	platformredis "github.com/Kybern-Nexus/kybern-api/internal/platform/redis"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/telemetry"
@@ -366,6 +367,13 @@ func main() {
 		logger.Error("Academy assignment startup failed", "error", err)
 		os.Exit(1)
 	}
+	mediaStorage, err := media.LoadS3(startupCtx, cfg.Environment)
+	if err != nil {
+		logger.Error("Private media configuration failed", "error", err)
+		os.Exit(1)
+	}
+	academyAssignments.ConfigureMedia(mediaStorage)
+	academyAPI.ConfigureAssignmentMedia(academyAssignments)
 	if err := academyAPI.ConfigureAssignments(academyAssignments); err != nil {
 		logger.Error("Academy assignment HTTP startup failed", "error", err)
 		os.Exit(1)

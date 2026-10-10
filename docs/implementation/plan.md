@@ -277,7 +277,7 @@ Goal: operate V2 securely and reliably on AWS.
 | OPS-003 | ECS API Gateway and worker services | TODO |
 | OPS-004 | Aurora PostgreSQL and migration task | TODO |
 | OPS-005 | ElastiCache Redis | TODO |
-| OPS-006 | S3 media storage | TODO |
+| OPS-006 | S3 media storage | PARTIAL — private assignment adapter, upload/read contract and UI implemented; deployment policies, orphan cleanup and live storage acceptance remain ([scope](../architecture/assignment-media.md)) |
 | OPS-007 | SES and notification configuration | TODO |
 | OPS-008 | ECR and deployment pipelines | TODO |
 | OPS-009 | CloudFront, WAF, Route 53, and certificates | TODO |
