@@ -198,6 +198,7 @@ type AcademyAPI struct {
 	manualPayments  ManualPaymentUseCases
 	discipline      DisciplineUseCases
 	capstones       CapstoneUseCases
+	certificates    CertificateUseCases
 	reporting       ReportingUseCases
 	clock           func() time.Time
 }
@@ -402,6 +403,14 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.route(mux, "POST /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions", http.MethodPost, http.HandlerFunc(api.issueDisciplinaryAction), true)
 		api.route(mux, "POST /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions/{actionID}/resolve", http.MethodPost, http.HandlerFunc(api.resolveDisciplinaryAction), true)
 		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/disciplinary-actions", http.HandlerFunc(api.listDisciplinaryActions), false)
+	}
+	if api.certificates != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/certificate", http.HandlerFunc(api.getMyCertificate), false)
+		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/certificate/pdf", http.HandlerFunc(api.downloadCertificate), false)
+		api.route(mux, "GET /v1/academy/certificates/{certificateID}/verify", http.MethodGet, http.HandlerFunc(api.verifyCertificate), false)
+		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/certificate", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/certificate/pdf", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/certificates/{certificateID}/verify", methodNotAllowed(http.MethodGet))
 	}
 	if api.capstones != nil {
 		api.route(mux, "GET /v1/academy/alumni", http.MethodGet, http.HandlerFunc(api.listPublicAlumni), false)

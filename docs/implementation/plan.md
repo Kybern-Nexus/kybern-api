@@ -517,12 +517,13 @@ do not complete production provider or V1 migration rehearsal acceptance.
 
 ## Priority 3 — Remaining product scope
 
-Current product increment: **P3-001 — Personal profile editing**.
-The code/contract audit is complete and the user approved the shared
-Identity-owned basic account profile contract. API/forms are implemented;
-acceptance is complete. P3-001 is DONE. The canonical schema/V1 apply target is 50.
+Completed product increments: **P3-001 — Personal profile editing** and
+**P3-002 — Graduation certificates and verification**. Both have API/UI delivery
+and acceptance recorded in the Priority 3 tracker. The canonical schema and V1
+apply target remain 50; certificates read existing graduation snapshots.
 
-See [Priority 3 delivery tracker](priority-3.md). Graduation/certificates,
-permission/responsive/error-state coverage, and the separate public website
-remain subsequent increments. V1 migration and Priority 2 live-provider
-acceptance remain separate outstanding tracks.
+Next: **P3-003 — Permission, responsive and error-state coverage**, followed by
+P3-004, the separate public website.
+
+See [Priority 3 delivery tracker](priority-3.md). V1 migration rehearsal and
+Priority 2 live-provider acceptance remain separate outstanding tracks.

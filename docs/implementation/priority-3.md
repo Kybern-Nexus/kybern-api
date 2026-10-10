@@ -5,7 +5,7 @@
 | ID | Increment | Status |
 |---|---|---|
 | P3-001 | Personal profile editing in Academy and Admin | DONE — shared API, forms and acceptance complete |
-| P3-002 | Graduation, certificates and verification | TODO — audit implementation and contract before delivery |
+| P3-002 | Graduation, certificates and verification | DONE — certificate API, PDF download, verification and acceptance complete |
 | P3-003 | Permission, responsive and error-state coverage | TODO |
 | P3-004 | Separate public website in kybern-web | TODO |
 
@@ -57,3 +57,45 @@ was refreshed and anonymous profile reads return 401. No real account names,
 application records, live emails, payments, S3 objects or V1 imports were changed.
 
 Next increment: P3-002 — audit and complete graduation/certificates.
+
+## P3-002 implementation — 2026-10-10
+
+The user approved the missing certificate contract. Three read-only endpoints
+provide a caller-owned enrollment certificate, a private PDF download, and
+public verification by certificate ID. The certificate ID is the existing
+immutable graduation ID; name/course/date use the stored graduation and alumni
+snapshot, regardless of alumni publication. No mutable account names or live
+course names are substituted. Existing approved graduations are immediately
+supported; no new migration, backfill, payment, email or S3 object is created.
+The V1 exact apply target remains 50. This does not complete the V1 rehearsal.
+
+Verification discloses exactly certificate ID, graduate name, course name and
+award date. There is no search/list endpoint. Private reads use regular session
+middleware and owner-filtered queries; other learners and unapproved enrollments
+return 404. All responses are no-store. Certificate PDFs embed DejaVu Sans
+Condensed with its redistribution license; unsupported font glyphs fail safely
+instead of silently replacing a learner's name. The certificate is a completion
+award, not a digital signature. Revocation/reissue and external accreditation
+are not defined by this increment.
+
+Learner graduation now shows a real certificate preview, PDF download and
+public verification link. Verification has noindex metadata, loading, unknown
+ID and retry states. The graduation loading-time missing-enrollment crash is
+fixed. Admin's existing contracted graduation queue now has explicit error/
+permission states, pagination and a focus-contained native decision dialog;
+product copy describes the outcome without implementation terminology. This
+adds no assignment grading, lab or discussion responsibilities to Admin.
+
+P3-002 acceptance: focused HTTP/service/PostgreSQL checks passed, including
+owner isolation, no award before approval, snapshot stability after account
+editing and alumni unpublication, and the four-field public response. Full
+backend race/PostgreSQL regressions passed, including migration and V1 checks;
+final certificate checks passed after the font change. Vet/build and API
+compatibility passed. Academy has 167 passing tests, Admin 43. Both passed
+TypeScript and webpack production builds; Academy lint has no errors/warnings,
+Admin lint has 107 existing warnings and zero errors. A synthetic certificate
+was rendered and visually checked with accented Yoruba text. No real awards,
+users, live email, payments or storage objects were changed. Redis-specific
+acceptance is not claimed without TEST_REDIS_URL.
+
+Next increment: P3-003 — remaining permission, responsive and error states.

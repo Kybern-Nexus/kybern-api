@@ -50,6 +50,10 @@ func TestAcademyCapstoneGraduationAndAlumniAgainstPostgreSQL(t *testing.T) {
 	}
 	active := activateEnrollmentFixture(t, ctx, pool, pending, applicationClock.now.Add(time.Minute))
 
+	certificates := academy.NewCertificateService(academy.NewPostgreSQLCapstoneStore(pool))
+	if _, err := certificates.Mine(ctx, academy.UserID(capstoneLearnerUserID), active.ID); !errors.Is(err, academy.ErrCapstoneNotFound) {
+		t.Fatalf("unapproved certificate error = %v", err)
+	}
 	clock := &mutableAcademyClock{now: active.UpdatedAt.Add(time.Minute)}
 	service, err := academy.NewCapstoneService(academy.NewPostgreSQLCapstoneStore(pool), identityAcademyAuthorizer{service: authorization}, &concurrentAcademyIDs{}, clock)
 	if err != nil {
@@ -112,6 +116,25 @@ func TestAcademyCapstoneGraduationAndAlumniAgainstPostgreSQL(t *testing.T) {
 	if err != nil || result.Capstone.Status != academy.CapstoneStatusApproved || result.Alumni.Status != academy.AlumniProfilePublished {
 		t.Fatalf("approve graduation: %+v %v", result, err)
 	}
+	certificate, err := certificates.Mine(ctx, academy.UserID(capstoneLearnerUserID), active.ID)
+	if err != nil || certificate.ID != string(result.Graduation.ID) || certificate.GraduateName != result.Alumni.DisplayName || certificate.CourseName != result.Alumni.CourseName || !certificate.AwardedAt.Equal(result.Graduation.ApprovedAt) {
+		t.Fatalf("certificate snapshot = %+v err=%v", certificate, err)
+	}
+	if _, err := certificates.Mine(ctx, academy.UserID(academyAdminUserID), active.ID); !errors.Is(err, academy.ErrCapstoneNotFound) {
+		t.Fatalf("other learner certificate error = %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO auth.account_profiles (user_id,first_name,last_name,display_name,version,updated_at) VALUES ($1::uuid,'Changed','Name','Changed',1,$2)`, capstoneLearnerUserID, base); err != nil {
+		t.Fatal(err)
+	}
+	verified, err := certificates.Verify(ctx, certificate.ID)
+	if err != nil || verified != certificate {
+		t.Fatalf("profile edit changed certificate: %+v %v", verified, err)
+	}
+	payload, _ := json.Marshal(verified)
+	var fields map[string]any
+	if err := json.Unmarshal(payload, &fields); err != nil || len(fields) != 4 {
+		t.Fatalf("verification fields: %s %v", payload, err)
+	}
 	completed, err := academy.NewPostgreSQLApplicationEnrollmentStore(pool).FindEnrollment(ctx, active.ID)
 	if err != nil || completed.Status != academy.EnrollmentStatusCompleted {
 		t.Fatalf("completed enrollment: %+v %v", completed, err)
@@ -128,6 +151,10 @@ func TestAcademyCapstoneGraduationAndAlumniAgainstPostgreSQL(t *testing.T) {
 	unpublished, err := service.UnpublishAlumni(ctx, academy.AlumniMutationInput{ActorID: academy.UserID(academyAdminUserID), ProfileID: result.Alumni.ID, ExpectedUpdatedAt: result.Alumni.UpdatedAt, Reason: "Graduate requested removal from the public directory."})
 	if err != nil || unpublished.Status != academy.AlumniProfileUnpublished {
 		t.Fatalf("unpublish alumni: %+v %v", unpublished, err)
+	}
+	verified, err = certificates.Verify(ctx, certificate.ID)
+	if err != nil || verified != certificate {
+		t.Fatalf("alumni unpublication changed certificate: %+v %v", verified, err)
 	}
 	if _, err := service.PublicAlumniBySlug(ctx, result.Alumni.Slug); !errors.Is(err, academy.ErrAlumniProfileNotFound) {
 		t.Fatalf("unpublished public lookup error = %v", err)

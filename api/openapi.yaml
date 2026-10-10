@@ -1043,7 +1043,7 @@ paths:
               additionalProperties: false
               required: [file]
               properties:
-                file: { type: string, format: binary, description: Exactly one file, between 1 byte and 50 MiB. }
+                file: { type: string, format: binary, description: "Exactly one file, between 1 byte and 50 MiB." }
       responses:
         "201":
           description: Private upload receipt; retain only in the current submission form.
@@ -2761,6 +2761,51 @@ paths:
         "403": { $ref: "#/components/responses/BrowserMutationDenied" }
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/certificate:
+    parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Graduation]
+      operationId: getMyGraduationCertificate
+      summary: Read the caller's approved graduation certificate
+      description: Regular sessions only. Ownership is derived from the session. Returns 404 for unapproved or other learners' enrollments. Immutable graduation snapshots are independent of alumni publication and account profile changes. Existing approved graduations are supported without backfilling new awards.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Approved graduation certificate., content: { application/json: { schema: { $ref: "#/components/schemas/CertificateSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/certificate/pdf:
+    parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Graduation]
+      operationId: downloadMyGraduationCertificate
+      summary: Download the caller's certificate as a PDF
+      description: Private no-store download rendered from the same immutable snapshot as verification. No storage object or email is created. Regular session and enrollment ownership required.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Certificate PDF attachment., content: { application/pdf: { schema: { type: string, format: binary } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/certificates/{certificateID}/verify:
+    parameters: [{ name: certificateID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Graduation]
+      operationId: verifyGraduationCertificate
+      summary: Verify an approved certificate by its graduation ID
+      description: Public, no-store verification. Only certificate ID, graduate name, course and award date are disclosed. No email, account ID, enrollment ID, cohort, feedback or project data. Alumni unpublication does not revoke an award. No list or search endpoint is provided.
+      security: []
+      responses:
+        "200": { description: Verified certificate., content: { application/json: { schema: { $ref: "#/components/schemas/CertificateSuccess" } } } }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/enrollments/{enrollmentID}/capstone:
@@ -6593,6 +6638,20 @@ components:
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/Capstone" } }
         meta: { $ref: "#/components/schemas/PageMeta" }
+    GraduationCertificate:
+      type: object
+      additionalProperties: false
+      required: [id, graduateName, courseName, awardedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        graduateName: { type: string }
+        courseName: { type: string }
+        awardedAt: { type: string, format: date-time }
+    CertificateSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/GraduationCertificate" } }
     GraduationSuccess:
       type: object
       additionalProperties: false
