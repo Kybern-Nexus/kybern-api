@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"strings"
@@ -83,5 +84,83 @@ func TestFinancialEvidenceReviewContract(t *testing.T) {
 	}
 	if _, e := ValidateFinancialEvidenceReview(t.Context(), VerifiedFinancialEvidenceReview{}, "", ""); e != ErrConfig {
 		t.Fatal("unverified review accepted")
+	}
+}
+
+func TestFinancialEvidenceReviewCarriesSignedReferenceDisposition(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Now().UTC()
+	config := validConfig()
+	config.CutoverAt = now.Add(-2 * time.Hour)
+	config.SourceRows = 2
+	source := billing.LegacyFinancialSource{
+		Students: []billing.LegacyFinancialStudent{{ID: "student-1", EmailKey: "student@example.test"}},
+		Payments: []billing.LegacyFinancialPayment{
+			{ID: "1", PartyID: "student-1", Amount: "100", Reference: "private-ref", Gateway: "paystack"},
+			{ID: "2", PartyID: "student-1", Amount: "100", Reference: "private-ref", Gateway: "paystack"},
+		},
+	}
+	groupHash := sha256.Sum256([]byte("private-ref"))
+	canonical := FinancialReferenceSourceRow{SourceTable: "payment_history", SourceID: "1", EvidenceRef: "finance/duplicate-review"}
+	sibling := FinancialReferenceSourceRow{SourceTable: "payment_history", SourceID: "2", EvidenceRef: "finance/duplicate-review"}
+	reference := FinancialReferenceReview{Config: config, ReviewedAt: now.Add(-time.Minute), Groups: []FinancialReferenceGroupDecision{{
+		ReferenceSHA256: hex.EncodeToString(groupHash[:]), Disposition: "same_payment", Canonical: &canonical,
+		Members: []FinancialReferenceSourceRow{canonical, sibling}, EvidenceRef: "finance/duplicate-review",
+	}}}
+	reference.Scope = FinancialReferenceScope
+	if !reference.ReviewedAt.After(config.CutoverAt) {
+		t.Fatal("invalid fixture review chronology")
+	}
+	referenceRaw, _ := json.Marshal(reference)
+	referenceSignature := ed25519.Sign(priv, referenceRaw)
+	fee := int64(0)
+	evidence := FinancialEvidenceDocument{Version: 3, Scope: "normalized_legacy_payment_evidence", Rows: []billing.LegacyPaymentEvidence{{
+		SourceTable: "payment_history", SourceID: "1", Kind: "paystack", Reference: "private-ref", AmountMinor: 100,
+		Currency: billing.CurrencyNGN, PayerEmailKey: "student@example.test", SettledAt: config.CutoverAt.Add(-time.Minute),
+		Status: "success", ProviderTransactionID: "provider-1", EvidenceRef: "finance/duplicate-review", FeeMinor: &fee, FeeEvidenceRef: "finance/fee",
+	}}, ReferenceReview: base64.StdEncoding.EncodeToString(referenceRaw), ReferenceSignature: base64.StdEncoding.EncodeToString(referenceSignature)}
+	evidenceRaw, _ := json.Marshal(evidence)
+	evidenceDigest := sha256.Sum256(evidenceRaw)
+	referenceDigest := sha256.Sum256(referenceRaw)
+	financialReview := FinancialEvidenceReview{Config: config, ReviewedAt: now, EvidenceSHA256: hex.EncodeToString(evidenceDigest[:]), ReferenceReviewSHA256: hex.EncodeToString(referenceDigest[:])}
+	financialReview.Version, financialReview.Scope = 3, FinancialEvidenceScope
+	reviewRaw, _ := json.Marshal(financialReview)
+	verified, err := VerifyFinancialEvidenceReview(reviewRaw, ed25519.Sign(priv, reviewRaw), pub, evidenceRaw, now)
+	if err != nil {
+		t.Fatal("signed version 3 evidence rejected:", err)
+	}
+	excluded, reviewed, err := financialReferenceSelection(source, verified.referenceReview, true)
+	if err != nil || !excluded["payment_history:2"] || excluded["payment_history:1"] || len(reviewed) != 0 {
+		t.Fatalf("wrong same-payment selection: excluded=%v reviewed=%v err=%v", excluded, reviewed, err)
+	}
+	if !financialReferenceEvidenceRefsMatch(verified.referenceReview, evidence.Rows) {
+		t.Fatal("canonical evidence was not bound to the reference-review evidence")
+	}
+	evidence.Rows[0].EvidenceRef = "finance/unrelated"
+	if financialReferenceEvidenceRefsMatch(verified.referenceReview, evidence.Rows) {
+		t.Fatal("unrelated canonical evidence reference accepted")
+	}
+	// A missing decision is fail-closed: every member of the duplicate group is
+	// excluded rather than allowing the first row to become canonical.
+	held := reference
+	held.Groups = nil
+	heldRaw, _ := json.Marshal(held)
+	heldVerified, err := VerifyFinancialReferenceReview(heldRaw, ed25519.Sign(priv, heldRaw), pub, now)
+	if err != nil {
+		t.Fatal("held review rejected:", err)
+	}
+	heldExcluded, _, err := financialReferenceSelection(source, heldVerified, true)
+	if err != nil || !heldExcluded["payment_history:1"] || !heldExcluded["payment_history:2"] {
+		t.Fatalf("undecided duplicate was not held: excluded=%v err=%v", heldExcluded, err)
+	}
+	badSignature := append([]byte(nil), referenceSignature...)
+	badSignature[0] ^= 1
+	evidence.ReferenceSignature = base64.StdEncoding.EncodeToString(badSignature)
+	evidenceRaw, _ = json.Marshal(evidence)
+	evidenceDigest = sha256.Sum256(evidenceRaw)
+	financialReview.EvidenceSHA256 = hex.EncodeToString(evidenceDigest[:])
+	reviewRaw, _ = json.Marshal(financialReview)
+	if _, err := VerifyFinancialEvidenceReview(reviewRaw, ed25519.Sign(priv, reviewRaw), pub, evidenceRaw, now); err != ErrConfig {
+		t.Fatal("unsigned embedded duplicate decision accepted")
 	}
 }

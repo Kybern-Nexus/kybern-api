@@ -57,11 +57,15 @@ emails, provider transaction IDs or evidence references. Both source and target
 connections are read-only repeatable-read transactions. Source fingerprinting
 and current actor permission/expiry checks repeat on every invocation.
 
-This report is a signed disposition preflight, not an activation or import
-authorization. In particular, it does not yet change the payment evidence,
-allocation, installment, receipt or Billing apply validators. A duplicate group
-continues to block those workflows until a later increment safely composes
-these signed dispositions into each dependent validator and materializer.
+This report remains a read-only disposition preflight, not an activation or
+import authorization. To consume its decisions downstream, embed the exact
+signed review and signature in a version-3 payment-evidence document and bind
+its exact JSON hash in the evidence-review signature. See
+[financial-evidence-review.md](financial-evidence-review.md) and
+[financial-plan-review.md](financial-plan-review.md). Versions 1 and 2 do not
+inherit these decisions and continue to block duplicate references. The signed
+review does not waive unrelated ledger totals, application ownership or
+provider-evidence requirements.
 `payment_evidence_validated`, `external_authenticity_verified`,
 `target_compared`, `financially_reconciled`, `target_written` and
 `full_migration_complete` remain false. No database migration or HTTP/OpenAPI

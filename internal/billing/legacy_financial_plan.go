@@ -27,11 +27,15 @@ type LegacyFinancialPlanCounts struct{ Obligations, AllocatedPayments, HeldPayme
 // ValidateLegacyFinancialPlan accounts for whole settled transactions. It does
 // not invent installments, create subjects or approve historical activation.
 func ValidateLegacyFinancialPlan(source LegacyFinancialSource, payments []LegacyPaymentEvidence, tuition []LegacyTuitionDecision, obligations []LegacyObligationProposal, allocations []LegacyAllocationProposal, cutover time.Time) (LegacyFinancialPlanCounts, error) {
+	return ValidateLegacyFinancialPlanWithReferenceReview(source, payments, tuition, obligations, allocations, cutover, nil, nil)
+}
+
+func ValidateLegacyFinancialPlanWithReferenceReview(source LegacyFinancialSource, payments []LegacyPaymentEvidence, tuition []LegacyTuitionDecision, obligations []LegacyObligationProposal, allocations []LegacyAllocationProposal, cutover time.Time, excludedSourceRows, reviewedReferences map[string]bool) (LegacyFinancialPlanCounts, error) {
 	r := LegacyFinancialPlanCounts{}
-	if _, e := ValidateLegacyPaymentEvidence(source, payments, cutover); e != nil {
+	if _, e := ValidateLegacyPaymentEvidenceWithReferenceReview(source, payments, cutover, excludedSourceRows, reviewedReferences); e != nil {
 		return r, ErrLegacyFinancialPlan
 	}
-	if _, e := ValidateLegacyTuition(source, tuition, cutover); e != nil {
+	if _, e := ValidateLegacyTuitionWithReferenceReview(source, tuition, cutover, excludedSourceRows, reviewedReferences); e != nil {
 		return r, ErrLegacyFinancialPlan
 	}
 	candidates := map[string]LegacyTuitionDecision{}

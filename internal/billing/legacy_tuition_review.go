@@ -34,8 +34,13 @@ type LegacyTuitionCounts struct{ Candidates, Held, HistoricalPrices, Outstanding
 // ValidateLegacyTuition validates only reviewed historical pricing. It does not
 // authenticate payments or decide installments, allocations or activation.
 func ValidateLegacyTuition(source LegacyFinancialSource, decisions []LegacyTuitionDecision, cutover time.Time) (LegacyTuitionCounts, error) {
+	return ValidateLegacyTuitionWithReferenceReview(source, decisions, cutover, nil, nil)
+}
+
+func ValidateLegacyTuitionWithReferenceReview(source LegacyFinancialSource, decisions []LegacyTuitionDecision, cutover time.Time, excludedSourceRows, reviewedReferences map[string]bool) (LegacyTuitionCounts, error) {
 	result := LegacyTuitionCounts{}
-	for reason := range ReconcileLegacyFinancialSource(source, cutover).Reasons {
+	source = ExcludeLegacyFinancialPaymentRows(source, excludedSourceRows)
+	for reason := range ReconcileLegacyFinancialSourceWithReviewedReferences(source, cutover, reviewedReferences).Reasons {
 		if reason != "manual_payment_evidence_required" && reason != "installment_lock_evidence_required" {
 			return result, ErrLegacyTuitionReview
 		}

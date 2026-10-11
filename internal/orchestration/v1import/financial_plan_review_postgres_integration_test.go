@@ -57,6 +57,13 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		p := FinancialEvidenceReview{Config: c.Config, ReviewedAt: c.ReviewedAt, EvidenceSHA256: sha(eraw)}
 		p.Scope = FinancialEvidenceScope
 		p.Version = evidence.Version
+		if evidence.Version == 3 {
+			rawReference, err := base64.StdEncoding.DecodeString(evidence.ReferenceReview)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.ReferenceReviewSHA256 = sha(rawReference)
+		}
 		praw, _ := json.Marshal(p)
 		traw, _ := json.Marshal(c)
 		plan.PaymentReviewSHA256 = sha(praw)
@@ -207,6 +214,26 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	if len(apply) > 0 {
 		return
 	}
+	// Version 4 consumes only the rows selected by the signed duplicate-review
+	// chain and rechecks that chain from the compiled plan CLI.
+	oldEvidence, oldPlanVersion := evidence, plan.Version
+	refConfig := c.Config
+	refConfig.Version, refConfig.Scope = 1, Scope
+	reference := FinancialReferenceReview{Config: refConfig, ReviewedAt: c.ReviewedAt.Add(-time.Second)}
+	reference.Scope = FinancialReferenceScope
+	referenceRaw, _ := json.Marshal(reference)
+	evidence.Version = 3
+	evidence.ReferenceReview = base64.StdEncoding.EncodeToString(referenceRaw)
+	evidence.ReferenceSignature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, referenceRaw))
+	plan.Version = 4
+	write()
+	if r := run(true); !r.ReceiptReviewValidated || r.HistoricalReceipts != 1 {
+		t.Fatalf("signed version-4 financial plan rejected: %+v", r)
+	}
+	testFinancialWriteIntentCLI(t, c, plan, binary, env, paths, priv, sp, tp)
+	evidence, plan.Version = oldEvidence, oldPlanVersion
+	write()
+	run(true)
 	plan.ReceiptDecisions[0].AmountMinor++
 	write()
 	run(false)
@@ -366,6 +393,88 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	if r := run(true); r.AllocatedPayments != 2 || r.HeldPayments != 0 {
 		t.Fatal("explicit deposit allocation omitted")
 	}
+	// Finally, a real same-payment alias must be absent from the signed evidence,
+	// allocations and receipts while the canonical payment still traverses the
+	// complete read-only plan and write-intent projection path.
+	if _, e := sp.Exec(ctx, `INSERT INTO public.payment_history(id,student_id,amount_paid,gateway,reference_id,created_at) VALUES('2',$1,10000,'paystack','private-payment-ref',$2)`, c.Students[0].SourceID, created.Format(time.RFC3339Nano)); e != nil {
+		t.Fatal(e)
+	}
+	refresh()
+	enrollmentState, err := InspectAcademyEnrollments(ctx, sourceURL, c.CutoverAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.EnrollmentSourceRows, c.EnrollmentSourceSHA256 = enrollmentState.Snapshot.Rows, enrollmentState.Snapshot.SHA256
+	referenceConfig := c.Config
+	referenceConfig.Version, referenceConfig.Scope = 1, Scope
+	referenceAt := time.Now().UTC().Add(-3 * time.Second)
+	c.ReviewedAt = time.Now().UTC().Add(-2 * time.Second)
+	plan.ReviewedAt = time.Now().UTC().Add(-time.Second)
+	refHash := sha256.Sum256([]byte("private-payment-ref"))
+	canonical := FinancialReferenceSourceRow{SourceTable: "payment_history", SourceID: "1", EvidenceRef: "finance/duplicate-review"}
+	alias := FinancialReferenceSourceRow{SourceTable: "payment_history", SourceID: "2", EvidenceRef: "finance/duplicate-review"}
+	aliasReference := FinancialReferenceReview{Config: referenceConfig, ReviewedAt: referenceAt, Groups: []FinancialReferenceGroupDecision{{
+		ReferenceSHA256: hex.EncodeToString(refHash[:]), Disposition: "same_payment", Canonical: &canonical,
+		Members: []FinancialReferenceSourceRow{canonical, alias}, EvidenceRef: "finance/duplicate-review",
+	}}}
+	aliasReference.Scope = FinancialReferenceScope
+	aliasReferenceRaw, _ := json.Marshal(aliasReference)
+	evidence.Version = 3
+	evidence.Rows[0].EvidenceRef = "finance/duplicate-review"
+	evidence.ReferenceReview = base64.StdEncoding.EncodeToString(aliasReferenceRaw)
+	evidence.ReferenceSignature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, aliasReferenceRaw))
+	plan.Version = 4
+	secondDueAlias := created.AddDate(0, 0, 30)
+	plan.InstallmentDecisions = []billing.LegacyInstallmentDecision{{SourceStudentID: c.Students[0].SourceID, Disposition: "installments", EvidenceRef: "finance/schedule", Plan: &billing.LegacyInstallmentSchedule{
+		InitialAmountMinor: 10000, IntervalDays: 30, GraceDays: 3, CohortStartsAt: created, ActivatedAt: &created,
+		Installments: []billing.LegacyInstallmentRow{{Sequence: 1, AmountDueMinor: 10000, DueAt: &created, PaidAt: &created}, {Sequence: 2, AmountDueMinor: 10000, DueAt: &secondDueAlias}},
+	}}}
+	plan.ReceiptDecisions = []billing.LegacyReceiptDecision{
+		{SourceTable: "payment_history", SourceID: "1", Disposition: "reissue", Number: billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[0]), AmountMinor: 10000, Currency: billing.CurrencyNGN, EvidenceRef: "finance/receipt"},
+		{SourceTable: "waitlist_transactions", SourceID: waitpay, Disposition: "reissue", Number: billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[1]), AmountMinor: 4000, Currency: billing.CurrencyNGN, EvidenceRef: "finance/waitlist-receipt"},
+	}
+	write()
+	var targetURL string
+	for _, value := range env {
+		if strings.HasPrefix(value, "KYBERN_V1_DATABASE_URL=") {
+			sourceURL = strings.TrimPrefix(value, "KYBERN_V1_DATABASE_URL=")
+		}
+		if strings.HasPrefix(value, "KYBERN_IMPORT_DATABASE_URL=") {
+			targetURL = strings.TrimPrefix(value, "KYBERN_IMPORT_DATABASE_URL=")
+		}
+	}
+	referenceVerified, err := VerifyFinancialReferenceReview(aliasReferenceRaw, ed25519.Sign(priv, aliasReferenceRaw), priv.Public().(ed25519.PublicKey), time.Now())
+	if err != nil {
+		t.Fatal("alias review signature rejected:", err)
+	}
+	if _, err := ValidateFinancialReferenceReview(ctx, referenceVerified, sourceURL, targetURL); err != nil {
+		t.Fatal("alias review source preflight rejected:", err)
+	}
+	paymentRaw, _ := os.ReadFile(paths[2])
+	paymentSignatureText, _ := os.ReadFile(paths[3])
+	evidenceRaw, _ := os.ReadFile(paths[4])
+	paymentSignature, _ := base64.StdEncoding.DecodeString(string(paymentSignatureText))
+	verifiedEvidence, err := VerifyFinancialEvidenceReview(paymentRaw, paymentSignature, priv.Public().(ed25519.PublicKey), evidenceRaw, time.Now())
+	if err != nil {
+		t.Fatal("alias payment evidence signature rejected:", err)
+	}
+	if _, err := ValidateFinancialEvidenceReview(ctx, verifiedEvidence, sourceURL, targetURL); err != nil {
+		t.Fatal("alias payment evidence preflight rejected:", err)
+	}
+	tuitionRaw, _ := os.ReadFile(paths[5])
+	tuitionSignatureText, _ := os.ReadFile(paths[6])
+	tuitionSignature, _ := base64.StdEncoding.DecodeString(string(tuitionSignatureText))
+	verifiedTuition, err := VerifyFinancialTuitionReview(tuitionRaw, tuitionSignature, priv.Public().(ed25519.PublicKey), time.Now())
+	if err != nil {
+		t.Fatal("alias tuition review signature rejected:", err)
+	}
+	if _, err := ValidateFinancialTuitionReviewWithReferenceReview(ctx, verifiedTuition, referenceVerified, sourceURL, targetURL); err != nil {
+		t.Fatal("alias tuition preflight rejected:", err)
+	}
+	if r := run(true); r.AliasRowsExcluded != 1 || r.SamePaymentGroups != 1 || r.AllocatedPayments != 2 {
+		t.Fatalf("canonical alias did not remain excluded through plan validation: %+v", r)
+	}
+	testFinancialWriteIntentCLI(t, c, plan, binary, env, paths, priv, sp, tp)
 	if _, e := sp.Exec(ctx, `UPDATE public.waitlist_transactions SET amount=11000`); e != nil {
 		t.Fatal(e)
 	}

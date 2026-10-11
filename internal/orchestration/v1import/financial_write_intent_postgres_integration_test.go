@@ -66,7 +66,7 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 	if json.Unmarshal(feeBytes, &feeDocument) != nil {
 		t.Fatal("invalid fee fixture")
 	}
-	if feeDocument.Version == 2 {
+	if feeDocument.Version >= 2 {
 		e.Version = 2
 		if err := tp.QueryRow(ctx, `SELECT cohort_id::text FROM academy.courses WHERE id=$1::uuid`, e.Students[0].CourseID).Scan(&e.Students[0].CohortID); err != nil {
 			t.Fatal(err)
@@ -230,11 +230,17 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			} else if projectionMode {
 				var projection FinancialProjectionReport
 				installments := r.ProposedWrites
+				collections := 0
+				for _, allocation := range p.Allocations {
+					if allocation.Disposition == "allocate" && allocation.SourceStudentID == c.Students[0].SourceID {
+						collections++
+					}
+				}
 				if p.InstallmentDecisions[0].Disposition == "full_payment" {
 					installments = 0
 				}
-				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.ProjectionValidated || projection.PaymentGraphs != r.ProposedWrites || projection.InstallmentGraphs != installments || projection.Collections != r.ProposedWrites {
-					t.Fatal("incorrect native projection counts")
+				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.ProjectionValidated || projection.PaymentGraphs != r.ProposedWrites || projection.InstallmentGraphs != installments || projection.Collections != collections {
+					t.Fatalf("incorrect native projection counts: %+v", projection)
 				}
 			}
 		}

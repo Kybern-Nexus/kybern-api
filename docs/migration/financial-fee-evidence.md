@@ -7,7 +7,8 @@ Schema pin remains 43; MIG-003/MIG-004 remain In Progress.
 
 Use the existing `validate-financial-evidence` command. Both its signed review
 and hash-bound normalized evidence document must use the same `version: 2`.
-Scopes, bounded files, trusted Ed25519 key, source fingerprint, actor authority,
+Version 3 retains these explicit fee requirements while composing the signed
+duplicate-reference review. Scopes, bounded files, trusted Ed25519 key, source fingerprint, actor authority,
 target policy, expiry and privacy rules remain unchanged. Evidence is still
 human-reviewed normalized provider/manual evidence, not an authenticated export
 fetched by this tool.

@@ -116,6 +116,18 @@ type FinancialTuitionReport struct {
 }
 
 func ValidateFinancialTuitionReview(ctx context.Context, v VerifiedFinancialTuitionReview, sourceURL, targetURL string) (FinancialTuitionReport, error) {
+	return validateFinancialTuitionReview(ctx, v, nil, sourceURL, targetURL)
+}
+
+// ValidateFinancialTuitionReviewWithReferenceReview validates the historical
+// tuition proposal against the same signed economic-payment selection used by
+// payment evidence and financial planning. Standalone tuition review remains
+// strict and does not accept an implicit duplicate disposition.
+func ValidateFinancialTuitionReviewWithReferenceReview(ctx context.Context, v VerifiedFinancialTuitionReview, reference VerifiedFinancialReferenceReview, sourceURL, targetURL string) (FinancialTuitionReport, error) {
+	return validateFinancialTuitionReview(ctx, v, &reference, sourceURL, targetURL)
+}
+
+func validateFinancialTuitionReview(ctx context.Context, v VerifiedFinancialTuitionReview, reference *VerifiedFinancialReferenceReview, sourceURL, targetURL string) (FinancialTuitionReport, error) {
 	r := FinancialTuitionReport{Status: "blocked"}
 	c := v.config
 	if !v.verified || c.validate(time.Now()) != nil {
@@ -144,7 +156,19 @@ func ValidateFinancialTuitionReview(ctx context.Context, v VerifiedFinancialTuit
 	if enrollment.Snapshot.Database != c.SourceDatabase || enrollment.Snapshot.Rows != c.EnrollmentSourceRows || enrollment.Snapshot.SHA256 != c.EnrollmentSourceSHA256 {
 		return r, ErrSource
 	}
-	counts, e := billing.ValidateLegacyTuition(source, c.Students, c.CutoverAt)
+	var counts billing.LegacyTuitionCounts
+	if reference == nil {
+		counts, e = billing.ValidateLegacyTuition(source, c.Students, c.CutoverAt)
+	} else {
+		if !reference.verified || reference.config.validate(time.Now()) != nil || !sameFinancialSnapshot(c.Config, reference.config.Config) || reference.reviewKeySHA256 != v.reviewKeySHA256 {
+			return r, ErrConfig
+		}
+		excluded, reviewed, selectionErr := financialReferenceSelection(source, *reference, true)
+		if selectionErr != nil {
+			return r, selectionErr
+		}
+		counts, e = billing.ValidateLegacyTuitionWithReferenceReview(source, c.Students, c.CutoverAt, excluded, reviewed)
+	}
 	if e != nil {
 		return r, e
 	}

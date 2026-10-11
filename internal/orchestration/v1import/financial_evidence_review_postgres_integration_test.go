@@ -123,7 +123,7 @@ func TestFinancialEvidenceReviewCommandAgainstPostgreSQL(t *testing.T) {
 		if fingerprint() != before {
 			t.Fatal("read-only preflight changed database")
 		}
-		for _, private := range []string{student, waitlist, application, waitpay, c.ActorID, "private-student@example.test", "private-student-ref", "private-manual-ref", "private-waitlist-ref", "private-provider-1", "finance/private-export", "finance/private-fee-audit", "private-secret"} {
+		for _, private := range []string{student, waitlist, application, waitpay, c.ActorID, "private-student@example.test", "private-student-ref", "private-manual-ref", "private-waitlist-ref", "private-provider-1", "finance/private-export", "finance/private-fee-audit", "finance/private-dedup-review", "private-secret"} {
 			if strings.Contains(out.String()+diagnostics.String(), private) {
 				t.Fatal("private financial evidence leaked")
 			}
@@ -211,6 +211,35 @@ func TestFinancialEvidenceReviewCommandAgainstPostgreSQL(t *testing.T) {
 	write()
 	if r := run(true); r.InstallmentEvidenceRequired != 1 {
 		t.Fatal("installment requirement omitted")
+	}
+	// Version 3 binds the signed duplicate-reference review to the exact
+	// evidence bytes. This fixture contains a same-payment alias; only the
+	// canonical row remains in normalized payment evidence.
+	sq(`UPDATE public.payment_history SET amount_paid=10000,gateway='paystack',reference_id='private-student-ref' WHERE id='2'`)
+	sq(`UPDATE public.student_billing SET total_paid=10000,billing_status='good_standing' WHERE student_id=$1`, student)
+	refresh()
+	d.Rows = []billing.LegacyPaymentEvidence{d.Rows[0], d.Rows[2]}
+	base := c.Config
+	base.Version, base.Scope = 1, Scope
+	referenceDigest := sha256.Sum256([]byte("private-student-ref"))
+	canonical := FinancialReferenceSourceRow{SourceTable: "payment_history", SourceID: "1", EvidenceRef: "finance/private-dedup-review"}
+	alias := FinancialReferenceSourceRow{SourceTable: "payment_history", SourceID: "2", EvidenceRef: "finance/private-dedup-review"}
+	reference := FinancialReferenceReview{Config: base, ReviewedAt: time.Now().UTC().Add(-5 * time.Minute), Groups: []FinancialReferenceGroupDecision{{
+		ReferenceSHA256: hex.EncodeToString(referenceDigest[:]), Disposition: "same_payment", Canonical: &canonical,
+		Members: []FinancialReferenceSourceRow{canonical, alias}, EvidenceRef: "finance/private-dedup-review",
+	}}}
+	reference.Scope = FinancialReferenceScope
+	referenceRaw, _ := json.Marshal(reference)
+	referenceSignature := ed25519.Sign(priv, referenceRaw)
+	reviewDigest := sha256.Sum256(referenceRaw)
+	d.Version, d.ReferenceReview = 3, base64.StdEncoding.EncodeToString(referenceRaw)
+	d.ReferenceSignature = base64.StdEncoding.EncodeToString(referenceSignature)
+	d.Rows[0].EvidenceRef = "finance/private-dedup-review"
+	c.Version, c.ReviewedAt = 3, time.Now().UTC().Add(-time.Second)
+	c.ReferenceReviewSHA256 = hex.EncodeToString(reviewDigest[:])
+	write()
+	if r := run(true); !r.FeeEvidenceValidated || r.PaymentFeesReviewed != 2 || r.AliasRowsExcluded != 1 || r.SamePaymentGroups != 1 || r.PaystackPayments != 2 || r.ManualPayments != 0 {
+		t.Fatalf("signed reference review did not exclude exactly the alias: %+v", r)
 	}
 	tq(`DELETE FROM auth.role_permissions WHERE permission_id=(SELECT id FROM auth.permissions WHERE permission_key='billing.payment.record')`)
 	run(false)

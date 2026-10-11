@@ -123,3 +123,26 @@ func TestFinancialPlanReviewContract(t *testing.T) {
 		t.Fatal("unsigned plan accepted")
 	}
 }
+
+func TestFinancialPlanReviewV4UsesReferenceSelectedPaymentCoverage(t *testing.T) {
+	c, payments, tuition, pub, priv := financialPlanFixture(t)
+	payments.evidence.Version = 3
+	payments.referenceReview = VerifiedFinancialReferenceReview{
+		config:   FinancialReferenceReview{Config: payments.config.Config, ReviewedAt: time.Now().Add(-2 * time.Minute)},
+		verified: true,
+	}
+	payments.referenceReview.config.Scope = FinancialReferenceScope
+	plan := c
+	plan.Version = 4
+	plan.InstallmentDecisions = []billing.LegacyInstallmentDecision{{SourceStudentID: plan.Obligations[0].SourceStudentID, Disposition: "hold", HoldReason: "schedule_evidence_missing", EvidenceRef: "finance/schedule"}}
+	plan.ReceiptDecisions = []billing.LegacyReceiptDecision{{SourceTable: "payment_history", SourceID: "1", Disposition: "hold", HoldReason: "receipt_evidence_missing", EvidenceRef: "finance/receipt"}}
+	raw, _ := json.Marshal(plan)
+	if _, err := VerifyFinancialPlanReview(raw, ed25519.Sign(priv, raw), pub, payments, tuition, time.Now()); err != nil {
+		t.Fatal("version 4 plan with selected-payment coverage rejected:", err)
+	}
+	plan.Allocations = nil
+	raw, _ = json.Marshal(plan)
+	if _, err := VerifyFinancialPlanReview(raw, ed25519.Sign(priv, raw), pub, payments, tuition, time.Now()); err != ErrConfig {
+		t.Fatal("missing selected payment allocation accepted")
+	}
+}

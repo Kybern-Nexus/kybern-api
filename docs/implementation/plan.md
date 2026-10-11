@@ -332,16 +332,19 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Signed financial duplicate-reference review**. The
-read-only operator command binds reviewer decisions to the exact pinned V1
-financial snapshot, requires exact source group membership, defaults omitted
-groups to held, and distinguishes a reviewed single canonical payment from
-independent transactions. Same-payment aliases remain excluded from import;
-distinct rows require independent evidence references. This decision report
-does not authenticate provider artifacts or alter existing financial preflight
-behavior, and never authorizes a write. MIG-003/MIG-004 stay In Progress. See
-[operator contract](../migration/financial-reference-review.md) and
-[verification evidence](../migration/evidence/mig-004-financial-reference-review.md).
+Current increment: **Compose signed financial duplicate-reference decisions**.
+Evidence document version 3 embeds the exact signed reference review and
+signature; plan version 4 allocates and receipts only the selected economic
+payment rows. Undecided groups are held, same-payment siblings remain source
+evidence but are excluded from Billing graphs, and distinct payments require
+independent provider evidence. Every downstream preflight revalidates source
+membership and the signed chain; unrelated source totals and paid-application
+ambiguity remain blocking. External authenticity and target reconciliation are
+not claimed. MIG-003/MIG-004 stay In Progress. See
+[operator contract](../migration/financial-reference-composition.md),
+[evidence review](../migration/financial-evidence-review.md), and
+[reference review](../migration/financial-reference-review.md), with
+[verification evidence](../migration/evidence/mig-004-financial-reference-composition.md).
 
 Previous increment: **Read-only Billing target reconciliation** (PR #215,
 merged). Its operator command verifies the signed Academy apply approval and

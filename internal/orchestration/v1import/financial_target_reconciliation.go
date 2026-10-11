@@ -92,16 +92,20 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	}
 	r.FinancialSourceSHA256 = fs.Snapshot.SHA256
 	r.FinancialSourceVerified = true
-	if _, err = billing.ValidateLegacyPaymentEvidence(source, intent.plan.payments.evidence.Rows, c.CutoverAt); err != nil {
+	excluded, reviewed, err := financialReferenceSelection(source, intent.plan.payments.referenceReview, intent.plan.payments.evidence.Version == 3)
+	if err != nil {
 		return r, ErrSource
 	}
-	if _, err = billing.ValidateLegacyTuition(source, intent.plan.tuition.config.Students, c.CutoverAt); err != nil {
+	if _, err = billing.ValidateLegacyPaymentEvidenceWithReferenceReview(source, intent.plan.payments.evidence.Rows, c.CutoverAt, excluded, reviewed); err != nil {
 		return r, ErrSource
 	}
-	if _, err = billing.ValidateLegacyFinancialPlan(source, intent.plan.payments.evidence.Rows, intent.plan.tuition.config.Students, intent.plan.config.Obligations, intent.plan.config.Allocations, c.CutoverAt); err != nil {
+	if _, err = billing.ValidateLegacyTuitionWithReferenceReview(source, intent.plan.tuition.config.Students, c.CutoverAt, excluded, reviewed); err != nil {
 		return r, ErrSource
 	}
-	if _, err = billing.ValidateLegacyInstallments(source, intent.plan.payments.evidence.Rows, intent.plan.tuition.config.Students, intent.plan.config.Obligations, intent.plan.config.Allocations, intent.plan.config.InstallmentDecisions, c.CutoverAt); err != nil {
+	if _, err = billing.ValidateLegacyFinancialPlanWithReferenceReview(source, intent.plan.payments.evidence.Rows, intent.plan.tuition.config.Students, intent.plan.config.Obligations, intent.plan.config.Allocations, c.CutoverAt, excluded, reviewed); err != nil {
+		return r, ErrSource
+	}
+	if _, err = billing.ValidateLegacyInstallmentsWithReferenceReview(source, intent.plan.payments.evidence.Rows, intent.plan.tuition.config.Students, intent.plan.config.Obligations, intent.plan.config.Allocations, intent.plan.config.InstallmentDecisions, c.CutoverAt, excluded, reviewed); err != nil {
 		return r, ErrSource
 	}
 	if _, err = billing.ValidateLegacyReceipts(c.SourceDatabase, intent.plan.payments.evidence.Rows, intent.plan.config.Allocations, intent.plan.config.ReceiptDecisions, c.CutoverAt, intent.plan.config.ReviewedAt); err != nil {

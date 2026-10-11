@@ -85,3 +85,21 @@ func TestLegacyFinancialSourceReconciliation(t *testing.T) {
 		t.Fatal("source formatting exposed private values")
 	}
 }
+
+func TestLegacyFinancialSourceAcceptsReviewedRepeatedReferencesWithoutResolvingApplications(t *testing.T) {
+	cutover := time.Now().UTC().Add(-time.Hour)
+	source := legacyFinancialFixture(cutover)
+	source.Applications = nil
+	source.WaitlistPayments[0].Reference = source.Payments[0].Reference
+	if report := ReconcileLegacyFinancialSource(source, cutover); report.SourceChecksPassed || report.Reasons["ledger_reference_duplicate"] != 1 {
+		t.Fatal("unsigned repeated reference did not remain blocked", report)
+	}
+	reviewed := map[string]bool{source.Payments[0].Reference: true}
+	if report := ReconcileLegacyFinancialSourceWithReviewedReferences(source, cutover, reviewed); !report.SourceChecksPassed {
+		t.Fatal("reviewed duplicate remained blocked", report)
+	}
+	source.Applications = []LegacyFinancialApplication{{EmailKey: "student@example.test", Reference: source.Payments[0].Reference, Status: "Paid", CreatedAt: source.Payments[0].CreatedAt}}
+	if report := ReconcileLegacyFinancialSourceWithReviewedReferences(source, cutover, reviewed); report.SourceChecksPassed || report.Reasons["paid_application_payment_unresolved"] == 0 {
+		t.Fatal("reference review incorrectly resolved an ambiguous application", report)
+	}
+}

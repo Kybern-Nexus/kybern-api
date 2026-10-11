@@ -48,6 +48,13 @@ type LegacySourceReconciliation struct {
 }
 
 func ReconcileLegacyFinancialSource(source LegacyFinancialSource, cutover time.Time) LegacySourceReconciliation {
+	return ReconcileLegacyFinancialSourceWithReviewedReferences(source, cutover, nil)
+}
+
+// ReconcileLegacyFinancialSourceWithReviewedReferences permits a repeated
+// ledger reference only when its exact value was covered by a verified signed
+// finance review. It does not resolve a paid application that remains ambiguous.
+func ReconcileLegacyFinancialSourceWithReviewedReferences(source LegacyFinancialSource, cutover time.Time, reviewedReferences map[string]bool) LegacySourceReconciliation {
 	r := LegacySourceReconciliation{Students: len(source.Students), Bills: len(source.Bills), Payments: len(source.Payments), Waitlist: len(source.Waitlist), WaitlistPayments: len(source.WaitlistPayments), Applications: len(source.Applications), Reasons: map[string]int64{}, TotalsComplete: true}
 	if cutover.IsZero() {
 		r.Reasons["cutover_invalid"]++
@@ -147,7 +154,9 @@ func ReconcileLegacyFinancialSource(source LegacyFinancialSource, cutover time.T
 				valid = false
 			}
 			if _, exists := references[p.Reference]; exists {
-				r.Reasons["ledger_reference_duplicate"]++
+				if !reviewedReferences[p.Reference] {
+					r.Reasons["ledger_reference_duplicate"]++
+				}
 				duplicates[p.Reference] = true
 			}
 			references[p.Reference] = ledgerEvidence{email: email, valid: valid}

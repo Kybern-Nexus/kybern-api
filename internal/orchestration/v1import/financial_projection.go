@@ -39,14 +39,18 @@ func projectionDate(at time.Time) bool {
 func MaterializeFinancialPayments(v VerifiedFinancialWriteIntent, source billing.LegacyFinancialSource, at time.Time) ([]FinancialPaymentProjection, error) {
 	c, p := v.config, v.plan.config
 	fail := func() ([]FinancialPaymentProjection, error) { return nil, ErrConfig }
-	if v.validate(time.Now()) != nil || !projectionDate(at) || at.After(time.Now()) || at.Before(c.ReviewedAt) || !at.Before(c.ExpiresAt) || v.plan.payments.evidence.Version != 2 {
+	if v.validate(time.Now()) != nil || !projectionDate(at) || at.After(time.Now()) || at.Before(c.ReviewedAt) || !at.Before(c.ExpiresAt) || (v.plan.payments.evidence.Version != 2 && v.plan.payments.evidence.Version != 3) {
 		return fail()
 	}
 	evidence, tuition := v.plan.payments.evidence.Rows, v.plan.tuition.config.Students
-	if _, err := billing.ValidateLegacyPaymentEvidence(source, evidence, c.CutoverAt); err != nil {
+	excluded, reviewed, err := financialReferenceSelection(source, v.plan.payments.referenceReview, v.plan.payments.evidence.Version == 3)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := billing.ValidateLegacyInstallments(source, evidence, tuition, p.Obligations, p.Allocations, p.InstallmentDecisions, c.CutoverAt); err != nil {
+	if _, err := billing.ValidateLegacyPaymentEvidenceWithReferenceReview(source, evidence, c.CutoverAt, excluded, reviewed); err != nil {
+		return nil, err
+	}
+	if _, err := billing.ValidateLegacyInstallmentsWithReferenceReview(source, evidence, tuition, p.Obligations, p.Allocations, p.InstallmentDecisions, c.CutoverAt, excluded, reviewed); err != nil {
 		return nil, err
 	}
 	if _, err := billing.ValidateLegacyReceipts(c.SourceDatabase, evidence, p.Allocations, p.ReceiptDecisions, c.CutoverAt, p.ReviewedAt); err != nil {

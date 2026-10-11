@@ -1,15 +1,20 @@
 # Signed financial payment-evidence preflight
 
 Version 2 adds required explicit fee evidence; see [fee contract](financial-fee-evidence.md).
-The version-1 contract below remains read-only and leaves fees unknown.
+Version 3 composes a signed [duplicate-reference review](financial-reference-review.md)
+and validates only selected economic payment rows. Versions 1 and 2 remain
+unchanged and continue to reject duplicate ledger references.
 
 ```sh
 go run ./cmd/import-v1 validate-financial-evidence REVIEW.json SIGNATURE.base64 EVIDENCE.json
 ```
 
-This second MIG-004 increment binds separately reviewed payment evidence to the
-exact V1 financial snapshot. It validates one evidence row per student payment or
-waitlist transaction and checks the reviewer's current Identity/Billing authority.
+This MIG-004 preflight binds separately reviewed payment evidence to the exact V1
+financial snapshot. Versions 1 and 2 validate one evidence row per student
+payment or waitlist transaction. Version 3 requires the exact signed reference
+review to be embedded in the evidence document and includes rows only for
+payments selected by that review. It checks the reviewer's current
+Identity/Billing authority.
 Both database connections are read-only. It does not import payments, approve
 enrollment, call Paystack, independently authenticate receipts, or reconcile V2
 financial entities. MIG-003 and MIG-004 remain In Progress.
@@ -81,6 +86,41 @@ duplicate, mismatched, failed/pending or post-cutover evidence blocks validation
 Settlement and source creation timestamps must independently be nonzero and no
 later than cutover. They need not equal: webhook/ledger creation can lag provider
 settlement. This is not a temporal correlation or provider authenticity proof.
+
+### Version 3: signed duplicate-reference selection
+
+Version 3 embeds the exact signed reference-review object and its signature in
+the evidence document. It keeps a row for every non-duplicate payment and every
+member of a `distinct_payments` group, but includes only the signed canonical
+row for a `same_payment` group. Rows from groups omitted in the review are
+excluded and held by default. The evidence-review JSON binds both the evidence
+bytes and the exact embedded review bytes:
+
+```json
+{
+  "version": 3,
+  "scope": "normalized_legacy_payment_evidence",
+  "reference_review": "base64-of-exact-signed-review-json-bytes",
+  "reference_signature": "base64-ed25519-signature",
+  "rows": []
+}
+```
+
+Add `reference_review_sha256` to the signed evidence-review config. It is the
+lowercase SHA-256 of the exact review bytes after base64 decoding
+`reference_review`; the ordinary `evidence_sha256` hashes the full document,
+including both base64 artifacts.
+Both signatures must verify with the same trusted key and both reviews must
+bind the same source snapshot, cutover, actor and databases. The evidence
+review must be later than the reference review. Use plan review version 4 to
+cover exactly these selected rows; earlier plan versions cannot consume version
+3 evidence.
+
+Same-payment siblings remain in the immutable source and audit review but get no
+allocation, receipt, installment payment or Billing transaction. A signed
+disposition does not waive source-total discrepancies, unresolved application
+ownership, duplicate provider transaction IDs, or other payment checks. It does
+not authenticate external payment evidence.
 
 ## Signed review contract
 
