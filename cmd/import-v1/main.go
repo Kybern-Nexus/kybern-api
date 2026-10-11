@@ -31,6 +31,7 @@ const usage = `Usage:
   import-v1 inspect-academy-assignments CUTOVER_RFC3339
   import-v1 inspect-academy-enrollments CUTOVER_RFC3339
   import-v1 reconcile-financial-source CUTOVER_RFC3339
+  import-v1 validate-financial-reference-review REVIEW.json SIGNATURE.base64
   import-v1 validate-financial-evidence REVIEW.json SIGNATURE.base64 EVIDENCE.json
   import-v1 validate-financial-tuition REVIEW.json SIGNATURE.base64
   import-v1 validate-financial-plan PLAN.json SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
@@ -127,6 +128,9 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	}
 	if len(args) > 0 && args[0] == "validate-financial-evidence" {
 		return runFinancialEvidence(ctx, args, env, out, diagnostics)
+	}
+	if len(args) > 0 && args[0] == "validate-financial-reference-review" {
+		return runFinancialReferenceReview(ctx, args, env, out, diagnostics)
 	}
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprint(out, usage)
@@ -455,6 +459,39 @@ func runFinancialEvidence(ctx context.Context, args []string, env func(string) s
 		return 2
 	}
 	r, e := v1import.ValidateFinancialEvidenceReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	if json.NewEncoder(out).Encode(r) != nil {
+		return 1
+	}
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 1
+	}
+	return 0
+}
+
+func runFinancialReferenceReview(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) != 3 {
+		fmt.Fprint(diagnostics, usage)
+		return 2
+	}
+	raw, e := readBounded(args[1], v1import.MaxIdentityReviewBytes)
+	signed, e2 := readBounded(args[2], 256)
+	if e != nil || e2 != nil {
+		fmt.Fprintln(diagnostics, "cannot read bounded financial reference review artifacts")
+		return 2
+	}
+	signature, e := base64.StdEncoding.DecodeString(string(signed))
+	key, e2 := base64.StdEncoding.DecodeString(env("KYBERN_IMPORT_REVIEW_KEY"))
+	if e != nil || e2 != nil {
+		fmt.Fprintln(diagnostics, "invalid financial reference review signature configuration")
+		return 2
+	}
+	v, e := v1import.VerifyFinancialReferenceReview(raw, signature, ed25519.PublicKey(key), time.Now())
+	if e != nil {
+		fmt.Fprintln(diagnostics, e)
+		return 2
+	}
+	r, e := v1import.ValidateFinancialReferenceReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 	if json.NewEncoder(out).Encode(r) != nil {
 		return 1
 	}
