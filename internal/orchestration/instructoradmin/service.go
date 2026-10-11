@@ -221,7 +221,10 @@ func (s *Service) Change(ctx context.Context, actor academy.UserID, user, operat
 			if role == "lead" {
 				return fmt.Errorf("%w: replace the course lead before removing the assignment", academy.ErrAdministrationConflict)
 			}
-			_, err = tx.Exec(ctx, `UPDATE academy.course_instructor_assignments SET revoked_at=now(),revoked_by_user_id=$3::uuid,revocation_reason=$4 WHERE id=$1::uuid AND instructor_user_id=$2::uuid AND revoked_at IS NULL`, assignment, user, actor, reason)
+			// now() is the transaction start, possibly before a newly observed
+			// assignment. Use evaluation time and preserve stored chronology even
+			// when application/database clocks differ by a few milliseconds.
+			_, err = tx.Exec(ctx, `UPDATE academy.course_instructor_assignments SET revoked_at=GREATEST(clock_timestamp(),assigned_at),revoked_by_user_id=$3::uuid,revocation_reason=$4 WHERE id=$1::uuid AND instructor_user_id=$2::uuid AND revoked_at IS NULL`, assignment, user, actor, reason)
 		case "revoke-access":
 			var leads bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM academy.course_instructor_assignments a JOIN academy.courses c ON c.id=a.course_id WHERE a.instructor_user_id=$1::uuid AND a.role='lead' AND a.revoked_at IS NULL AND c.status<>'archived')`, user).Scan(&leads); err != nil {
@@ -252,7 +255,7 @@ func (s *Service) Change(ctx context.Context, actor academy.UserID, user, operat
 				_, err = tx.Exec(ctx, `UPDATE auth.one_time_secrets ots SET status='revoked',revoked_at=now(),updated_at=now(),revocation_reason='Instructor access removed' FROM auth.invitations i JOIN auth.roles r ON r.id=i.role_id WHERE ots.id=i.one_time_secret_id AND ots.user_id=$1::uuid AND ots.status='active' AND r.role_key='academy.instructor'`, user)
 			}
 			if err == nil {
-				_, err = tx.Exec(ctx, `UPDATE academy.course_instructor_assignments SET revoked_at=now(),revoked_by_user_id=$2::uuid,revocation_reason=$3 WHERE instructor_user_id=$1::uuid AND role='assistant' AND revoked_at IS NULL`, user, actor, reason)
+				_, err = tx.Exec(ctx, `UPDATE academy.course_instructor_assignments SET revoked_at=GREATEST(clock_timestamp(),assigned_at),revoked_by_user_id=$2::uuid,revocation_reason=$3 WHERE instructor_user_id=$1::uuid AND role='assistant' AND revoked_at IS NULL`, user, actor, reason)
 			}
 		default:
 			return academy.ErrInvalidModel
