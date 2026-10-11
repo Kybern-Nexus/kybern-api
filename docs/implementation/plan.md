@@ -326,7 +326,7 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-09): application work is reconciled with main through PR #207. Canonical migrations 41–44 are unchanged; operational changes are 45–47. The exact rehearsal/apply-approval target is now 47, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). The migration increments described below retain their historical version numbers.
+Integration baseline (2026-10-11): this migration branch includes main through PR #210. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
@@ -337,9 +337,11 @@ PR #207 is merged. The explicit apply command composes full-payment and initial
 installment native writers with fresh source/authority/provenance/tuition/capacity
 checks, actual receipt reissue timing, stable mappings and immutable journal in
 one transaction. Exact replay rejects drift and never resets later edits. Local
-verification/publication is underway. No roles, pending applications, notifications,
+checks, full real integration and repeated actual-V1 SQL CLI verification pass
+on schema 50. Publication/final-head CI are tracked in issue #71. No roles, pending applications, notifications,
 full reconciliation or cutover are claimed. MIG-003/MIG-004 stay In Progress.
 See [operator contract](../migration/academy-atomic-apply.md).
+See [verification evidence](../migration/evidence/mig-003-academy-atomic-apply.md).
 
 Previous increment: **Explicit signed Academy apply approval and permission** (PR #207, merged).
 PR #206 is merged. A separately signed scope binds exact proposal bytes and

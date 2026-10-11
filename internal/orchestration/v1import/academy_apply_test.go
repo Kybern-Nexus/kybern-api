@@ -22,8 +22,9 @@ func TestAcademyApplyMappingCoverageAndDeterminism(t *testing.T) {
 			if err != nil || len(graphs) != 1 {
 				t.Fatal(err)
 			}
-			m := academyApplyMappings(v.config.Config, v.plan, graphs[0])
-			if !reflect.DeepEqual(m, academyApplyMappings(v.config.Config, v.plan, graphs[0])) {
+			sources := academyCollectionSources(v.config.Config, v.plan)
+			m := academyApplyMappings(v.config.Config, sources, graphs[0])
+			if !reflect.DeepEqual(m, academyApplyMappings(v.config.Config, sources, graphs[0])) {
 				t.Fatal("unstable mappings")
 			}
 			expected := 4 + 3*len(graphs[0].Financial.Payment.Collections)

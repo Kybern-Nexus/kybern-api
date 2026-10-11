@@ -65,6 +65,7 @@ func ApplyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 		}
 	}
 	plan := v.intent.plan
+	collectionSources := academyCollectionSources(c, plan)
 	if _, err = billing.ValidateLegacyTuition(source, plan.tuition.config.Students, c.CutoverAt); err != nil {
 		return r, ErrSource
 	}
@@ -143,7 +144,7 @@ func ApplyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 			if e := checkAcademyApplyDestination(ctx, tx, registry, v, students[g.SourceStudentID], g); e != nil {
 				return e
 			}
-			mappings := academyApplyMappings(c, plan, g)
+			mappings := academyApplyMappings(c, collectionSources, g)
 			for _, m := range mappings {
 				stored, e := registry.Lookup(ctx, m.Key)
 				if replayed {
@@ -262,7 +263,16 @@ func checkAcademyApplyDestination(ctx context.Context, tx database.Transaction, 
 	return ErrConfig
 }
 
-func academyApplyMappings(c Config, p VerifiedFinancialPlanReview, g AcademyEnrollmentProjection) []migration.LegacyIDMappingRequest {
+// Index once per run: avoid hashing every source payment for each collection.
+func academyCollectionSources(c Config, p VerifiedFinancialPlanReview) map[billing.TransactionID]billing.LegacyPaymentEvidence {
+	index := make(map[billing.TransactionID]billing.LegacyPaymentEvidence, len(p.payments.evidence.Rows))
+	for _, e := range p.payments.evidence.Rows {
+		index[billing.TransactionID(financialEntityID(c, "transaction", e.SourceTable, e.SourceID))] = e
+	}
+	return index
+}
+
+func academyApplyMappings(c Config, sources map[billing.TransactionID]billing.LegacyPaymentEvidence, g AcademyEnrollmentProjection) []migration.LegacyIDMappingRequest {
 	var out []migration.LegacyIDMappingRequest
 	add := func(table, source, target, id string) {
 		out = append(out, migration.LegacyIDMappingRequest{Key: migration.LegacyIDKey{SourceSystem: "kybern_v1", SourceEntity: table, SourceID: source, TargetEntity: target}, TargetID: id, Method: migration.LegacyIDMappingSynthetic, CreatedByRunID: c.RunID})
@@ -273,14 +283,10 @@ func academyApplyMappings(c Config, p VerifiedFinancialPlanReview, g AcademyEnro
 	add("students", id, "academy.enrollments", string(g.Enrollment.Enrollment.ID))
 	add("students", id, "billing.payments", string(g.Financial.Payment.Payment.ID))
 	for _, collection := range g.Financial.Payment.Collections {
-		for _, evidence := range p.payments.evidence.Rows {
-			if financialEntityID(c, "transaction", evidence.SourceTable, evidence.SourceID) != string(collection.Transaction.ID) {
-				continue
-			}
-			add(evidence.SourceTable, evidence.SourceID, "billing.transactions", string(collection.Transaction.ID))
-			add(evidence.SourceTable, evidence.SourceID, "billing.allocations", string(collection.Allocation.ID))
-			add(evidence.SourceTable, evidence.SourceID, "billing.receipts", string(collection.Receipt.ID))
-		}
+		evidence := sources[collection.Transaction.ID]
+		add(evidence.SourceTable, evidence.SourceID, "billing.transactions", string(collection.Transaction.ID))
+		add(evidence.SourceTable, evidence.SourceID, "billing.allocations", string(collection.Allocation.ID))
+		add(evidence.SourceTable, evidence.SourceID, "billing.receipts", string(collection.Receipt.ID))
 	}
 	if g.Installments != nil {
 		add("students", id, "billing.installment_plans", string(g.Financial.Installments.Plan.ID))

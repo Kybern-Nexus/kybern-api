@@ -10,12 +10,14 @@ The new command **writes**; validation and preview commands remain read-only.
   database. V1 connections are repeatable-read and read-only; this command does
   not freeze production or independently authenticate provider exports.
 - Set `KYBERN_V1_DATABASE_URL` to that source, `KYBERN_IMPORT_DATABASE_URL` to a
-  writable isolated rehearsal target at clean schema **44**, and
+  writable isolated rehearsal target at clean schema **50**, and
   `KYBERN_IMPORT_REVIEW_KEY` to the trusted base64 Ed25519 public key.
 - Import Identity and the approved catalogue first. Supply the complete fresh
   lifecycle/financial/fee/tuition review chain and separately signed apply
   approval. The actor must currently hold `academy.legacy_enrollment.apply`
   plus prerequisite Identity, Academy and Billing permissions.
+  Approvals must be freshly signed for schema 50; schema-44/47 approvals are not
+  silently upgraded. The original dedicated permission migration remains 44.
 - Select 1–1000 full-payment or initial-installment-confirmed student graphs.
   Other reviewed students remain held. This is one atomic transaction, not a
   batching API; more than 1000 selected graphs fails before target writes.
