@@ -1,0 +1,45 @@
+# Read-only Billing target reconciliation
+
+```sh
+go run ./cmd/import-v1 reconcile-financial-target \
+  APPLY_APPROVAL.json APPLY_APPROVAL_SIGNATURE.base64 \
+  INTENT.json INTENT_SIGNATURE.base64 \
+  ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 \
+  PLAN.json PLAN_SIGNATURE.base64 \
+  PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json \
+  TUITION_REVIEW.json TUITION_SIGNATURE.base64
+```
+
+This MIG-004 increment compares a completed `academy_enrollment_apply` run's
+native Billing payment graphs with the same signed financial write intent,
+payment evidence, tuition, allocation, installment and receipt decisions that
+authorized the import. It also verifies the separate signed Academy apply
+approval, whose digest is bound to the immutable import journal. The command
+rechecks current review expiry/authority and
+the pinned V1 financial/enrollment snapshots. It requires the exact completed
+import journal and matching legacy-ID mappings; a matching row without that
+provenance is not adopted.
+
+Source and target are read-only repeatable-read transactions. The report gives
+aggregate matching, missing and conflicting graph/entity counts for payments,
+transactions, allocations, receipts, installment plans and installments. A
+conflict is conservatively counted for every entity in the affected graph; the
+report does not expose identifiers, provider references, emails, evidence or
+receipt numbers. It includes the verified financial and enrollment snapshot
+checksums and the immutable run ID for evidence binding. Reissued receipt timestamps are reconstructed from the
+immutable import-run creation time. The command never repairs data, writes
+receipts, retries an import, grants access, or produces events.
+
+`target_compared` means all proposed financial graphs in this signed run match
+their V2 target state. Held decisions remain visible in `held_students`; they do
+not invalidate comparison of the proposed subset. `financially_reconciled`,
+`target_written` and `full_migration_complete` remain false: this is not an
+independent provider-authenticity check, a comparison of every V1 financial row,
+or a completion/cutover authorization. An incomplete/mismatched import journal,
+changed source, missing mapping, revoked authority or expired review fails
+closed with a nonzero exit.
+
+No database migration or HTTP/OpenAPI change is needed. The existing Billing
+adapter owns exact graph comparison; migration orchestration owns source and
+signature binding, journal/mapping provenance, privacy-bounded reporting and
+read-only execution.

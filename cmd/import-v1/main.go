@@ -36,6 +36,7 @@ const usage = `Usage:
   import-v1 validate-financial-plan PLAN.json SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 validate-financial-write-intent INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 preview-financial-projection INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
+  import-v1 reconcile-financial-target APPROVAL.json APPROVAL_SIGNATURE.base64 INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 preview-academy-projection INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 validate-academy-apply-approval APPROVAL.json APPROVAL_SIGNATURE.base64 INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 apply-academy-enrollments APPROVAL.json APPROVAL_SIGNATURE.base64 INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
@@ -115,7 +116,7 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if len(args) > 0 && args[0] == "validate-financial-plan" {
 		return runFinancialPlan(ctx, args, env, out, diagnostics)
 	}
-	if len(args) > 0 && (args[0] == "validate-financial-write-intent" || args[0] == "validate-academy-apply-approval" || args[0] == "apply-academy-enrollments" || args[0] == "apply-student-access") {
+	if len(args) > 0 && (args[0] == "validate-financial-write-intent" || args[0] == "validate-academy-apply-approval" || args[0] == "apply-academy-enrollments" || args[0] == "apply-student-access" || args[0] == "reconcile-financial-target") {
 		return runFinancialWriteIntent(ctx, args, env, out, diagnostics)
 	}
 	if len(args) > 0 && (args[0] == "preview-financial-projection" || args[0] == "preview-academy-projection") {

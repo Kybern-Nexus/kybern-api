@@ -330,9 +330,20 @@ Integration baseline (2026-10-11): this migration branch includes main through P
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
-Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
+Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Reviewed application-only Identity provisioning**.
+Current increment: **Read-only Billing target reconciliation**. The new operator
+command verifies the signed Academy apply approval and write intent, exact
+financial/enrollment snapshots, completed immutable import journal, all required
+legacy-ID mappings and exact native Billing payment graphs. It reports
+aggregate match/missing/conflict counts for payments, transactions, allocations,
+receipts and historical installment records. Both databases remain read-only;
+external provider authenticity, unselected/held source records, full financial
+reconciliation and cutover remain outstanding. MIG-003/MIG-004 stay In Progress.
+See [operator contract](../migration/financial-target-reconciliation.md) and
+[verification evidence](../migration/evidence/mig-004-financial-target-reconciliation.md).
+
+Previous increment: **Reviewed application-only Identity provisioning** (PR #214, merged).
 The separate signed stage creates pending, unverified, passwordless Identity
 accounts for explicitly reviewed application-only groups, with canonical and
 alias mappings. It requires both unassigned Identity import permissions and
