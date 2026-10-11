@@ -330,7 +330,16 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Explicit signed Academy apply approval and permission**.
+Current increment: **Atomic Academy/Billing rehearsal writer**.
+PR #207 is merged. The explicit apply command composes full-payment and initial
+installment native writers with fresh source/authority/provenance/tuition/capacity
+checks, actual receipt reissue timing, stable mappings and immutable journal in
+one transaction. Exact replay rejects drift and never resets later edits. Local
+verification/publication is underway. No roles, pending applications, notifications,
+full reconciliation or cutover are claimed. MIG-003/MIG-004 stay In Progress.
+See [operator contract](../migration/academy-atomic-apply.md).
+
+Previous increment: **Explicit signed Academy apply approval and permission** (PR #207, merged).
 PR #206 is merged. A separately signed scope binds exact proposal bytes and
 transformation policy. Migration 44 adds dedicated apply permission with no
 automatic grants; its aggregate-only validator rechecks native projection and

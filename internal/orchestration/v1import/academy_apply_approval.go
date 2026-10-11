@@ -73,7 +73,7 @@ type AcademyApplyApprovalReport struct {
 }
 
 // Validation only: no persistence function is reachable from this command.
-// A later writer must repeat authorization under bounded transactional locks,
+// The separate writer repeats authorization under bounded transactional locks,
 // source/destination checks, capacity guards and immutable replay provenance.
 func ValidateAcademyApplyApproval(ctx context.Context, v VerifiedAcademyApplyApproval, sourceURL, targetURL string) (AcademyApplyApprovalReport, error) {
 	r := AcademyApplyApprovalReport{AcademyProjectionReport: AcademyProjectionReport{FinancialWriteIntentReport: FinancialWriteIntentReport{Status: "blocked"}}}

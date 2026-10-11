@@ -17,7 +17,8 @@ func runFinancialWriteIntent(ctx context.Context, args []string, env func(string
 }
 
 func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer, project bool) int {
-	applyApproval := len(args) > 0 && args[0] == "validate-academy-apply-approval"
+	applyWrite := len(args) > 0 && args[0] == "apply-academy-enrollments"
+	applyApproval := len(args) > 0 && (args[0] == "validate-academy-apply-approval" || applyWrite)
 	offset, expected := 1, 12
 	if applyApproval {
 		offset, expected = 3, 14
@@ -98,7 +99,11 @@ func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(st
 			fmt.Fprintln(diagnostics, e)
 			return 2
 		}
-		r, err = v1import.ValidateAcademyApplyApproval(ctx, approval, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		if applyWrite {
+			r, err = v1import.ApplyAcademyEnrollments(ctx, approval, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		} else {
+			r, err = v1import.ValidateAcademyApplyApproval(ctx, approval, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		}
 	} else if project && args[0] == "preview-academy-projection" {
 		r, err = v1import.PreviewAcademyProjection(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 	} else if project {

@@ -28,7 +28,19 @@ func TestFinancialPlanReviewCommandAgainstPostgreSQL(t *testing.T) {
 	runFinancialTuitionFixture(t, true)
 }
 
-func runFinancialTuitionFixture(t *testing.T, plan bool) {
+func TestAcademyApplyCommandAgainstPostgreSQL(t *testing.T) {
+	runFinancialTuitionFixture(t, true, "installments")
+}
+
+func TestAcademyFullPaymentApplyCommandAgainstPostgreSQL(t *testing.T) {
+	runFinancialTuitionFixture(t, true, "full")
+}
+
+func TestAcademyReceiptReissueApplyCommandAgainstPostgreSQL(t *testing.T) {
+	runFinancialTuitionFixture(t, true, "reissue")
+}
+
+func runFinancialTuitionFixture(t *testing.T, plan bool, apply ...string) {
 	ctx := t.Context()
 	source := newSourceFixture(t)
 	target := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
@@ -230,7 +242,7 @@ func runFinancialTuitionFixture(t *testing.T, plan bool) {
 	grant()
 	r := run(true)
 	if plan {
-		testFinancialPlanCLI(t, c, created, binary, env, sp, tp)
+		testFinancialPlanCLI(t, c, created, binary, env, sp, tp, apply...)
 		return
 	}
 	if r.Candidates != 1 || r.Held != 1 || r.OutstandingBalances != 1 || r.AllStudentTuitionValidated {

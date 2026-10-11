@@ -1,0 +1,228 @@
+package v1import
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
+	"github.com/google/uuid"
+)
+
+func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary string, env, paths []string, key ed25519.PrivateKey, source, target *database.Pool) {
+	t.Helper()
+	ctx := t.Context()
+	// Only the isolated destination is writable; the V1 connection remains
+	// PostgreSQL-enforced read-only throughout the compiled CLI journey.
+	env = append([]string(nil), env...)
+	for i, value := range env {
+		if strings.HasPrefix(value, "KYBERN_IMPORT_DATABASE_URL=") {
+			env[i] = strings.ReplaceAll(value, "&default_transaction_read_only=on", "")
+		}
+	}
+	a := academyApplyConfig(v)
+	raw, _ := json.Marshal(a)
+	dir := t.TempDir()
+	approval := []string{filepath.Join(dir, "approval.json"), filepath.Join(dir, "approval.sig")}
+	for i, content := range [][]byte{raw, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(key, raw)))} {
+		if err := os.WriteFile(approval[i], content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sourceFingerprint := func() string {
+		t.Helper()
+		var value string
+		if err := source.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(r)::text v FROM public.students r UNION ALL SELECT row_to_json(r)::text FROM public.student_billing r UNION ALL SELECT row_to_json(r)::text FROM public.payment_history r UNION ALL SELECT row_to_json(r)::text FROM public.waitlist r UNION ALL SELECT row_to_json(r)::text FROM public.waitlist_transactions r UNION ALL SELECT row_to_json(r)::text FROM public.cohort_applications r) s`).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	silentFingerprint := func() string {
+		t.Helper()
+		var value string
+		if err := target.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (SELECT row_to_json(r)::text v FROM auth.role_assignments r UNION ALL SELECT row_to_json(r)::text FROM shared.outbox_events r) s`).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	fingerprint := func() string {
+		t.Helper()
+		var result string
+		if err := target.QueryRow(ctx, `SELECT md5(COALESCE(string_agg(v,E'\n' ORDER BY v),'')) FROM (
+		SELECT row_to_json(r)::text v FROM shared.import_runs r
+		UNION ALL SELECT row_to_json(r)::text FROM shared.import_checkpoints r
+		UNION ALL SELECT row_to_json(r)::text FROM shared.import_completions r
+		UNION ALL SELECT row_to_json(r)::text FROM shared.legacy_id_mappings r
+		UNION ALL SELECT row_to_json(r)::text FROM academy.applications r
+		UNION ALL SELECT row_to_json(r)::text FROM academy.application_profiles r
+		UNION ALL SELECT row_to_json(r)::text FROM academy.enrollments r
+		UNION ALL SELECT row_to_json(r)::text FROM academy.seat_reservations r
+		UNION ALL SELECT row_to_json(r)::text FROM academy.enrollment_payment_locks r
+		UNION ALL SELECT row_to_json(r)::text FROM academy.legacy_enrollment_receipts r
+		UNION ALL SELECT row_to_json(r)::text FROM academy.legacy_installment_enrollment_receipts r
+		UNION ALL SELECT row_to_json(r)::text FROM billing.payments r
+		UNION ALL SELECT row_to_json(r)::text FROM billing.transactions r
+		UNION ALL SELECT row_to_json(r)::text FROM billing.allocations r
+		UNION ALL SELECT row_to_json(r)::text FROM billing.receipts r
+		UNION ALL SELECT row_to_json(r)::text FROM billing.installment_plans r
+		UNION ALL SELECT row_to_json(r)::text FROM billing.installments r
+		UNION ALL SELECT row_to_json(r)::text FROM billing.legacy_installment_receipts r
+		UNION ALL SELECT row_to_json(r)::text FROM auth.role_assignments r
+		UNION ALL SELECT row_to_json(r)::text FROM shared.outbox_events r) s`).Scan(&result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	run := func(success, writes bool) AcademyApplyReport {
+		t.Helper()
+		before := fingerprint()
+		sourceBefore, silentBefore := sourceFingerprint(), silentFingerprint()
+		args := append([]string{"apply-academy-enrollments"}, approval...)
+		args = append(args, paths...)
+		command := exec.CommandContext(ctx, binary, args...)
+		command.Env = env
+		var out, diagnostics bytes.Buffer
+		command.Stdout, command.Stderr = &out, &diagnostics
+		err := command.Run()
+		if (err == nil) != success {
+			t.Fatalf("apply success=%t: %v %s", success, err, diagnostics.String())
+		}
+		if !writes && before != fingerprint() {
+			t.Fatal("failed/replayed writer changed data")
+		}
+		if sourceBefore != sourceFingerprint() || silentBefore != silentFingerprint() {
+			t.Fatal("writer changed source, access or outbox")
+		}
+		for _, private := range []string{v.config.ActorID, v.config.Students[0].SourceStudentID, "private-payment-ref", "private-student@example.test"} {
+			if strings.Contains(out.String()+diagnostics.String(), private) {
+				t.Fatal("private writer output")
+			}
+		}
+		var report AcademyApplyReport
+		if success && (json.Unmarshal(out.Bytes(), &report) != nil || !report.ApplyEnabled || report.TargetWritten != writes || report.StudentRolesAssigned || report.BillingReconciled || report.FullMigrationComplete) {
+			t.Fatal("incorrect writer report", out.String())
+		}
+		return report
+	}
+	execSQL := func(q string, args ...any) {
+		t.Helper()
+		if _, err := target.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant := func() {
+		execSQL(`INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM auth.roles r,auth.permissions p WHERE r.role_key='migration.reviewer' AND p.permission_key=$1 ON CONFLICT DO NOTHING`, PermissionApplyAcademyImport)
+	}
+	revoke := func() {
+		execSQL(`DELETE FROM auth.role_permissions rp USING auth.permissions p WHERE rp.permission_id=p.id AND p.permission_key=$1`, PermissionApplyAcademyImport)
+	}
+	run(false, false) // Review alone cannot authorize writes.
+	grant()
+	// Capacity failure happens after Billing insertion: every row/journal rolls back.
+	var capacity int
+	if err := target.QueryRow(ctx, `SELECT capacity FROM academy.cohorts WHERE id=$1::uuid`, v.enrollment.config.Students[0].CohortID).Scan(&capacity); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(`UPDATE academy.cohorts SET capacity=1 WHERE id=$1::uuid`, v.enrollment.config.Students[0].CohortID)
+	// A real current held reservation occupies the one available seat.
+	competingApp, reservation := uuid.NewString(), uuid.NewString()
+	var heldUser string
+	if err := target.QueryRow(ctx, `SELECT target_id::text FROM shared.legacy_id_mappings WHERE source_entity_type='students' AND source_id=$1 AND target_entity_type='auth.users'`, v.config.Students[1].SourceStudentID).Scan(&heldUser); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.WithinTransaction(ctx, func(tx database.Transaction) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO academy.applications(id,cohort_id,course_id,applicant_user_id,payment_plan,status,started_at,submitted_at,created_at,updated_at) VALUES($1,$2,$3,$4,'full','payment_pending',now()-interval '1 hour',now()-interval '1 hour',now()-interval '1 hour',now()-interval '1 hour')`, competingApp, v.enrollment.config.Students[0].CohortID, v.enrollment.config.Students[0].CourseID, heldUser); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO academy.seat_reservations(id,application_id,cohort_id,course_id,user_id,status,reserved_at,expires_at,created_at,updated_at) SELECT $1::uuid,a.id,a.cohort_id,a.course_id,a.applicant_user_id,'held',a.created_at,now()+interval '1 hour',a.created_at,a.created_at FROM academy.applications a WHERE id=$2::uuid`, reservation, competingApp)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run(false, false)
+	execSQL(`UPDATE academy.seat_reservations SET expires_at=reserved_at+interval '1 second',updated_at=now() WHERE id=$1::uuid`, reservation)
+	// Use tuition drift as another late bounded target failure without synthetic applications.
+	var tuition int64
+	if err := target.QueryRow(ctx, `SELECT tuition_amount_minor FROM academy.courses WHERE id=$1::uuid`, v.enrollment.config.Students[0].CourseID).Scan(&tuition); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(`UPDATE academy.courses SET tuition_amount_minor=tuition_amount_minor+1 WHERE id=$1::uuid`, v.enrollment.config.Students[0].CourseID)
+	run(false, false)
+	execSQL(`UPDATE academy.courses SET tuition_amount_minor=$2 WHERE id=$1::uuid`, v.enrollment.config.Students[0].CourseID, tuition)
+	execSQL(`UPDATE academy.cohorts SET capacity=$2 WHERE id=$1::uuid`, v.enrollment.config.Students[0].CohortID, capacity)
+	started := time.Now()
+	// Two independent operator processes compete for the same run. Table/run
+	// locks permit one commit and one verified replay, never duplicate receipts.
+	type result struct {
+		report      AcademyApplyReport
+		err         error
+		diagnostics string
+	}
+	results := make(chan result, 2)
+	beforeSource, beforeSilent := sourceFingerprint(), silentFingerprint()
+	for range 2 {
+		go func() {
+			args := append([]string{"apply-academy-enrollments"}, approval...)
+			args = append(args, paths...)
+			command := exec.CommandContext(ctx, binary, args...)
+			command.Env = env
+			var out, diagnostics bytes.Buffer
+			command.Stdout, command.Stderr = &out, &diagnostics
+			err := command.Run()
+			var report AcademyApplyReport
+			if err == nil {
+				err = json.Unmarshal(out.Bytes(), &report)
+			}
+			results <- result{report, err, diagnostics.String()}
+		}()
+	}
+	imported, replayed := 0, 0
+	for range 2 {
+		result := <-results
+		if result.err != nil {
+			t.Fatal("concurrent CLI apply", result.err, result.diagnostics)
+		}
+		if result.report.Held != len(v.config.Students)-1 || result.report.StudentRolesAssigned || result.report.BillingReconciled || result.report.FullMigrationComplete {
+			t.Fatal("concurrent report overclaimed")
+		}
+		imported += result.report.Imported
+		replayed += result.report.Replayed
+	}
+	if imported != 1 || replayed != 1 || beforeSource != sourceFingerprint() || beforeSilent != silentFingerprint() {
+		t.Fatal("concurrent import duplicated or changed source/access/events")
+	}
+	r := run(true, false)
+	if r.Replayed != 1 || r.Imported != 0 {
+		t.Fatal("repeat run duplicated import")
+	}
+	var issued time.Time
+	if err := target.QueryRow(ctx, `SELECT created_at FROM shared.import_runs WHERE id=$1::uuid`, v.config.RunID).Scan(&issued); err != nil || issued.Before(started) {
+		t.Fatal("run issuance time", err)
+	}
+	var receiptTime time.Time
+	if err := target.QueryRow(ctx, `SELECT issued_at FROM billing.receipts WHERE number=$1`, v.plan.config.ReceiptDecisions[0].Number).Scan(&receiptTime); err != nil {
+		t.Fatal(err)
+	}
+	if d := v.plan.config.ReceiptDecisions[0]; d.Disposition == "reissue" {
+		if !receiptTime.Equal(issued) {
+			t.Fatal("reissue did not retain actual issuance time")
+		}
+	} else if !receiptTime.Equal(*v.plan.config.ReceiptDecisions[0].IssuedAt) {
+		t.Fatal("historical receipt date changed")
+	}
+	if _, err := target.Exec(ctx, `UPDATE shared.import_runs SET created_at=now() WHERE id=$1::uuid`, v.config.RunID); err == nil {
+		t.Fatal("journal initial issuance is mutable")
+	}
+	revoke()
+	run(false, false) // Replay still requires current authority.
+	grant()
+	execSQL(`UPDATE academy.application_profiles SET learning_goal='Changed after import' WHERE application_id=$1::uuid`, financialEntityID(v.config.Config, "application", "students", v.config.Students[0].SourceStudentID))
+	run(false, false) // Never reset later user edits.
+}

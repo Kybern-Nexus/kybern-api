@@ -22,7 +22,7 @@ import (
 
 // Called by the shared real Identity/catalogue import fixture; synthetic target
 // rows or hand-created destination mappings are deliberately not used.
-func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.Time, binary string, env []string, sp, tp *database.Pool) {
+func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.Time, binary string, env []string, sp, tp *database.Pool, apply ...string) {
 	t.Helper()
 	ctx := t.Context()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
@@ -174,9 +174,39 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	evidence.Version = 2
 	fee := int64(150)
 	evidence.Rows[0].FeeMinor, evidence.Rows[0].FeeEvidenceRef = &fee, "finance/provider-fee"
+	if len(apply) > 0 && apply[0] == "full" {
+		if _, err := sp.Exec(ctx, `UPDATE public.payment_history SET amount_paid=20000 WHERE id::text='1'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sp.Exec(ctx, `UPDATE public.student_billing SET total_paid=20000,billing_status='paid_in_full' WHERE student_id=$1`, c.Students[0].SourceID); err != nil {
+			t.Fatal(err)
+		}
+		evidence.Rows[0].AmountMinor = 20000
+		plan.ReceiptDecisions[0].AmountMinor = 20000
+		plan.InstallmentDecisions[0] = billing.LegacyInstallmentDecision{SourceStudentID: c.Students[0].SourceID, Disposition: "full_payment", EvidenceRef: "finance/full-payment"}
+		fs, err := ReconcileFinancialSource(ctx, sourceURL, c.CutoverAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SourceRows, c.SourceSHA256 = fs.Snapshot.Rows, fs.Snapshot.SHA256
+		plan.SourceRows, plan.SourceSHA256 = c.SourceRows, c.SourceSHA256
+		es, err := InspectAcademyEnrollments(ctx, sourceURL, c.CutoverAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.EnrollmentSourceRows, c.EnrollmentSourceSHA256 = es.Snapshot.Rows, es.Snapshot.SHA256
+	}
+	if len(apply) > 0 && apply[0] == "reissue" {
+		plan.ReceiptDecisions[0].Disposition = "reissue"
+		plan.ReceiptDecisions[0].Number = billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[0])
+		plan.ReceiptDecisions[0].IssuedAt = nil
+	}
 	write()
 	run(true)
-	testFinancialWriteIntentCLI(t, c, plan, binary, env, paths, priv, sp, tp)
+	testFinancialWriteIntentCLI(t, c, plan, binary, env, paths, priv, sp, tp, apply...)
+	if len(apply) > 0 {
+		return
+	}
 	plan.ReceiptDecisions[0].AmountMinor++
 	write()
 	run(false)

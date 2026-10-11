@@ -9,6 +9,7 @@ import (
 
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/jackc/pgx/v5"
 )
 
 const FinancialSourceScope = "financial_source_reconciliation"
@@ -45,6 +46,11 @@ func inspectFinancialSource(ctx context.Context, sourceURL string, cutover time.
 	}
 	defer conn.Close(context.Background())
 	defer tx.Rollback(context.Background())
+	return readFinancialSource(ctx, tx, name, cutover, visit)
+}
+
+// Share the pinned read-only snapshot with enrollment extraction during apply.
+func readFinancialSource(ctx context.Context, tx pgx.Tx, name string, cutover time.Time, visit func(billing.LegacyFinancialSource)) (FinancialSourceReport, error) {
 	if _, e := tx.Exec(ctx, `SET LOCAL TIME ZONE 'UTC'; SET LOCAL statement_timeout='10s'`); e != nil {
 		return FinancialSourceReport{}, ErrSource
 	}

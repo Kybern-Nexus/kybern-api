@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const AcademyEnrollmentScope = "academy_enrollments"
@@ -68,6 +70,10 @@ func inspectAcademyEnrollmentRows(ctx context.Context, sourceURL string, cutover
 	}
 	defer conn.Close(context.Background())
 	defer tx.Rollback(context.Background())
+	return readAcademyEnrollmentRows(ctx, tx, name, cutover, visit)
+}
+
+func readAcademyEnrollmentRows(ctx context.Context, tx pgx.Tx, name string, cutover time.Time, visit func(enrollmentSourceStudent)) (AcademyEnrollmentInspection, error) {
 	if _, err := tx.Exec(ctx, `SET LOCAL TIME ZONE 'UTC'; SET LOCAL statement_timeout='10s'`); err != nil {
 		return AcademyEnrollmentInspection{}, ErrSource
 	}
