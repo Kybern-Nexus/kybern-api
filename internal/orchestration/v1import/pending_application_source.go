@@ -164,30 +164,41 @@ func pendingDate(v string) (time.Time, error) {
 	return time.Time{}, ErrInvalidRow
 }
 
-func pendingGraph(c PendingApplicationReview, d PendingApplicationDecision, s pendingSource) (academy.LegacyApplicationGraph, string, error) {
-	f, ok := s.rows[d.SourceTable+":"+d.SourceID]
+func unpaidApplicant(c Config, table, id string, s pendingSource) (string, time.Time, error) {
+	f, ok := s.rows[table+":"+id]
 	if !ok {
-		return academy.LegacyApplicationGraph{}, "", ErrSource
+		return "", time.Time{}, ErrSource
 	}
 	email, e := identity.NormalizeEmail(stringValue(f["email"]))
 	if e != nil || s.paidEmails[email] {
-		return academy.LegacyApplicationGraph{}, "", ErrInvalidRow
+		return "", time.Time{}, ErrInvalidRow
 	}
 	date := stringValue(f["created_at"])
-	if d.SourceTable == "waitlist" {
+	if table == "waitlist" {
 		date = stringValue(f["joined_at"])
 	}
 	at, e := pendingDate(date)
 	if e != nil || at.After(c.CutoverAt) {
-		return academy.LegacyApplicationGraph{}, "", ErrInvalidRow
+		return "", time.Time{}, ErrInvalidRow
 	}
+	if table == "cohort_applications" {
+		ref := strings.TrimSpace(stringValue(f["reference"]))
+		if ref != "" && s.paidReferences[ref] {
+			return "", time.Time{}, ErrInvalidRow
+		}
+	}
+	return email, at, nil
+}
+
+func pendingGraph(c PendingApplicationReview, d PendingApplicationDecision, s pendingSource) (academy.LegacyApplicationGraph, string, error) {
+	email, at, e := unpaidApplicant(c.Config, d.SourceTable, d.SourceID, s)
+	if e != nil {
+		return academy.LegacyApplicationGraph{}, "", e
+	}
+	f := s.rows[d.SourceTable+":"+d.SourceID]
 	a := academy.Application{ID: academy.ApplicationID(financialEntityID(c.Config, "unpaid-application", d.SourceTable, d.SourceID)), CohortID: academy.CohortID(d.CohortID), CourseID: academy.CourseID(d.CourseID), ApplicantUserID: academy.UserID(d.UserID), PaymentPlan: academy.PaymentPlanFull, Status: academy.ApplicationStatusDraft, StartedAt: at, CreatedAt: at, UpdatedAt: at}
 	p := academy.ApplicationProfile{ID: academy.ApplicationProfileID(financialEntityID(c.Config, "unpaid-profile", d.SourceTable, d.SourceID)), ApplicationID: a.ID, CreatedAt: at, UpdatedAt: at}
 	if d.SourceTable == "cohort_applications" {
-		ref := strings.TrimSpace(stringValue(f["reference"]))
-		if ref != "" && s.paidReferences[ref] {
-			return academy.LegacyApplicationGraph{}, "", ErrInvalidRow
-		}
 		a.Status = academy.ApplicationStatusExpired
 		a.SubmittedAt = &at
 		a.ExpiredAt = &c.CutoverAt

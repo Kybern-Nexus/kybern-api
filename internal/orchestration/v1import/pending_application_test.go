@@ -17,7 +17,7 @@ func pendingReviewFixture() PendingApplicationReview {
 	c.Scope = PendingApplicationScope
 	c.CutoverAt = time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
 	c.SourceRows = 1
-	return PendingApplicationReview{Config: c, ReviewedAt: c.CutoverAt.Add(time.Minute), Decisions: []PendingApplicationDecision{{SourceTable: "cohort_applications", SourceID: uuid.NewString(), Disposition: "import", SourceCohortID: "1", CohortID: uuid.NewString(), CourseID: uuid.NewString(), UserID: uuid.NewString()}}}
+	return PendingApplicationReview{Config: c, TargetSchemaVersion: AcademyApplyTargetVersion, ReviewedAt: c.CutoverAt.Add(time.Minute), Decisions: []PendingApplicationDecision{{SourceTable: "cohort_applications", SourceID: uuid.NewString(), Disposition: "import", SourceCohortID: "1", CohortID: uuid.NewString(), CourseID: uuid.NewString(), UserID: uuid.NewString()}}}
 }
 func TestPendingApplicationReviewTrust(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
@@ -98,5 +98,75 @@ func TestPendingApplicationProjection(t *testing.T) {
 		if !zeroPendingMoney(v) {
 			t.Fatal("valid zero", v)
 		}
+	}
+}
+
+func TestApplicantIdentityReviewTrustAndGrouping(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := validConfig()
+	base.Scope = ApplicantIdentityScope
+	base.CutoverAt = time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
+	base.SourceRows = 2
+	ref1 := ApplicantSourceRef{Table: "waitlist", ID: uuid.NewString()}
+	ref2 := ApplicantSourceRef{Table: "cohort_applications", ID: uuid.NewString()}
+	review := ApplicantIdentityReview{Config: base, TargetSchemaVersion: AcademyApplyTargetVersion, ReviewedAt: base.CutoverAt.Add(time.Minute), Groups: []ApplicantIdentityGroup{{Disposition: "create_pending", Canonical: &ref1, Sources: []ApplicantSourceRef{ref1, ref2}, EvidenceRef: "evidence/applicant-review.csv-row-1"}}}
+	verify := func(x ApplicantIdentityReview) error {
+		raw, e := json.Marshal(x)
+		if e != nil {
+			return e
+		}
+		_, e = VerifyApplicantIdentities(raw, ed25519.Sign(priv, raw), pub, time.Now())
+		return e
+	}
+	if err := verify(review); err != nil {
+		t.Fatalf("valid signed review rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*ApplicantIdentityReview){
+		"unscoped":         func(x *ApplicantIdentityReview) { x.Scope = Scope },
+		"schema":           func(x *ApplicantIdentityReview) { x.TargetSchemaVersion-- },
+		"duplicate-source": func(x *ApplicantIdentityReview) { x.Groups = append(x.Groups, x.Groups[0]); x.SourceRows = 4 },
+		"canonical-not-member": func(x *ApplicantIdentityReview) {
+			x.Groups[0].Canonical = &ApplicantSourceRef{Table: "waitlist", ID: uuid.NewString()}
+		},
+		"held-with-canonical": func(x *ApplicantIdentityReview) {
+			x.Groups[0].Disposition = "hold"
+			x.Groups[0].HoldReason = "review_required"
+		},
+		"bad-evidence": func(x *ApplicantIdentityReview) { x.Groups[0].EvidenceRef = "evidence with spaces" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := review
+			candidate.Groups = append([]ApplicantIdentityGroup(nil), review.Groups...)
+			candidate.Groups[0].Sources = append([]ApplicantSourceRef(nil), review.Groups[0].Sources...)
+			mutate(&candidate)
+			if verify(candidate) == nil {
+				t.Fatal("invalid review accepted")
+			}
+		})
+	}
+	str := func(s string) *string { return &s }
+	rows := pendingSource{rows: map[string]pendingFields{
+		ref1.key(): {"id": str(ref1.ID), "email": str("Applicant@example.test"), "name": str("Applicant One"), "joined_at": str(base.CutoverAt.Add(-time.Hour).Format(time.RFC3339Nano))},
+		ref2.key(): {"id": str(ref2.ID), "email": str("applicant@example.test"), "payment_status": str("Pending"), "created_at": str(base.CutoverAt.Add(-time.Hour).Format(time.RFC3339Nano))},
+	}, accounts: map[string][]SourcePrincipalRef{}, paidEmails: map[string]bool{}, paidReferences: map[string]bool{}, paidWaitlist: map[string]bool{}}
+	prepared, err := prepareApplicantIdentities(review, rows)
+	if err != nil || len(prepared) != 1 || prepared[0].email != "applicant@example.test" {
+		t.Fatalf("normalized explicit identity group rejected: %+v %v", prepared, err)
+	}
+	missing := pendingSource{rows: map[string]pendingFields{ref1.key(): rows.rows[ref1.key()]}, accounts: map[string][]SourcePrincipalRef{}, paidEmails: map[string]bool{}, paidReferences: map[string]bool{}, paidWaitlist: map[string]bool{}}
+	if _, err := prepareApplicantIdentities(review, missing); err == nil {
+		t.Fatal("signed review referencing a missing source row accepted")
+	}
+	rows.accounts["applicant@example.test"] = []SourcePrincipalRef{{Table: "users", ID: "existing"}}
+	if _, err := prepareApplicantIdentities(review, rows); err == nil {
+		t.Fatal("existing source account adopted")
+	}
+	delete(rows.accounts, "applicant@example.test")
+	rows.paidEmails["applicant@example.test"] = true
+	if _, err := prepareApplicantIdentities(review, rows); err == nil {
+		t.Fatal("paid applicant imported")
 	}
 }

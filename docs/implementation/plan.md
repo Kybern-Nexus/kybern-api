@@ -332,15 +332,24 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Reviewed unpaid application/profile rehearsal writer**.
-PR #212 is merged. The new separately signed atomic stage imports expired
-submitted forms and unchanged unpaid waitlist drafts only for explicitly
-resolved, imported Identity subjects. It requires reviewed catalogue routing,
-fresh source/authority/provenance and the unassigned migration52 permission.
-No accounts, roles, billing, seats, enrollments or messages are created.
-Unresolved application-only identities, paid deposits, duplicate aliases/archive,
-remaining adapters, reconciliation and cutover remain pending. MIG-003/MIG-004
-stay In Progress. See [contract](../migration/pending-applications.md).
+Current increment: **Reviewed application-only Identity provisioning**.
+The separate signed stage creates pending, unverified, passwordless Identity
+accounts for explicitly reviewed application-only groups, with canonical and
+alias mappings. It requires both unassigned Identity import permissions and
+clean schema53. It sends no messages and grants no roles/access. The pending
+application writer can now consume completed applicant Identity provenance;
+paid deposits, ambiguous groups, remaining adapters, reconciliation, rehearsals
+and cutover remain pending. MIG-003/MIG-004 stay In Progress. See
+[applicant Identity contract](../migration/academy-applicant-identities.md) and
+[verification evidence](../migration/evidence/mig-003-applicant-identities.md).
+
+Previous increment: **Reviewed unpaid application/profile rehearsal writer**.
+PR #213 is merged. Its separate signed atomic stage imports expired submitted
+forms and unchanged unpaid waitlist drafts only for explicitly resolved,
+imported Identity subjects. It requires reviewed catalogue routing, fresh
+source/authority/provenance and the unassigned migration52 permission. No
+accounts, roles, billing, seats, enrollments or messages are created. See
+[contract](../migration/pending-applications.md).
 
 Previous increment: **Separately approved imported student access and onboarding policy** (PR #212, merged).
 PR #211 is merged. The stage added a separate signature/permission and

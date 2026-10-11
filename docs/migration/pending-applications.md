@@ -29,17 +29,22 @@ from the newest open cohort. CMP, V1 and the normal signup API are unchanged.
   Hold reasons: `identity_unresolved`, `paid_or_ambiguous`, `duplicate`,
   `invalid_profile`, `routing_unresolved`. Holds do not write a graph or alias,
   archive raw data, or claim resolution. The signed journal records their count.
-- New application-only accounts, paid deposits, duplicate aliases/archives and
-  proven live payment windows remain separate migration work. This writer does
-  not silently broaden the users/students Identity importer.
+- Application-only accounts are handled by the separate, explicitly signed
+  [applicant Identity stage](academy-applicant-identities.md). Run and complete
+  that stage first; this writer then requires its completed journal and explicit
+  source-to-Identity mapping. This writer does not create or silently adopt
+  accounts. Paid deposits, unresolved duplicate aliases/archives, and proven
+  live payment windows remain separate migration work.
 
 ## Review and operator workflow
 
 Use a trusted frozen V1 snapshot and an isolated `kybern_test_*` target at clean
-schema **52**. Never point this writer at `kybern_v2` or a production database.
-Migration52 adds `academy.legacy_application.apply` without assigning it to any
-role. An authorized operator must grant it explicitly; a signature alone is not
-authority. Down removes the permission/grants, not historical journal evidence.
+schema **53**. Never point this writer at `kybern_v2` or a production database.
+Migration52 adds `academy.legacy_application.apply`; migration53 adds
+`identity.legacy_applicant.apply`, both without assigning them to any role. An
+authorized operator must grant the relevant permission explicitly; a signature
+alone is not authority. Down removes the permission/grants, not historical
+journal evidence.
 
 ```text
 import-v1 inspect-pending-applications
