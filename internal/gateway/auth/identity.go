@@ -82,8 +82,9 @@ func (verifier *IdentitySessionVerifier) mapPrincipal(
 	}
 
 	principal := Principal{
-		UserID:    string(verified.UserID),
-		SessionID: string(verified.SessionID),
+		UserID:             string(verified.UserID),
+		SessionID:          string(verified.SessionID),
+		MustChangePassword: verified.MustChangePassword,
 	}
 	if !principal.Valid() {
 		return Principal{}, fmt.Errorf(

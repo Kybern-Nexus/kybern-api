@@ -188,7 +188,7 @@ func TestLegacyInstallmentEnrollmentPersistenceAgainstPostgreSQL(t *testing.T) {
 	engine, err := migration.New(db.URL(), migrations.Files)
 	require(t, err)
 	defer engine.Close()
-	if _, err = engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 2}); err == nil {
+	if _, err = engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 8}); err == nil {
 		t.Fatal("populated provenance downgrade succeeded")
 	}
 	require(t, pool.QueryRow(ctx, `SELECT count(*) FROM academy.legacy_installment_enrollment_receipts`).Scan(&proofs))

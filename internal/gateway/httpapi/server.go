@@ -36,18 +36,23 @@ type Telemetry interface {
 type Option func(*serverConfig)
 
 type serverConfig struct {
-	dependencies    []DependencyCheck
-	rateLimiter     ratelimit.Limiter
-	rateLimitPolicy ratelimit.Policy
-	telemetry       Telemetry
-	browserPolicy   *BrowserPolicy
-	identityAPI     *IdentityAPI
-	billingAPI      *BillingAPI
-	academyAPI      *AcademyAPI
-	contentAPI      *ContentAPI
-	blogAPI         *BlogAPI
-	consultingAPI   *ConsultingAPI
-	workforceAPI    *WorkforceAPI
+	dependencies          []DependencyCheck
+	rateLimiter           ratelimit.Limiter
+	rateLimitPolicy       ratelimit.Policy
+	telemetry             Telemetry
+	browserPolicy         *BrowserPolicy
+	identityAPI           *IdentityAPI
+	billingAPI            *BillingAPI
+	academyAPI            *AcademyAPI
+	contentAPI            *ContentAPI
+	blogAPI               *BlogAPI
+	consultingAPI         *ConsultingAPI
+	workforceAPI          *WorkforceAPI
+	adminNotificationsAPI *AdminNotificationsAPI
+}
+
+func WithAdminNotificationsAPI(api *AdminNotificationsAPI) Option {
+	return func(config *serverConfig) { config.adminNotificationsAPI = api }
 }
 
 func WithIdentityAPI(api *IdentityAPI) Option {
@@ -167,6 +172,11 @@ func NewServer(
 	if config.workforceAPI != nil {
 		if err := config.workforceAPI.Register(mux); err != nil {
 			logger.Error("Workforce routes unavailable", "error", err)
+		}
+	}
+	if config.adminNotificationsAPI != nil {
+		if err := config.adminNotificationsAPI.Register(mux); err != nil {
+			logger.Error("Admin notification routes unavailable", "error", err)
 		}
 	}
 	mux.HandleFunc("/", notFound)

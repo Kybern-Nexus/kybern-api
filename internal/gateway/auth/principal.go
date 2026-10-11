@@ -19,8 +19,9 @@ var (
 // Principal is the transport-safe identity propagated by the Gateway.
 // Product-specific authorization data is loaded by the owning module.
 type Principal struct {
-	UserID    string
-	SessionID string
+	UserID             string
+	SessionID          string
+	MustChangePassword bool
 }
 
 // Valid reports whether both identifiers are canonical UUIDs. Middleware uses

@@ -9,7 +9,9 @@ roles, employment, CMP access, Academy enrollment or paid access.
 
 ## Configuration and enablement
 
-The frontend has not been built. Keep `IDENTITY_EMAIL_ENABLED=false` (the default).
+The Academy and admin action routes are implemented. Keep
+`IDENTITY_EMAIL_ENABLED=false` (the default) until their deployed URLs and
+provider delivery have been checked.
 An API key alone does not enable email. Stage secrets only in the ignored local
 `.env` or the deployment secret manager; never commit them or place them in
 frontend environment variables. Load the variables into the gateway process:
@@ -20,7 +22,23 @@ frontend environment variables. Load the variables into the gateway process:
 - `IDENTITY_EMAIL_ACTION_BASE_URL`: deployed frontend origin and optional path
   prefix, with no credentials, query or fragment. HTTPS is required except
   loopback HTTP in development/test. This is not the API/Swagger URL.
+- `IDENTITY_EMAIL_ADMIN_BASE_URL`: admin frontend base URL, e.g.
+  `http://localhost:3001` in development or `https://admin.kybernnexus.com`.
+- `IDENTITY_EMAIL_ACADEMY_BASE_URL`: Academy frontend base URL, e.g.
+  `http://localhost:3000` in development or `https://academy.kybernnexus.com`.
 - `IDENTITY_EMAIL_ENABLED=true`: explicit opt-in only after the above is ready.
+
+Enabled gateway/worker configuration now requires both app URLs. Set the generic
+`IDENTITY_EMAIL_ACTION_BASE_URL` to the fallback account frontend (normally
+Academy). All three bases are validated; none may contain credentials, a query,
+or a fragment. The sender never accepts an arbitrary return URL from a request.
+Administrator invitations go to admin; instructor invitations go to Academy.
+Workforce invitations go to admin's public `/accept-staff-invitation` route,
+which uses the Workforce acceptance endpoint. Staff status does not grant
+admin or other application access. Recovery emails use the requesting Origin
+only when it exactly matches a configured admin/Academy origin; missing or
+unrecognized origins use the generic base. Academy application and enrollment
+messages always go to Academy, regardless of the requesting app.
 
 Enabled invalid configuration stops gateway startup. Disabled delivery returns
 503 before issuing a new action. `Ready` checks configuration, not provider
@@ -33,7 +51,8 @@ by the synthetic-provider tests.
 ## Frontend requirements
 
 Each email links to one of these paths below the configured base URL, with a
-`#token=...` fragment. No page is implemented or deployed by this backend PR.
+`#token=...` fragment. Frontend pages are implemented in the app repositories;
+deployment and live inbox acceptance remain separate checks.
 
 | UI page | User action | API request |
 | --- | --- | --- |
@@ -41,6 +60,7 @@ Each email links to one of these paths below the configured base URL, with a
 | `/reset-password` | Enter a new password | `POST /v1/auth/password-reset/confirm` with `{token, newPassword}` |
 | `/set-password` | Enter the first password | `POST /v1/auth/password-setup/confirm` with `{token, newPassword}` |
 | `/accept-invitation` | Accept the privileged invitation and enter a password | `POST /v1/identity/invitations/accept` with `{token, password}` |
+| `/accept-staff-invitation` | Accept the staff relationship and enter a password | `POST /v1/workforce/invitations/accept` with `{token, password}` |
 
 Parse the fragment into memory, remove it immediately with `history.replaceState`,
 and never write the token to local/session storage, logs, analytics, error reports
@@ -99,13 +119,18 @@ redirect rejection, cancellation, malformed responses and safe errors.
 `TestIdentityResendJourneyAgainstPostgreSQL` exercises a real HTTP gateway and
 real local HTTP provider stub against migrated PostgreSQL: import without email,
 verification, first password, login, reset, import replay, uniform acceptance and
-failed-send revocation. The real Resend service/inbox and future UI remain
-unverified until the above enablement checklist can be performed.
+failed-send revocation. The real Resend service/inbox remains unverified until a controlled recipient
+completes the above enablement check.
 
-Workforce invitation delivery, Academy applicant links, enrollment notifications
-and the general notification worker are not wired by this increment. Do not
-enable those consumers with this four-template adapter or describe all platform
-email as complete. MIG-003 remains In Progress.
+The gateway now wires Workforce invitations to the shared Identity notification
+adapter. PostgreSQL/HTTP acceptance includes a real adapter with a synthetic
+provider, failed-send safety, invitation reissue, acceptance/replay, and Workforce
+lifecycle/access checks. Routing tests cover administrator/instructor/staff
+invitations, both app recovery origins, untrusted-origin fallback, applicant
+access, and enrollment links. These checks establish application behavior, not
+real inbox delivery. Paid-admission acceptance and admin notifications remain
+separate Priority 2 increments. Historical imports stay silent; MIG-003
+production cutover is not approved by this work.
 
 Provider contract: [Resend send email API](https://resend.com/docs/api-reference/emails/send-email)
 and [idempotency semantics](https://resend.com/docs/dashboard/emails/idempotency-keys).

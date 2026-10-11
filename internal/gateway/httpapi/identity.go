@@ -16,6 +16,7 @@ import (
 
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification"
 )
 
 const maximumIdentityRequestBytes = 16 * 1024
@@ -88,6 +89,7 @@ type IdentitySecurityTelemetry interface {
 }
 
 type IdentityAPI struct {
+	profiles          AccountProfileUseCases
 	logger            *slog.Logger
 	policy            *BrowserPolicy
 	sessions          *SessionMiddleware
@@ -136,10 +138,21 @@ func (api *IdentityAPI) Register(mux *http.ServeMux) error {
 		return ErrInvalidIdentityAPI
 	}
 	api.route(mux, "POST /v1/auth/login", http.MethodPost, http.HandlerFunc(api.login))
-	api.route(mux, "POST /v1/auth/refresh", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.refresh)))
-	api.route(mux, "POST /v1/auth/logout", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.logout)))
-	api.route(mux, "GET /v1/auth/me", http.MethodGet, api.sessions.Require(http.HandlerFunc(api.currentUser)))
-	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
+	api.route(mux, "POST /v1/auth/refresh", http.MethodPost, api.sessions.RequireSessionLifecycleMutation(http.HandlerFunc(api.refresh)))
+	api.route(mux, "POST /v1/auth/logout", http.MethodPost, api.sessions.RequireSessionLifecycleMutation(http.HandlerFunc(api.logout)))
+	if api.profiles != nil {
+		private := func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				next.ServeHTTP(w, r)
+			})
+		}
+		mux.Handle("GET /v1/auth/profile", private(api.sessions.Require(http.HandlerFunc(api.getAccountProfile))))
+		mux.Handle("PUT /v1/auth/profile", private(api.sessions.RequireMutation(http.HandlerFunc(api.replaceAccountProfile))))
+		mux.HandleFunc("/v1/auth/profile", methodNotAllowed(http.MethodGet, http.MethodPut))
+	}
+	api.route(mux, "GET /v1/auth/me", http.MethodGet, api.sessions.RequireSessionLifecycle(http.HandlerFunc(api.currentUser)))
+	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireSessionLifecycleMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
 	api.route(mux, "POST /v1/auth/password-reset/request", http.MethodPost, http.HandlerFunc(api.requestPasswordReset))
 	api.route(mux, "POST /v1/auth/password-reset/confirm", http.MethodPost, http.HandlerFunc(api.confirmPasswordReset))
 	api.route(mux, "POST /v1/auth/password-setup/request", http.MethodPost, http.HandlerFunc(api.requestPasswordSetup))
@@ -270,7 +283,7 @@ func (api *IdentityAPI) currentUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteSuccess(w, http.StatusOK, map[string]any{
-		"user": userResponse(result.User), "sessionId": string(result.SessionID),
+		"user": userResponse(result.User), "sessionId": string(result.SessionID), "mustChangePassword": result.MustChangePassword,
 	})
 }
 
@@ -332,7 +345,7 @@ func (api *IdentityAPI) requestPasswordReset(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if delivery != nil {
-		if err := api.delivery.DeliverPasswordReset(r.Context(), *delivery); err != nil {
+		if err := api.delivery.DeliverPasswordReset(notification.WithActionOrigin(r.Context(), r.Header.Get("Origin")), *delivery); err != nil {
 			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "password_reset", "error", err)...)
 		}
 	}
@@ -388,7 +401,7 @@ func (api *IdentityAPI) requestPasswordSetup(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if issued != nil {
-		if err := delivery.DeliverPasswordSetup(r.Context(), *issued); err != nil {
+		if err := delivery.DeliverPasswordSetup(notification.WithActionOrigin(r.Context(), r.Header.Get("Origin")), *issued); err != nil {
 			api.observeSecurity(r, identity.SecurityOperationPasswordSetupIssue, identity.SecurityReasonRequestAccepted, ErrIdentityDeliveryOffline)
 			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "password_setup")...)
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
@@ -440,7 +453,7 @@ func (api *IdentityAPI) requestEmailVerification(w http.ResponseWriter, r *http.
 		return
 	}
 	if delivery != nil {
-		if err := api.delivery.DeliverEmailVerification(r.Context(), *delivery); err != nil {
+		if err := api.delivery.DeliverEmailVerification(notification.WithActionOrigin(r.Context(), r.Header.Get("Origin")), *delivery); err != nil {
 			api.logger.Error("identity delivery failed", append(requestLogAttributes(r), "kind", "email_verification", "error", err)...)
 		}
 	}

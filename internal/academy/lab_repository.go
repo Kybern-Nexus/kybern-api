@@ -230,7 +230,7 @@ func (store *PostgreSQLLabStore) FindPublicLab(ctx context.Context, id BreakItLa
 	if err != nil {
 		return PublicLabDetail{}, mapAcademyReadError("find public lab", err)
 	}
-	rows, err := store.db.Query(ctx, `SELECT winner.id::text,winner.lab_id::text,winner.submission_id::text,winner.review_id::text,winner.selected_by_user_id::text,winner.citation,winner.selected_at,revision.proposed_fix,profile.first_name,profile.last_name FROM academy.lab_winners winner JOIN academy.lab_submissions submission ON submission.id=winner.submission_id JOIN academy.lab_submission_revisions revision ON revision.id=submission.current_revision_id JOIN academy.enrollments enrollment ON enrollment.id=submission.enrollment_id JOIN academy.application_profiles profile ON profile.application_id=enrollment.application_id WHERE winner.lab_id=$1::uuid ORDER BY winner.selected_at,winner.id`, id)
+	rows, err := store.db.Query(ctx, `SELECT winner.id::text,winner.lab_id::text,winner.submission_id::text,winner.review_id::text,winner.selected_by_user_id::text,winner.citation,winner.selected_at,revision.proposed_fix,COALESCE(profile.first_name,''),COALESCE(profile.last_name,'') FROM academy.lab_winners winner JOIN academy.lab_submissions submission ON submission.id=winner.submission_id JOIN academy.lab_submission_revisions revision ON revision.id=submission.current_revision_id JOIN academy.enrollments enrollment ON enrollment.id=submission.enrollment_id LEFT JOIN academy.application_profiles profile ON profile.application_id=enrollment.application_id WHERE winner.lab_id=$1::uuid ORDER BY winner.selected_at,winner.id`, id)
 	if err != nil {
 		return PublicLabDetail{}, mapAcademyReadError("list public lab winners", err)
 	}
@@ -346,7 +346,7 @@ func (store *PostgreSQLLabStore) ListLabSubmissions(ctx context.Context, lab Bre
 	if err := store.db.QueryRow(ctx, `SELECT COUNT(*) FROM academy.lab_submissions WHERE lab_id=$1::uuid`, lab).Scan(&total); err != nil {
 		return nil, 0, mapAcademyReadError("count lab submissions", err)
 	}
-	rows, err := store.db.Query(ctx, `SELECT submission.id::text,profile.first_name,profile.last_name FROM academy.lab_submissions submission JOIN academy.enrollments enrollment ON enrollment.id=submission.enrollment_id JOIN academy.application_profiles profile ON profile.application_id=enrollment.application_id WHERE submission.lab_id=$1::uuid ORDER BY submission.updated_at DESC,submission.id LIMIT $2 OFFSET $3`, lab, limit, offset)
+	rows, err := store.db.Query(ctx, `SELECT submission.id::text,COALESCE(profile.first_name,''),COALESCE(profile.last_name,'') FROM academy.lab_submissions submission JOIN academy.enrollments enrollment ON enrollment.id=submission.enrollment_id LEFT JOIN academy.application_profiles profile ON profile.application_id=enrollment.application_id WHERE submission.lab_id=$1::uuid ORDER BY submission.updated_at DESC,submission.id LIMIT $2 OFFSET $3`, lab, limit, offset)
 	if err != nil {
 		return nil, 0, mapAcademyReadError("list lab submissions", err)
 	}

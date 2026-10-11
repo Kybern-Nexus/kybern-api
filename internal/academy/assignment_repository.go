@@ -320,7 +320,7 @@ func (store *PostgreSQLAssignmentStore) ListAssignmentSubmissions(ctx context.Co
 	if err := store.db.QueryRow(ctx, `SELECT COUNT(*) FROM academy.assignment_submissions WHERE assignment_id=$1::uuid`, assignmentID).Scan(&total); err != nil {
 		return nil, 0, mapAcademyReadError("count assignment submissions", err)
 	}
-	rows, err := store.db.Query(ctx, `SELECT submission.id::text, profile.first_name, profile.last_name FROM academy.assignment_submissions submission JOIN academy.enrollments enrollment ON enrollment.id=submission.enrollment_id JOIN academy.application_profiles profile ON profile.application_id=enrollment.application_id WHERE submission.assignment_id=$1::uuid ORDER BY submission.updated_at DESC,submission.id LIMIT $2 OFFSET $3`, assignmentID, limit, offset)
+	rows, err := store.db.Query(ctx, `SELECT submission.id::text, COALESCE(profile.first_name,''), COALESCE(profile.last_name,'') FROM academy.assignment_submissions submission JOIN academy.enrollments enrollment ON enrollment.id=submission.enrollment_id LEFT JOIN academy.application_profiles profile ON profile.application_id=enrollment.application_id WHERE submission.assignment_id=$1::uuid ORDER BY submission.updated_at DESC,submission.id LIMIT $2 OFFSET $3`, assignmentID, limit, offset)
 	if err != nil {
 		return nil, 0, mapAcademyReadError("list assignment submissions", err)
 	}

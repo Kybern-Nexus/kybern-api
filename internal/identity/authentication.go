@@ -516,8 +516,9 @@ func (service *AuthenticationService) Logout(
 }
 
 type AuthenticatedPrincipal struct {
-	UserID    UserID
-	SessionID SessionID
+	UserID             UserID
+	SessionID          SessionID
+	MustChangePassword bool
 }
 
 func (service *AuthenticationService) VerifySession(
@@ -531,9 +532,12 @@ func (service *AuthenticationService) VerifySession(
 	if err != nil {
 		return AuthenticatedPrincipal{}, err
 	}
+	required, err := service.passwordChangeRequired(ctx, session.UserID)
+	if err != nil {
+		return AuthenticatedPrincipal{}, err
+	}
 	return AuthenticatedPrincipal{
-		UserID:    session.UserID,
-		SessionID: session.ID,
+		UserID: session.UserID, SessionID: session.ID, MustChangePassword: required,
 	}, nil
 }
 
@@ -576,15 +580,19 @@ func (service *AuthenticationService) VerifyBrowserMutation(
 			err,
 		)
 	}
+	required, err := service.passwordChangeRequired(ctx, session.UserID)
+	if err != nil {
+		return AuthenticatedPrincipal{}, err
+	}
 	return AuthenticatedPrincipal{
-		UserID:    session.UserID,
-		SessionID: session.ID,
+		UserID: session.UserID, SessionID: session.ID, MustChangePassword: required,
 	}, nil
 }
 
 type CurrentUserResult struct {
-	User      User
-	SessionID SessionID
+	User               User
+	SessionID          SessionID
+	MustChangePassword bool
 }
 
 func (service *AuthenticationService) CurrentUser(
@@ -612,7 +620,11 @@ func (service *AuthenticationService) CurrentUser(
 	if !user.CanAuthenticate() {
 		return CurrentUserResult{}, ErrInvalidSession
 	}
-	return CurrentUserResult{User: user, SessionID: session.ID}, nil
+	required, err := service.passwordChangeRequired(ctx, session.UserID)
+	if err != nil {
+		return CurrentUserResult{}, err
+	}
+	return CurrentUserResult{User: user, SessionID: session.ID, MustChangePassword: required}, nil
 }
 
 func (service *AuthenticationService) verifySession(
@@ -680,4 +692,17 @@ func (service *AuthenticationService) newID(kind string) (string, error) {
 		return "", fmt.Errorf("%w: invalid generated %s", ErrIdentityIDGenerationFailed, kind)
 	}
 	return id, nil
+}
+
+// passwordChangeRequired reads the durable credential policy on every authenticated
+// request. Accounts without a password credential retain their existing session flow.
+func (service *AuthenticationService) passwordChangeRequired(ctx context.Context, userID UserID) (bool, error) {
+	credential, err := service.store.FindActivePasswordCredential(ctx, userID)
+	if errors.Is(err, ErrCredentialNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: load credential policy: %w", ErrAuthenticationUnavailable, err)
+	}
+	return credential.MustChangeAtNextLogin, nil
 }

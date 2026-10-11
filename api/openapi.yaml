@@ -39,6 +39,8 @@ tags:
     description: Course-scoped assignment definitions, immutable submissions, grading, and feedback.
   - name: Academy Discussions
     description: Exact-course threads, replies, reactions, mentions, media metadata, and moderation.
+  - name: Admin Notifications
+    description: Personal permission-scoped operational inbox and persistent read state.
   - name: Academy Notifications
     description: Durable, preference-aware in-app activity for authenticated Academy users.
   - name: Applications
@@ -311,6 +313,205 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/qa/courses/{courseID}/enrollments:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Administration]
+      operationId: createDevelopmentQAEnrollment
+      summary: Create an isolated development QA enrollment fixture
+      description: Available only when APP_ENV=development and ACADEMY_QA_FIXTURES_ENABLED=true. Requires academy.enrollment.administer, an eligible existing user, a published course in an active qa- cohort, and capacity. Repeated requests return the existing enrollment. No charge, payment, or receipt is created. Admission state and reservation marker are explicitly QA fixtures, not evidence of settlement. Production does not register this route.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateQAEnrollmentRequest"
+      responses:
+        "200":
+          description: The test enrollment exists and is active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QAEnrollmentSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/cohorts:
+    get:
+      tags: [Academy Administration]
+      operationId: listAdminCohorts
+      summary: List administrator accessible cohorts across lifecycle states
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: A stable authorized page with a total count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohortListSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/cohorts/{cohortID}/courses:
+    parameters:
+      - $ref: "#/components/parameters/CohortID"
+    get:
+      tags: [Academy Administration]
+      operationId: listAdminCourses
+      summary: List administrator accessible courses across lifecycle states
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: A stable authorized page with a total count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseListSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/teaching/cohorts:
+    get:
+      tags: [Academy Administration]
+      operationId: listTeachingCohorts
+      summary: List actively assigned teaching cohorts across lifecycle states
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: A stable authorized page with a total count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohortListSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/teaching/cohorts/{cohortID}/courses:
+    parameters:
+      - $ref: "#/components/parameters/CohortID"
+    get:
+      tags: [Academy Administration]
+      operationId: listTeachingCourses
+      summary: List actively assigned teaching courses across lifecycle states
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: A stable authorized page with a total count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseListSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/cohorts/{cohortID}/schedule:
+    parameters:
+      - $ref: "#/components/parameters/CohortID"
+      - $ref: "#/components/parameters/CSRFToken"
+    put:
+      tags: [Academy Administration]
+      operationId: updateCohortSchedule
+      summary: Edit the schedule of a draft cohort before any courses exist
+      description: Requires academy.cohort.administer and expectedUpdatedAt. Rejects stale updates, non-draft cohorts, and cohorts with existing courses.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCohortScheduleRequest"
+      responses:
+        "200":
+          description: The cohort lifecycle transition completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohortSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/cohorts/{cohortID}/close-applications:
+    parameters:
+      - $ref: "#/components/parameters/CohortID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Administration]
+      operationId: closeCohortApplications
+      summary: Close cohort applications
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The cohort lifecycle transition completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohortSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/cohorts/{cohortID}/start:
+    parameters:
+      - $ref: "#/components/parameters/CohortID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Academy Administration]
+      operationId: startCohort
+      summary: Activate a cohort after applications have closed
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The cohort lifecycle transition completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CohortSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/cohorts/{cohortID}/open-applications:
     parameters:
       - $ref: "#/components/parameters/CohortID"
@@ -337,8 +538,30 @@ paths:
   /v1/academy/courses/{courseID}/curricula:
     parameters:
       - $ref: "#/components/parameters/CourseID"
-      - $ref: "#/components/parameters/CSRFToken"
+    get:
+      tags: [Academy Administration]
+      operationId: listCourseCurricula
+      summary: List curriculum versions newest first for reviewers or assigned instructors
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200":
+          description: Authorized curriculum versions with pagination metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurriculumListSuccess"
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
     post:
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
       tags: [Academy Administration]
       operationId: createCurriculumVersion
       summary: Create a blank draft or clone an approved source as a new draft
@@ -392,7 +615,8 @@ paths:
     get:
       tags: [Academy Administration]
       operationId: getCurriculumVersionContent
-      summary: Read curriculum weeks and materials for instructor editing or review
+      summary: Read curriculum weeks and materials for assigned instructors or reviewers
+      description: Requires curriculum-management permission and an active assignment to the exact course. Assigned instructors may read versions created by other instructors; editing remains restricted to the version owner. Curriculum reviewers may read non-draft versions.
       security:
         - sessionCookie: []
       responses:
@@ -795,6 +1019,70 @@ paths:
         "403": { $ref: "#/components/responses/BrowserMutationDenied" }
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/assignments/{assignmentID}/files:
+    post:
+      tags: [Academy]
+      operationId: uploadAssignmentFile
+      summary: Upload one private assignment document
+      description: Requires an active unlocked exact-course enrollment and an open assignment accepting files. Passed work cannot upload. The Gateway verifies actual content, computes SHA-256, and stores an immutable private object. The write-only receipt may only be submitted by this learner for this assignment. Supported files are PDF, PNG, JPEG, WebP, UTF-8 text (txt/md/csv/log), DOCX and ZIP. Maximum 50 MiB per file. No public object URLs or browser storage credentials.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/CSRFToken" }
+        - name: assignmentID
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/UUID" }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "Exactly one file, between 1 byte and 50 MiB." }
+      responses:
+        "201":
+          description: Private upload receipt; retain only in the current submission form.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssignmentUploadSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/assignment-submissions/{submissionID}/files/{fileID}:
+    get:
+      tags: [Academy]
+      operationId: readAssignmentFile
+      summary: Read a private document from a submitted revision
+      description: Only the submission owner with permitted active/completed enrollment, or an authorized manager assigned to the exact course (existing administration policy also applies), may read. File IDs are resolved inside this submission, including previous revisions. Every request is authorized; responses are private and never cached. Object keys are never returned. Browsers may preview PDFs, images and text after fetching the document; DOCX/ZIP are downloads.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: submissionID
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/UUID" }
+        - name: fileID
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/UUID" }
+      responses:
+        "200":
+          description: Private document bytes with attachment disposition, verified content type, and no-store cache policy.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/assignments/{assignmentID}/submissions:
@@ -1752,6 +2040,37 @@ paths:
           $ref: "#/components/responses/RateLimitExceeded"
         "503":
           $ref: "#/components/responses/IdentityUnavailable"
+  /v1/auth/profile:
+    get:
+      tags: [Authentication]
+      operationId: getAccountProfile
+      summary: Read the caller’s basic account profile
+      description: Active regular sessions only. Application-only sessions and required first-login password changes cannot access this profile. No email, role, application, or graduation records are changed. An absent profile has empty names and version zero.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Caller-owned account profile., content: { application/json: { schema: { $ref: "#/components/schemas/AccountProfileSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/IdentityUnavailable" }
+        "403": { description: Account or browser mutation policy denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "409": { description: Expected profile version differs from the saved version., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    put:
+      tags: [Authentication]
+      operationId: replaceAccountProfile
+      summary: Replace the caller’s basic account profile
+      description: Active regular sessions only. Application-only sessions and required first-login password changes cannot access this profile. No email, role, application, or graduation records are changed. An absent profile has empty names and version zero.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReplaceAccountProfileRequest" } } } }
+      responses:
+        "200": { description: Caller-owned account profile., content: { application/json: { schema: { $ref: "#/components/schemas/AccountProfileSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/IdentityUnavailable" }
+        "403": { description: Account or browser mutation policy denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "409": { description: Expected profile version differs from the saved version., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
   /v1/auth/me:
     get:
       tags: [Authentication]
@@ -2288,6 +2607,76 @@ paths:
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/notifications:
+    get:
+      tags: [Admin Notifications]
+      operationId: listAdminNotifications
+      summary: List current permission-scoped personal operational notifications
+      description: Requires admin.notification.read. Each notice also requires its current domain permission. History expires after 180 days; clients render fixed kinds and destinations.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: unreadOnly, in: query, schema: { type: boolean, default: false } }
+        - { name: category, in: query, schema: { type: string, enum: [academy, people, consulting] } }
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/AdminNotificationListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "403": { description: Current permission or browser mutation authorization denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "404": { description: Notification not available to the caller., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "500": { description: Notification service unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  /v1/admin/notifications/unread-count:
+    get:
+      tags: [Admin Notifications]
+      operationId: getAdminNotificationUnreadCount
+      summary: Count current permission-scoped unread notifications
+      description: Requires admin.notification.read. Each notice also requires its current domain permission. History expires after 180 days; clients render fixed kinds and destinations.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationUnreadCountSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "403": { description: Current permission or browser mutation authorization denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "404": { description: Notification not available to the caller., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "500": { description: Notification service unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  /v1/admin/notifications/{notificationID}/read:
+    post:
+      tags: [Admin Notifications]
+      operationId: markAdminNotificationRead
+      summary: Idempotently mark one personal operational notification read
+      description: Requires admin.notification.read. Each notice also requires its current domain permission. History expires after 180 days; clients render fixed kinds and destinations.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+        - { name: notificationID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/AdminNotificationSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "403": { description: Current permission or browser mutation authorization denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "404": { description: Notification not available to the caller., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "500": { description: Notification service unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  /v1/admin/notifications/read-all:
+    post:
+      tags: [Admin Notifications]
+      operationId: markAllAdminNotificationsRead
+      summary: Mark all currently accessible personal notifications read
+      description: Requires admin.notification.read. Each notice also requires its current domain permission. History expires after 180 days; clients render fixed kinds and destinations.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/NotificationReadAllSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "403": { description: Current permission or browser mutation authorization denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "404": { description: Notification not available to the caller., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "500": { description: Notification service unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
   /v1/academy/notifications:
     get:
       tags: [Academy Notifications]
@@ -2372,6 +2761,51 @@ paths:
         "403": { $ref: "#/components/responses/BrowserMutationDenied" }
         "409": { $ref: "#/components/responses/AcademyConflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/certificate:
+    parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Graduation]
+      operationId: getMyGraduationCertificate
+      summary: Read the caller's approved graduation certificate
+      description: Regular sessions only. Ownership is derived from the session. Returns 404 for unapproved or other learners' enrollments. Immutable graduation snapshots are independent of alumni publication and account profile changes. Existing approved graduations are supported without backfilling new awards.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Approved graduation certificate., content: { application/json: { schema: { $ref: "#/components/schemas/CertificateSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/certificate/pdf:
+    parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Graduation]
+      operationId: downloadMyGraduationCertificate
+      summary: Download the caller's certificate as a PDF
+      description: Private no-store download rendered from the same immutable snapshot as verification. No storage object or email is created. Regular session and enrollment ownership required.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Certificate PDF attachment., content: { application/pdf: { schema: { type: string, format: binary } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/certificates/{certificateID}/verify:
+    parameters: [{ name: certificateID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Graduation]
+      operationId: verifyGraduationCertificate
+      summary: Verify an approved certificate by its graduation ID
+      description: Public, no-store verification. Only certificate ID, graduate name, course and award date are disclosed. No email, account ID, enrollment ID, cohort, feedback or project data. Alumni unpublication does not revoke an award. No list or search endpoint is provided.
+      security: []
+      responses:
+        "200": { description: Verified certificate., content: { application/json: { schema: { $ref: "#/components/schemas/CertificateSuccess" } } } }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/enrollments/{enrollmentID}/capstone:
@@ -3313,6 +3747,72 @@ paths:
       parameters: [{ $ref: "#/components/parameters/CSRFToken" }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceVersionRequest" } } } }
       responses: { "200": { description: Revoked coarse application grant., content: { application/json: { schema: { $ref: "#/components/schemas/WorkforceApplicationAccessMutationSuccess" } } } }, "400": { $ref: "#/components/responses/InvalidRequest" }, "401": { $ref: "#/components/responses/AuthenticationRequired" }, "403": { $ref: "#/components/responses/WorkforceForbidden" }, "404": { $ref: "#/components/responses/WorkforceNotFound" }, "409": { $ref: "#/components/responses/WorkforceConflict" }, "415": { $ref: "#/components/responses/UnsupportedMediaType" }, "429": { $ref: "#/components/responses/RateLimitExceeded" }, "503": { $ref: "#/components/responses/WorkforceUnavailable" } }
+  /v1/admin/academy/instructors:
+    get:
+      operationId: listAdminInstructors
+      summary: List instructor identities and Academy access
+      description: Requires academy.instructor.administer. Private Identity email is exposed only in this administrator projection.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        "200":
+          description: Bounded instructor records.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminInstructorListSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/instructors/{userID}/assignments:
+    parameters:
+      - { name: userID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+    get:
+      operationId: listAdminInstructorAssignments
+      summary: List current and historical instructor assignments
+      description: Requires academy.instructor.administer. Private Identity email is exposed only in this administrator projection.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Bounded instructor records.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminInstructorAssignmentListSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/instructors/{userID}/changes:
+    parameters:
+      - { name: userID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+    post:
+      operationId: changeAdminInstructor
+      summary: Change instructor staffing or revoke Academy instructor access
+      description: Requires academy.instructor.administer; staffing additionally requires academy.course.administer. Lead removal requires replacement. Access revocation requires all non-archived leads to be replaced, revokes assistant assignments atomically, and retains archived lead history and unrelated roles. Self-revocation and targets with independent administrative teaching authority are rejected. Every change records actor and reason in the transactional outbox.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminInstructorChange" }
+      responses:
+        "204": { description: Change applied. }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -3791,6 +4291,60 @@ components:
           schema:
             $ref: "#/components/schemas/AcceptedSuccess"
   schemas:
+    AdminInstructor:
+      type: object
+      required: [userId, email, status, accessActive, assignments]
+      properties:
+        userId: { $ref: "#/components/schemas/UUID" }
+        email: { type: string, format: email }
+        status: { type: string, enum: [pending, active, suspended, deactivated] }
+        accessActive: { type: boolean }
+        assignments: { type: integer, minimum: 0 }
+    AdminInstructorAssignment:
+      type: object
+      required: [id, courseId, courseName, courseStatus, role, assignedAt, revokedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        courseName: { type: string }
+        courseStatus: { type: string }
+        role: { type: string, enum: [lead, assistant] }
+        assignedAt: { type: string, format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+    AdminInstructorChange:
+      type: object
+      additionalProperties: false
+      required: [operation, reason]
+      properties:
+        operation: { type: string, enum: [replace-lead, assign-assistant, remove-assignment, revoke-access] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        courseId: { $ref: "#/components/schemas/UUID" }
+        assignmentId: { $ref: "#/components/schemas/UUID" }
+        replacementUserId: { $ref: "#/components/schemas/UUID" }
+    AdminInstructorListSuccess:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AdminInstructor" } }
+        meta:
+          type: object
+          required: [total, limit, offset]
+          properties:
+            total: { type: integer }
+            limit: { type: integer }
+            offset: { type: integer }
+    AdminInstructorAssignmentListSuccess:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AdminInstructorAssignment" } }
+        meta:
+          type: object
+          required: [total, limit, offset]
+          properties:
+            total: { type: integer }
+            limit: { type: integer }
+            offset: { type: integer }
     UUID:
       type: string
       format: uuid
@@ -5471,6 +6025,12 @@ components:
         repositoryRequired: { type: boolean }
         filesAllowed: { type: boolean }
         maximumFiles: { type: integer, minimum: 0, maximum: 10 }
+    AssignmentUploadSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/AssignmentFileInput" }
     AssignmentFileInput:
       type: object
       additionalProperties: false
@@ -5829,6 +6389,27 @@ components:
         courseUpdates: { $ref: "#/components/schemas/NotificationChannelPreference" }
         coursework: { $ref: "#/components/schemas/NotificationChannelPreference" }
         discussions: { $ref: "#/components/schemas/NotificationChannelPreference" }
+    AdminNotification:
+      type: object
+      required: [id, category, kind, subjectId, createdAt, readAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        category: { type: string, enum: [academy, people, consulting] }
+        kind: { type: string, enum: [curriculum_submitted, session_rescheduled, session_cancelled, instructor_invitation_accepted, staff_status_changed, consulting_enquiry] }
+        subjectId: { $ref: "#/components/schemas/UUID" }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, "null"], format: date-time }
+    AdminNotificationSuccess:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/AdminNotification" }
+    AdminNotificationListSuccess:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AdminNotification" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
     NotificationSuccess:
       type: object
       additionalProperties: false
@@ -6057,6 +6638,20 @@ components:
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/Capstone" } }
         meta: { $ref: "#/components/schemas/PageMeta" }
+    GraduationCertificate:
+      type: object
+      additionalProperties: false
+      required: [id, graduateName, courseName, awardedAt]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        graduateName: { type: string }
+        courseName: { type: string }
+        awardedAt: { type: string, format: date-time }
+    CertificateSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/GraduationCertificate" } }
     GraduationSuccess:
       type: object
       additionalProperties: false
@@ -6134,6 +6729,41 @@ components:
             enrollments:
               type: array
               items: { $ref: "#/components/schemas/LearnerEnrollment" }
+    UpdateCohortScheduleRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, applicationsOpenAt, applicationsCloseAt, startsAt, endsAt]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        applicationsOpenAt: { type: string, format: date-time }
+        applicationsCloseAt: { type: string, format: date-time }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+    CreateQAEnrollmentRequest:
+      type: object
+      additionalProperties: false
+      required: [userId]
+      properties:
+        userId: { $ref: "#/components/schemas/UUID" }
+    QAEnrollmentSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [enrollment, qaFixture]
+          properties:
+            enrollment: { $ref: "#/components/schemas/Enrollment" }
+            qaFixture: { type: boolean, enum: [true] }
+    CurriculumListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/CurriculumVersion" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
     CohortListSuccess:
 
       type: object
@@ -6321,6 +6951,31 @@ components:
       minLength: 15
       maxLength: 1024
       writeOnly: true
+    AccountProfile:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, displayName, version, updatedAt]
+      properties:
+        firstName: { type: string, maxLength: 100 }
+        lastName: { type: string, maxLength: 100 }
+        displayName: { type: string, maxLength: 160 }
+        version: { type: integer, minimum: 0 }
+        updatedAt: { type: [string, "null"], format: date-time }
+    ReplaceAccountProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, displayName, expectedVersion]
+      properties:
+        firstName: { type: string, minLength: 1, maxLength: 100 }
+        lastName: { type: string, minLength: 1, maxLength: 100 }
+        displayName: { type: string, minLength: 1, maxLength: 160 }
+        expectedVersion: { type: integer, minimum: 0 }
+    AccountProfileSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/AccountProfile" }
     User:
       type: object
       additionalProperties: false
@@ -6453,13 +7108,16 @@ components:
     CurrentUserData:
       type: object
       additionalProperties: false
-      required: [user, sessionId]
+      required: [user, sessionId, mustChangePassword]
       properties:
         user:
           $ref: "#/components/schemas/User"
         sessionId:
           type: string
           format: uuid
+        mustChangePassword:
+          type: boolean
+          description: Server-owned temporary-password restriction. Replace the password before accessing protected product routes.
     Invitation:
       type: object
       additionalProperties: false

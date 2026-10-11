@@ -369,7 +369,12 @@ func (revision AssignmentSubmissionRevision) Validate() error {
 	if len(revision.Files) > MaximumAssignmentFiles {
 		return invalidField("assignment_files", "must not contain more than 10 files")
 	}
+	keys := make(map[string]bool, len(revision.Files))
 	for index, file := range revision.Files {
+		if keys[file.ObjectKey] {
+			return invalidField("assignment_files", "must not contain duplicate objects")
+		}
+		keys[file.ObjectKey] = true
 		if file.RevisionID != revision.ID || file.Position != index+1 {
 			return invalidField("assignment_files", "must be contiguous and belong to the revision")
 		}

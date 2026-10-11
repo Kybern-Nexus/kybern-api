@@ -404,7 +404,9 @@ uses four stable, least-privilege Identity permission keys:
 - `academy.course.administer` controls course creation, instructor assignment,
   lead replacement, publication, and archive;
 - `academy.curriculum.manage` permits an actively assigned instructor to create,
-  clone, submit, and resubmit only that course's curriculum; and
+  clone, submit, and resubmit only that course's curriculum. Active course
+  instructors can read versions created by other instructors; content replacement
+  remains restricted to the creator of an editable version; and
 - `academy.curriculum.review` permits an administrator to request changes or
   approve submitted curriculum, subject to author/reviewer separation.
 
@@ -437,9 +439,10 @@ ten ordered file metadata records. Pending and failed work may be resubmitted
 before the deadline, up to twenty revisions; passed work is terminal. Backing
 object keys must be learner-prefixed and path-safe, but are never returned by
 the HTTP API or written to logs/events. ACY-004 records only the business
-metadata and checksum. Upload/download authorization and short-lived S3 URLs
-remain the Platform media boundary scheduled in OPS-006, so local Academy tests
-do not depend on AWS.
+metadata and checksum. Upload/download authorization now uses the private Gateway workflow and Platform
+S3 adapter described in [`assignment-media.md`](assignment-media.md). Assignment
+acceptance uses a synthetic S3 server; deployment policies and orphan cleanup
+remain OPS-006. Actual production AWS storage is not required for local tests.
 
 Each grade is an immutable revision tied to the submission's current revision.
 The server and database derive `passed` or `failed` from score and the assignment
@@ -663,6 +666,29 @@ remains the financial source of truth, and Identity remains the user source of
 truth; a future cross-domain Admin projection must compose those modules through
 their application ports or events rather than querying their tables from
 Academy.
+
+### Instructor administration
+
+`academy.instructor.administer` authorizes the private admin directory and
+instructor-access removal. Migration 47 grants it to `platform.admin` only.
+The directory exposes Identity email and status only to this explicit permission;
+it includes identities with instructor-role history, not unaccepted invitations.
+Staffing mutations additionally require `academy.course.administer`.
+
+The admin gateway exposes a paginated instructor directory, paginated assignment
+history, and a reason-bearing change operation. Lead replacement and assistant
+assignment delegate to existing Academy domain operations. Assistant removal is
+an audited revocation. Non-archived leads must be replaced before instructor
+access is revoked. Revocation also ends assistant assignments and pending
+instructor invitations in the same transaction. Historical coursework, archived
+lead records, student roles, and unrelated Identity roles are retained. An
+identity with independent administrative teaching authority is rejected rather
+than presenting a misleading successful removal. Self-removal is rejected.
+
+The instructor-admin orchestration records actor, subject, operation, and reason
+in the transactional outbox. Existing sessions do not gain new access: each
+protected operation continues to check current Identity permissions. Removing
+instructor access is not Identity account deletion or staff-employment termination.
 
 ## Historical enrollment causation (MIG-003 building block)
 

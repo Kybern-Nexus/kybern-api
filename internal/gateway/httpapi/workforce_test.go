@@ -229,7 +229,12 @@ func newWorkforceTestMux(t *testing.T, useCases WorkforceUseCases, delivery Work
 	return mux, logs
 }
 
-type workforceDeliveryStub struct{ calls int }
+type workforceDeliveryStub struct {
+	calls    int
+	readyErr error
+}
+
+func (delivery *workforceDeliveryStub) Ready(context.Context) error { return delivery.readyErr }
 
 func (delivery *workforceDeliveryStub) DeliverInvitation(context.Context, identity.CreatedInvitation) error {
 	delivery.calls++
@@ -237,14 +242,16 @@ func (delivery *workforceDeliveryStub) DeliverInvitation(context.Context, identi
 }
 
 type workforceUseCasesStub struct {
-	invitation workforceaccess.StaffInvitation
-	page       workforce.MemberPage
-	readInput  workforceaccess.ReadMembersInput
-	member     workforce.Member
-	memberErr  error
+	inviteCalls int
+	invitation  workforceaccess.StaffInvitation
+	page        workforce.MemberPage
+	readInput   workforceaccess.ReadMembersInput
+	member      workforce.Member
+	memberErr   error
 }
 
 func (stub *workforceUseCasesStub) InviteStaff(context.Context, workforceaccess.InviteStaffInput) (workforceaccess.StaffInvitation, error) {
+	stub.inviteCalls++
 	return stub.invitation, nil
 }
 func (stub *workforceUseCasesStub) AcceptStaffInvitation(context.Context, workforceaccess.AcceptStaffInvitationInput) (workforceaccess.AcceptedStaffInvitation, error) {
@@ -283,4 +290,15 @@ func (stub *workforceUseCasesStub) ListApplicationAccess(context.Context, workfo
 }
 func (stub *workforceUseCasesStub) RevokeApplicationAccess(context.Context, workforceaccess.RevokeApplicationAccessInput) (identity.StaffApplicationAccessResult, error) {
 	return identity.StaffApplicationAccessResult{}, nil
+}
+
+func TestWorkforceInvitationReadinessPrecedesIssuance(t *testing.T) {
+	stub := &workforceUseCasesStub{}
+	delivery := &workforceDeliveryStub{readyErr: errors.New("delivery offline")}
+	handler, _ := newWorkforceTestMux(t, stub, delivery)
+	cookie := &http.Cookie{Name: DefaultLocalSessionCookieName, Value: testSessionSecret}
+	response := serveWorkforceRequest(handler, http.MethodPost, "/v1/admin/workforce/invitations", `{"email":"staff@example.test","relationship":"employee"}`, cookie, true)
+	if response.Code != http.StatusServiceUnavailable || stub.inviteCalls != 0 || delivery.calls != 0 {
+		t.Fatal("offline staff delivery issued an invitation")
+	}
 }

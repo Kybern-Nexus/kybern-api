@@ -28,6 +28,7 @@ const (
 )
 
 type Config struct {
+	AcademyQAFixturesEnabled         bool
 	Environment                      string
 	HTTPPort                         int
 	ShutdownTimeout                  time.Duration
@@ -50,6 +51,13 @@ type Config struct {
 
 func Load() (Config, error) {
 	environment := stringFromEnv("APP_ENV", defaultEnvironment)
+	qaFixtures, err := boolFromEnv("ACADEMY_QA_FIXTURES_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
+	if qaFixtures && environment != "development" {
+		return Config{}, fmt.Errorf("ACADEMY_QA_FIXTURES_ENABLED is restricted to development")
+	}
 	httpPort, err := intFromEnv("HTTP_PORT", defaultHTTPPort)
 	if err != nil {
 		return Config{}, err
@@ -150,6 +158,7 @@ func Load() (Config, error) {
 	}
 
 	return Config{
+		AcademyQAFixturesEnabled:         qaFixtures,
 		Environment:                      environment,
 		HTTPPort:                         httpPort,
 		ShutdownTimeout:                  shutdownTimeout,

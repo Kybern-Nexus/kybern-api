@@ -15,6 +15,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/instructoradmin"
 )
 
 const (
@@ -173,28 +174,33 @@ type ReportingUseCases interface {
 }
 
 type AcademyAPI struct {
-	logger         *slog.Logger
-	sessions       *SessionMiddleware
-	admin          AcademyAdministrationUseCases
-	applications   AcademyApplicationUseCases
-	catalog        AcademyCatalogUseCases
-	checkout       EnrollmentCheckoutUseCases
-	billingSummary EnrollmentBillingUseCases
-	curriculum     CurriculumContentUseCases
-	classSessions  ClassSessionUseCases
-	attendance     AttendanceUseCases
-	assignments    AssignmentUseCases
-	labs           LabUseCases
-	discussions    DiscussionUseCases
-	notifications  NotificationUseCases
-	policy         *BrowserPolicy
-	access         ApplicantAccessUseCases
-	delivery       ApplicantAccessDelivery
-	manualPayments ManualPaymentUseCases
-	discipline     DisciplineUseCases
-	capstones      CapstoneUseCases
-	reporting      ReportingUseCases
-	clock          func() time.Time
+	instructors     *instructoradmin.Service
+	qaFixtures      AcademyQAFixtureUseCases
+	workspace       AcademyWorkspaceUseCases
+	logger          *slog.Logger
+	sessions        *SessionMiddleware
+	admin           AcademyAdministrationUseCases
+	applications    AcademyApplicationUseCases
+	catalog         AcademyCatalogUseCases
+	checkout        EnrollmentCheckoutUseCases
+	billingSummary  EnrollmentBillingUseCases
+	curriculum      CurriculumContentUseCases
+	classSessions   ClassSessionUseCases
+	attendance      AttendanceUseCases
+	assignments     AssignmentUseCases
+	assignmentMedia AssignmentMediaUseCases
+	labs            LabUseCases
+	discussions     DiscussionUseCases
+	notifications   NotificationUseCases
+	policy          *BrowserPolicy
+	access          ApplicantAccessUseCases
+	delivery        ApplicantAccessDelivery
+	manualPayments  ManualPaymentUseCases
+	discipline      DisciplineUseCases
+	capstones       CapstoneUseCases
+	certificates    CertificateUseCases
+	reporting       ReportingUseCases
+	clock           func() time.Time
 }
 
 func (api *AcademyAPI) ConfigureEnrollmentBilling(service EnrollmentBillingUseCases) error {
@@ -313,6 +319,8 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		return ErrInvalidAcademyAPI
 	}
 	api.route(mux, "GET /v1/academy/cohorts", http.MethodGet, http.HandlerFunc(api.listCohorts), false)
+	api.registerWorkspace(mux)
+	api.registerInstructorAdministration(mux)
 	api.route(mux, "GET /v1/academy/cohorts/{cohortID}/courses", http.MethodGet, http.HandlerFunc(api.listCourses), false)
 	api.route(mux, "POST /v1/academy/cohorts", http.MethodPost, http.HandlerFunc(api.createCohort), true)
 	api.route(mux, "POST /v1/academy/cohorts/{cohortID}/courses", http.MethodPost, http.HandlerFunc(api.createCourse), true)
@@ -338,6 +346,10 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "POST /v1/academy/sessions/{sessionID}/join", http.HandlerFunc(api.joinClassSession), true)
 		api.curriculumRoute(mux, "GET /v1/academy/sessions/{sessionID}/attendance", http.HandlerFunc(api.listSessionAttendance), false)
 		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/attendance/me", http.HandlerFunc(api.getAttendanceHistory), false)
+	}
+	if api.assignmentMedia != nil {
+		api.curriculumRoute(mux, "POST /v1/academy/assignments/{assignmentID}/files", http.HandlerFunc(api.uploadAssignmentFile), true)
+		api.curriculumRoute(mux, "GET /v1/academy/assignment-submissions/{submissionID}/files/{fileID}", http.HandlerFunc(api.openAssignmentFile), false)
 	}
 	if api.assignments != nil {
 		api.curriculumRoute(mux, "POST /v1/academy/courses/{courseID}/weeks/{weekID}/assignments", http.HandlerFunc(api.createAssignment), true)
@@ -391,6 +403,14 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.route(mux, "POST /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions", http.MethodPost, http.HandlerFunc(api.issueDisciplinaryAction), true)
 		api.route(mux, "POST /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions/{actionID}/resolve", http.MethodPost, http.HandlerFunc(api.resolveDisciplinaryAction), true)
 		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/disciplinary-actions", http.HandlerFunc(api.listDisciplinaryActions), false)
+	}
+	if api.certificates != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/certificate", http.HandlerFunc(api.getMyCertificate), false)
+		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/certificate/pdf", http.HandlerFunc(api.downloadCertificate), false)
+		api.route(mux, "GET /v1/academy/certificates/{certificateID}/verify", http.MethodGet, http.HandlerFunc(api.verifyCertificate), false)
+		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/certificate", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/certificate/pdf", methodNotAllowed(http.MethodGet))
+		mux.HandleFunc("/v1/academy/certificates/{certificateID}/verify", methodNotAllowed(http.MethodGet))
 	}
 	if api.capstones != nil {
 		api.route(mux, "GET /v1/academy/alumni", http.MethodGet, http.HandlerFunc(api.listPublicAlumni), false)
@@ -492,6 +512,10 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/join", methodNotAllowed(http.MethodPost))
 		mux.HandleFunc("/v1/academy/sessions/{sessionID}/attendance", methodNotAllowed(http.MethodGet))
 		mux.HandleFunc("/v1/academy/courses/{courseID}/attendance/me", methodNotAllowed(http.MethodGet))
+	}
+	if api.assignmentMedia != nil {
+		mux.HandleFunc("/v1/academy/assignments/{assignmentID}/files", methodNotAllowed(http.MethodPost))
+		mux.HandleFunc("/v1/academy/assignment-submissions/{submissionID}/files/{fileID}", methodNotAllowed(http.MethodGet))
 	}
 	if api.assignments != nil {
 		mux.HandleFunc("/v1/academy/courses/{courseID}/weeks/{weekID}/assignments", methodNotAllowed(http.MethodPost))
@@ -2371,7 +2395,7 @@ func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operat
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
 		WriteError(w, http.StatusBadRequest, APIError{Code: "INVALID_EMAIL_VERIFICATION", Message: "The email verification is invalid or expired."})
-	case errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrEnrollmentNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound), errors.Is(err, academy.ErrDisciplinaryActionNotFound), errors.Is(err, academy.ErrCapstoneNotFound), errors.Is(err, academy.ErrAlumniProfileNotFound):
+	case errors.Is(err, academy.ErrInstructorAssignmentNotFound), errors.Is(err, academy.ErrCohortNotFound), errors.Is(err, academy.ErrCourseNotFound), errors.Is(err, academy.ErrCurriculumVersionNotFound), errors.Is(err, academy.ErrCurriculumWeekNotFound), errors.Is(err, academy.ErrApplicationNotFound), errors.Is(err, academy.ErrEnrollmentNotFound), errors.Is(err, academy.ErrClassSessionNotFound), errors.Is(err, academy.ErrAssignmentNotFound), errors.Is(err, academy.ErrAssignmentSubmissionNotFound), errors.Is(err, academy.ErrLabNotFound), errors.Is(err, academy.ErrLabSubmissionNotFound), errors.Is(err, academy.ErrDiscussionNotFound), errors.Is(err, academy.ErrNotificationNotFound), errors.Is(err, academy.ErrDisciplinaryActionNotFound), errors.Is(err, academy.ErrCapstoneNotFound), errors.Is(err, academy.ErrAlumniProfileNotFound):
 		WriteError(w, http.StatusNotFound, APIError{Code: "ACADEMY_NOT_FOUND", Message: "The requested Academy resource was not found."})
 	case errors.Is(err, academy.ErrAdministrationForbidden), errors.Is(err, academy.ErrCurriculumContentForbidden), errors.Is(err, academy.ErrClassSessionForbidden), errors.Is(err, academy.ErrAttendanceForbidden), errors.Is(err, academy.ErrAssignmentForbidden), errors.Is(err, academy.ErrLabForbidden), errors.Is(err, academy.ErrDiscussionForbidden), errors.Is(err, academy.ErrDisciplineForbidden), errors.Is(err, academy.ErrCapstoneForbidden), errors.Is(err, academy.ErrReportingForbidden), errors.Is(err, academy.ErrApplicationEnrollmentForbidden), errors.Is(err, academy.ErrApplicantOwnershipRequired), errors.Is(err, academy.ErrApplicantNotEligible), errors.Is(err, enrollmentcheckout.ErrForbidden), errors.Is(err, enrollmentbilling.ErrForbidden), errors.Is(err, billing.ErrManualPaymentForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "ACADEMY_FORBIDDEN", Message: "You are not permitted to perform this operation."})
@@ -2550,8 +2574,7 @@ func assignmentSubmissionResponse(value academy.AssignmentSubmission, manager bo
 	for _, revision := range value.Revisions {
 		files := make([]any, 0, len(revision.Files))
 		for _, file := range revision.Files {
-			// ObjectKey deliberately stays server-side. OPS-006 will exchange it for
-			// an ownership-checked short-lived download URL.
+			// ObjectKey stays server-side. Private reads use the authorized file endpoint.
 			files = append(files, map[string]any{
 				"id": file.ID, "position": file.Position, "filename": file.Filename,
 				"contentType": file.ContentType, "sizeBytes": file.SizeBytes,

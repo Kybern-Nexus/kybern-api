@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
+	"github.com/Kybern-Nexus/kybern-api/internal/admin"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing/paystack"
 	"github.com/Kybern-Nexus/kybern-api/internal/consulting"
@@ -20,13 +21,16 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/publiccache"
 	"github.com/Kybern-Nexus/kybern-api/internal/gateway/ratelimit"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/adminnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentbilling"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentcheckout"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/identitynotification"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/instructoradmin"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/media"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification/resend"
 	platformredis "github.com/Kybern-Nexus/kybern-api/internal/platform/redis"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/telemetry"
@@ -143,6 +147,15 @@ func main() {
 		logger.Error("Identity HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
+	profileService, err := identity.NewAccountProfileService(db)
+	if err != nil {
+		logger.Error("Account profile startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err = identityAPI.ConfigureAccountProfiles(profileService); err != nil {
+		logger.Error("Account profile API startup failed", "error", err)
+		os.Exit(1)
+	}
 	if !emailEnabled {
 		logger.Warn("Identity one-time-secret delivery disabled", "reason", "explicit email configuration is not enabled")
 	}
@@ -210,6 +223,17 @@ func main() {
 		logger.Error("Academy authorization startup failed", "error", err)
 		os.Exit(1)
 	}
+	adminInbox, err := admin.NewService(db, adminnotification.Authorizer{Identity: authorization})
+	if err != nil {
+		logger.Error("Admin notifications startup failed", "error", err)
+		os.Exit(1)
+	}
+	adminInboxAPI, err := httpapi.NewAdminNotificationsAPI(logger, sessionMiddleware, adminInbox)
+	if err != nil {
+		logger.Error("Admin notification API startup failed", "error", err)
+		os.Exit(1)
+	}
+	serverOptions = append(serverOptions, httpapi.WithAdminNotificationsAPI(adminInboxAPI))
 	contentService, err := content.NewPostgreSQLService(db, gatewayContentAuthorizer{authorization: authorization})
 	if err != nil {
 		logger.Error("Content service startup failed", "error", err)
@@ -268,12 +292,14 @@ func main() {
 		logger.Error("Workforce access startup failed", "error", err)
 		os.Exit(1)
 	}
-	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, nil, telemetryRuntime)
+	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, identityDelivery, telemetryRuntime)
 	if err != nil {
 		logger.Error("Workforce HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
-	logger.Warn("Workforce invitation delivery disabled", "reason", "a notification adapter is not configured")
+	if !emailEnabled {
+		logger.Warn("Workforce invitation delivery disabled", "reason", "explicit email configuration is not enabled")
+	}
 	serverOptions = append(serverOptions, httpapi.WithWorkforceAPI(workforceAPI))
 	academyIdentity := gatewayAcademyIdentity{
 		users: identity.NewUserRepository(db), authorization: authorization,
@@ -297,6 +323,23 @@ func main() {
 		os.Exit(1)
 	}
 	manualPayments, err := billing.NewManualPaymentService(db, gatewayBillingAuthorizer{authorization: authorization})
+	academyAPI.ConfigureInstructors(instructoradmin.New(db))
+	if err := academyAPI.ConfigureWorkspace(academyAdministration); err != nil {
+		logger.Error("Academy workspace HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
+	if cfg.AcademyQAFixturesEnabled {
+		fixtures, err := academy.NewDevelopmentEnrollmentFixtures(db, academyIdentity)
+		if err != nil {
+			logger.Error("QA enrollment fixtures startup failed", "error", err)
+			os.Exit(1)
+		}
+		if err := academyAPI.ConfigureDevelopmentFixtures(fixtures); err != nil {
+			logger.Error("QA enrollment fixtures HTTP startup failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Warn("Development QA enrollment fixtures enabled", "cohort_code_prefix", "qa-")
+	}
 	if err != nil {
 		logger.Error("Manual payment startup failed", "error", err)
 		os.Exit(1)
@@ -346,6 +389,13 @@ func main() {
 		logger.Error("Academy assignment startup failed", "error", err)
 		os.Exit(1)
 	}
+	mediaStorage, err := media.LoadS3(startupCtx, cfg.Environment)
+	if err != nil {
+		logger.Error("Private media configuration failed", "error", err)
+		os.Exit(1)
+	}
+	academyAssignments.ConfigureMedia(mediaStorage)
+	academyAPI.ConfigureAssignmentMedia(academyAssignments)
 	if err := academyAPI.ConfigureAssignments(academyAssignments); err != nil {
 		logger.Error("Academy assignment HTTP startup failed", "error", err)
 		os.Exit(1)
@@ -393,6 +443,10 @@ func main() {
 	}
 	if err := academyAPI.ConfigureCapstones(academyCapstones); err != nil {
 		logger.Error("Academy capstone HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureCertificates(academy.NewCertificateService(academy.NewPostgreSQLCapstoneStore(db))); err != nil {
+		logger.Error("Academy certificate HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
 	academyReporting, err := academy.NewPostgreSQLReportingService(db, academyIdentity)

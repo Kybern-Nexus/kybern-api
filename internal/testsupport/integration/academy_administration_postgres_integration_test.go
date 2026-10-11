@@ -102,6 +102,7 @@ func TestAcademyAdministrationAgainstPostgreSQL(t *testing.T) {
 	assertDeniedAcademyAdministration(t, ctx, store, authorization, base)
 	course, lead := createAcademyIntegrationCourse(t, ctx, service, clock, cohort)
 	assignAcademyIntegrationAssistant(t, ctx, service, clock, course)
+	assertWorkspaceDiscovery(t, ctx, service, store, clock, cohort, course)
 	version := exerciseAcademyCurriculumReview(
 		t, ctx, service, contentService, clock, course, lead,
 	)
@@ -128,6 +129,38 @@ func TestAcademyAdministrationAgainstPostgreSQL(t *testing.T) {
 		t, ctx, store, cohort, course, clone,
 	)
 	assertAcademyAdministrationEvents(t, ctx, pool, cohort, course, clone)
+}
+
+func assertWorkspaceDiscovery(t *testing.T, ctx context.Context, service *academy.AdministrationService, store *academy.PostgreSQLAdministrationStore, clock *mutableAcademyClock, cohort academy.Cohort, course academy.Course) {
+	t.Helper()
+	adminPage, err := service.WorkspaceCohorts(ctx, academy.UserID(academyAdminUserID), false, 1, 0)
+	if err != nil || adminPage.Total != 1 || len(adminPage.Items) != 1 || adminPage.Items[0].Status != academy.CohortStatusDraft {
+		t.Fatalf("draft admin discovery=%+v err=%v", adminPage, err)
+	}
+	for _, user := range []identity.UserID{academyLeadUserID, academyAssistantUserID} {
+		page, err := service.WorkspaceCourses(ctx, academy.UserID(user), cohort.ID, true, 1, 0)
+		if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != course.ID {
+			t.Fatalf("assigned discovery %s=%+v err=%v", user, page, err)
+		}
+		page, err = service.WorkspaceCourses(ctx, academy.UserID(user), cohort.ID, true, 1, 1)
+		if err != nil || page.Total != 1 || len(page.Items) != 0 {
+			t.Fatalf("offset page=%+v err=%v", page, err)
+		}
+	}
+	other := academy.UserID(academyReplacementUserID)
+	page, err := service.WorkspaceCourses(ctx, other, cohort.ID, true, 20, 0)
+	if err != nil || page.Total != 0 {
+		t.Fatalf("unassigned discovery=%+v err=%v", page, err)
+	}
+	future := academy.UserID(academyAssistantUserID)
+	page, err = store.ListWorkspaceCourses(ctx, cohort.ID, &future, 20, 0, cohort.CreatedAt)
+	if err != nil || page.Total != 0 {
+		t.Fatalf("future assignment discovery=%+v err=%v", page, err)
+	}
+	public, err := store.ListPublicCohorts(ctx, 20, 0, clock.Now())
+	if err != nil || public.Total != 0 {
+		t.Fatalf("public draft exposure=%+v err=%v", public, err)
+	}
 }
 
 func setupAcademyAdministrationIdentity(

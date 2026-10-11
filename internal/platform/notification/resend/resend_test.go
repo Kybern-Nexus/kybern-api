@@ -66,7 +66,7 @@ func TestConfiguration(t *testing.T) {
 		})
 	}
 	for _, env := range []string{"development", "test", "production"} {
-		values := map[string]string{"APP_ENV": env, "IDENTITY_EMAIL_ENABLED": "true", "RESEND_API_KEY": c.APIKey, "IDENTITY_EMAIL_FROM": c.From, "IDENTITY_EMAIL_ACTION_BASE_URL": "http://localhost:3000"}
+		values := map[string]string{"APP_ENV": env, "IDENTITY_EMAIL_ENABLED": "true", "RESEND_API_KEY": c.APIKey, "IDENTITY_EMAIL_FROM": c.From, "IDENTITY_EMAIL_ACTION_BASE_URL": "http://localhost:3000", "IDENTITY_EMAIL_ADMIN_BASE_URL": "http://localhost:3001", "IDENTITY_EMAIL_ACADEMY_BASE_URL": "http://localhost:3000"}
 		_, on, err := Load(func(k string) string { return values[k] })
 		if env == "production" {
 			if err == nil || on {
@@ -273,7 +273,7 @@ func TestSendFailureBoundsAndNoRedirect(t *testing.T) {
 	if sender.Send(t.Context(), testMessage(t, "identity.email_verification.v1")) != notification.ErrDeliveryUnavailable {
 		t.Fatal("ignored concurrency bound")
 	}
-	for _, kind := range []string{"workforce.invitation.v1", "academy.enrollment.v1"} {
+	for _, kind := range []string{"workforce.unsupported.v1", "academy.enrollment.v1"} {
 		if sender.Send(t.Context(), testMessage(t, kind)) != notification.ErrInvalidMessage {
 			t.Fatal("accepted unsupported template")
 		}

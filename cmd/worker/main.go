@@ -13,6 +13,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/consulting"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/adminnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/consultingnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/enrollmentnotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/installmentbilling"
@@ -196,6 +197,14 @@ func registerHandlers(
 	if err != nil {
 		return fmt.Errorf("create Academy notification projection handler: %w", err)
 	}
+	adminProjection, err := adminnotification.NewHandler(db)
+	if err != nil {
+		return err
+	}
+	adminTypes := map[string]bool{}
+	for _, kind := range adminnotification.EventTypes {
+		adminTypes[kind] = true
+	}
 	for _, eventType := range academy.NotificationEventTypes {
 		if eventType == academy.AcademyEnrollmentActivatedEventType && dependencies.sender == nil {
 			// One outbox row currently has one completion state. Keep activation
@@ -211,6 +220,10 @@ func registerHandlers(
 			}
 			eventHandler = sequentialHandlers{projection, deliveryHandler}
 		}
+		if adminTypes[eventType] {
+			eventHandler = sequentialHandlers{eventHandler, adminProjection}
+			delete(adminTypes, eventType)
+		}
 		if err := registry.Register(eventType, eventHandler); err != nil {
 			return fmt.Errorf("register Academy notification handler for %s: %w", eventType, err)
 		}
@@ -225,8 +238,16 @@ func registerHandlers(
 		if err != nil {
 			return fmt.Errorf("create Consulting notification handler: %w", err)
 		}
-		if err := registry.Register(consulting.LeadCreatedEventType, handler); err != nil {
+		if err := registry.Register(consulting.LeadCreatedEventType, sequentialHandlers{adminProjection, handler}); err != nil {
 			return fmt.Errorf("register Consulting notification handler: %w", err)
+		}
+	}
+	if dependencies.consultingRecipient != "" {
+		delete(adminTypes, consulting.LeadCreatedEventType)
+	}
+	for eventType := range adminTypes {
+		if err := registry.Register(eventType, adminProjection); err != nil {
+			return err
 		}
 	}
 	return nil

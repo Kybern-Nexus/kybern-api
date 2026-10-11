@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Kybern-Nexus/kybern-api/internal/testsupport/mediastore"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -67,14 +69,15 @@ func TestAcademyAssignmentsAgainstPostgreSQL(t *testing.T) {
 	service, err := academy.NewAssignmentService(
 		academy.NewPostgreSQLAssignmentStore(pool), identityAcademyAuthorizer{service: authorization},
 		&sequenceAcademyIDs{ids: []string{
-			assignmentDefinitionID, assignmentSubmissionID, assignmentRevisionOneID, assignmentFileOneID,
-			assignmentGradeOneID, assignmentUnusedSubmissionID, assignmentRevisionTwoID, assignmentFileTwoID,
+			assignmentDefinitionID, "ad000000-0000-4000-8000-00000000000d", assignmentSubmissionID, assignmentRevisionOneID, assignmentFileOneID,
+			assignmentGradeOneID, "ae000000-0000-4000-8000-00000000000e", assignmentUnusedSubmissionID, assignmentRevisionTwoID, assignmentFileTwoID,
 			assignmentGradeTwoID, assignmentGradeCorrectionID,
 		}}, clock,
 	)
 	if err != nil {
 		t.Fatalf("construct assignment service: %v", err)
 	}
+	service.ConfigureMedia(mediastore.New(t))
 	opensAt := cohort.StartsAt.Add(24 * time.Hour)
 	created, err := service.Create(ctx, academy.CreateAssignmentInput{
 		ActorID: academy.UserID(academyLeadUserID), CourseID: course.ID,
@@ -86,10 +89,14 @@ func TestAcademyAssignmentsAgainstPostgreSQL(t *testing.T) {
 	}
 
 	clock.now = opensAt.Add(time.Minute)
+	uploadedOne, err := service.UploadFile(ctx, academy.UserID(assignmentLearnerUserID), created.Assignment.ID, "evidence-one.pdf", strings.NewReader("%PDF-1.7\nSynthetic evidence one\n%%EOF"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	first, err := service.Submit(ctx, academy.SubmitAssignmentInput{
 		ActorID: academy.UserID(assignmentLearnerUserID), AssignmentID: created.Assignment.ID,
 		RepositoryURL: "https://github.com/example/secure-service", Comment: "First attempt",
-		Files: []academy.AssignmentFileDraft{{ObjectKey: "assignments/" + string(assignmentLearnerUserID) + "/evidence-one.pdf", Filename: "evidence-one.pdf", ContentType: "application/pdf", SizeBytes: 1024, SHA256: strings.Repeat("a", 64)}},
+		Files: []academy.AssignmentFileDraft{uploadedOne},
 	})
 	if err != nil || !first.Created || first.Submission.RevisionCount != 1 {
 		t.Fatalf("first submission = %+v, %v", first, err)
@@ -105,15 +112,38 @@ func TestAcademyAssignmentsAgainstPostgreSQL(t *testing.T) {
 	}
 
 	clock.Advance(time.Minute)
+	uploadedTwo, err := service.UploadFile(ctx, academy.UserID(assignmentLearnerUserID), created.Assignment.ID, "evidence-two.pdf", strings.NewReader("%PDF-1.7\nSynthetic evidence two\n%%EOF"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := service.Submit(ctx, academy.SubmitAssignmentInput{
 		ActorID: academy.UserID(assignmentLearnerUserID), AssignmentID: created.Assignment.ID,
 		RepositoryURL: "https://github.com/example/secure-service", Comment: "Corrected deployment",
-		Files: []academy.AssignmentFileDraft{{ObjectKey: "assignments/" + string(assignmentLearnerUserID) + "/evidence-two.pdf", Filename: "evidence-two.pdf", ContentType: "application/pdf", SizeBytes: 2048, SHA256: strings.Repeat("b", 64)}},
+		Files: []academy.AssignmentFileDraft{uploadedTwo},
 	})
 	if err != nil || second.Created || second.Submission.ID != first.Submission.ID || second.Submission.RevisionCount != 2 || len(second.Submission.Revisions) != 2 || second.Submission.CurrentGradeID != nil {
 		t.Fatalf("resubmission = %+v, %v", second, err)
 	}
 
+	for _, actor := range []academy.UserID{academy.UserID(assignmentLearnerUserID), academy.UserID(academyLeadUserID)} {
+		for _, revision := range second.Submission.Revisions {
+			body, _, err := service.OpenFile(ctx, actor, second.Submission.ID, revision.Files[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			contents, err := io.ReadAll(body)
+			body.Close()
+			if err != nil || !strings.HasPrefix(string(contents), "%PDF-1.7") {
+				t.Fatal("private revision read failed")
+			}
+		}
+	}
+	if _, _, err := service.OpenFile(ctx, academy.UserID(academyDeniedUserID), second.Submission.ID, first.Submission.Revisions[0].Files[0].ID); !errors.Is(err, academy.ErrAssignmentForbidden) {
+		t.Fatalf("unauthorized read: %v", err)
+	}
+	if _, _, err := service.OpenFile(ctx, academy.UserID(assignmentLearnerUserID), second.Submission.ID, "ffffffff-ffff-4fff-8fff-ffffffffffff"); !errors.Is(err, academy.ErrAssignmentSubmissionNotFound) {
+		t.Fatalf("foreign file read: %v", err)
+	}
 	clock.Advance(time.Minute)
 	if _, _, err := service.Grade(ctx, academy.GradeAssignmentInput{ActorID: academy.UserID(academyLeadUserID), SubmissionID: second.Submission.ID, ExpectedRevisionID: first.Submission.CurrentRevisionID, Score: 80, Feedback: "Stale grade."}); !errors.Is(err, academy.ErrAssignmentConflict) {
 		t.Fatalf("stale revision grade error = %v", err)
@@ -132,6 +162,9 @@ func TestAcademyAssignmentsAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("passed resubmission error = %v", err)
 	}
 
+	if _, err := service.UploadFile(ctx, academy.UserID(assignmentLearnerUserID), created.Assignment.ID, "more.pdf", strings.NewReader("%PDF-1.7")); !errors.Is(err, academy.ErrAssignmentConflict) {
+		t.Fatalf("passed upload: %v", err)
+	}
 	mine, err := service.MySubmission(ctx, academy.UserID(assignmentLearnerUserID), created.Assignment.ID)
 	if err != nil || mine.Submission.ID != first.Submission.ID {
 		t.Fatalf("learner submission = %+v, %v", mine, err)
@@ -144,6 +177,13 @@ func TestAcademyAssignmentsAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("denied assignment list error = %v", err)
 	}
 
+	if _, err := pool.Exec(ctx, `DELETE FROM academy.application_profiles WHERE application_id=(SELECT application_id FROM academy.enrollments WHERE id=$1::uuid)`, first.Submission.EnrollmentID); err != nil {
+		t.Fatal(err)
+	}
+	roster, err = service.ListSubmissions(ctx, academy.UserID(academyLeadUserID), created.Assignment.ID, 20, 0)
+	if err != nil || roster.Total != 1 || len(roster.Items) != 1 || roster.Items[0].FirstName != "" {
+		t.Fatalf("profile-independent roster = %+v, %v", roster, err)
+	}
 	assertAssignmentDatabaseInvariants(t, ctx, pool, created.Assignment, first.Submission.ID)
 	assertAssignmentEventPrivacy(t, ctx, pool, created.Assignment.ID)
 }
