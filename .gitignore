@@ -18,3 +18,10 @@ tmp/
 
 .idea/
 .vscode/
+
+# Staging runtime secrets generated outside version control.
+deploy/staging/api.env
+deploy/staging/bootstrap.env
+deploy/staging/*.tfplan
+deploy/staging/backups/
+deploy/staging/.deploy.lock

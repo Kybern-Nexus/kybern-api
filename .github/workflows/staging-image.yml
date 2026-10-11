@@ -1,0 +1,38 @@
+name: Publish staging image
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: staging-image
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v6
+      - name: Require successful CI for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&event=push" --jq '.workflow_runs | map(select(.name == "CI" and .status == "completed" and .conclusion == "success")) | length' > /tmp/ci-count
+          test "$(cat /tmp/ci-count)" -gt 0 || { echo "Wait for main CI to pass before publishing." >&2; exit 1; }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_STAGING_PUBLISH_ROLE_ARN }}
+          aws-region: eu-west-1
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/kybern-v2-staging-api:sha-${{ github.sha }}-run-${{ github.run_id }}
+      - name: Record immutable release image
+        run: echo 'Image `${{ steps.ecr.outputs.registry }}/kybern-v2-staging-api:sha-${{ github.sha }}-run-${{ github.run_id }}`' >> "$GITHUB_STEP_SUMMARY"

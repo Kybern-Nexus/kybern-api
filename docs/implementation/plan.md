@@ -272,17 +272,17 @@ Goal: operate V2 securely and reliably on AWS.
 
 | ID | Task | Status |
 |---|---|---|
-| OPS-001 | Terraform environment and remote-state strategy | TODO |
+| OPS-001 | Terraform environment and remote-state strategy | PARTIAL — kybern-infra modules, staging tfvars and encrypted/versioned S3 state with native locking applied; production root remains pending |
 | OPS-002 | Networking, security groups, and VPC endpoints | TODO |
 | OPS-003 | ECS API Gateway and worker services | TODO |
 | OPS-004 | Aurora PostgreSQL and migration task | TODO |
 | OPS-005 | ElastiCache Redis | TODO |
-| OPS-006 | S3 media storage | PARTIAL — private assignment adapter, upload/read contract and UI implemented; deployment policies, orphan cleanup and live storage acceptance remain ([scope](../architecture/assignment-media.md)) |
+| OPS-006 | S3 media storage | PARTIAL — private assignment adapter, upload/read contract and UI implemented; Terraform staging bucket and prefix-scoped runtime policy applied; orphan cleanup and live storage acceptance remain ([scope](../architecture/assignment-media.md)) |
 | OPS-007 | SES and notification configuration | TODO |
-| OPS-008 | ECR and deployment pipelines | TODO |
-| OPS-009 | CloudFront, WAF, Route 53, and certificates | TODO |
+| OPS-008 | ECR and deployment pipelines | IN PROGRESS — three immutable ECR repositories and repository-specific GitHub OIDC roles applied through Terraform; image publication, workflow merge and first EC2 release pending |
+| OPS-009 | CloudFront, WAF, Route 53, and certificates | PARTIAL — staging Cloudflare DNS configured by operator and three-domain origin certificate issued; new Nginx routing and HTTPS acceptance pending; production edge architecture undecided |
 | OPS-010 | CloudWatch logs, metrics, alarms, and traces | TODO |
-| OPS-011 | Backup, restore, and disaster-recovery rehearsal | TODO |
+| OPS-011 | Backup, restore, and disaster-recovery rehearsal | IN PROGRESS — Terraform private staging backup bucket applied and pre-migration/daily backup scripts prepared; schedule, restore rehearsal and production recovery design pending |
 | OPS-012 | Security and cost review | TODO |
 
 ---

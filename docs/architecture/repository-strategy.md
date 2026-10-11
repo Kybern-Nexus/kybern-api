@@ -5,7 +5,7 @@
 Repository: `kybern-api`
 
 This repository contains the Go modular monolith, workers, database migrations,
-API contracts, backend infrastructure, and backend operational documentation.
+API contracts, application container definitions, and backend operational documentation.
 
 It produces independently runnable processes without turning business modules
 into distributed services:
@@ -71,3 +71,10 @@ Before extraction, a module must already have:
 
 Extraction replaces an in-process adapter with a network or messaging adapter;
 it should not require rewriting core domain rules.
+
+## Cloud infrastructure — 2026-10-11
+
+`kybern-infra` owns V2 AWS resources through Terraform modules and environment
+roots/tfvars. Application repositories own Dockerfiles and app deployment workflows.
+The existing shared EC2/V1 resources are referenced, not adopted automatically.
+No Terragrunt layer is required for the initial staging environment.
