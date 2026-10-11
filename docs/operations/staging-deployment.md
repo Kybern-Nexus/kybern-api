@@ -22,7 +22,7 @@ Registry: 251478238597.dkr.ecr.eu-west-1.amazonaws.com
 
 | Repository | Immutable tag | Manifest digest |
 |---|---|---|
-| kybern-v2-staging-api | sha-aba2e98-bootstrap-20261011 | sha256:0d0471cff56f8444241e1ace827bae46a67561e050d01c730abdb27c955e498e |
+| kybern-v2-staging-api | sha-2f8090c-bootstrap-20261011 | sha256:57dac7f7aa685ed2a87f12519686a58db723805e56c87bd7c9dc349a4fdc02f5 |
 | kybern-v2-staging-academy | sha-6ba6ab1-bootstrap-20261011 | sha256:f9c5530f4c0f76ab0bd9a7a251c28a0f78aaa83897b6364f90bd3c909a1e3b6c |
 | kybern-v2-staging-admin | sha-d0b5585-bootstrap-20261011 | sha256:5746f1d8f392ef570cea5c6115066e55afc18bb505a80fbf845049f46fa314af |
 
@@ -36,6 +36,7 @@ manual, but that additional approval gate is not enforced.
 
 - All six staging containers running; API, database, Redis and frontend health
   checks passed. Worker processed outbox events.
+- Credentialed CORS checks passed for both staging frontend origins.
 - Academy homepage, both login pages and API readiness returned HTTPS 200 with
   noindex headers. Admin login rendered in the browser.
 - First administrator created with an active employee relationship.
