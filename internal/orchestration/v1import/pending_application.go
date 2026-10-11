@@ -31,8 +31,9 @@ type PendingApplicationDecision struct {
 
 type PendingApplicationReview struct {
 	Config
-	ReviewedAt time.Time                    `json:"reviewed_at"`
-	Decisions  []PendingApplicationDecision `json:"decisions"`
+	TargetSchemaVersion int                          `json:"target_schema_version"`
+	ReviewedAt          time.Time                    `json:"reviewed_at"`
+	Decisions           []PendingApplicationDecision `json:"decisions"`
 }
 
 type VerifiedPendingApplications struct {
@@ -65,7 +66,7 @@ func (v VerifiedPendingApplications) validate(now time.Time) error {
 	c := v.config
 	b := c.Config
 	b.Scope = Scope
-	if !v.verified || b.validate(now) != nil || c.Scope != PendingApplicationScope || c.Version != 1 || c.BatchSize != 0 || !projectionDate(c.CutoverAt) || c.CutoverAt.After(now) || c.ReviewedAt.Before(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || c.SourceRows < 1 || c.SourceRows > 1000 || int64(len(c.Decisions)) != c.SourceRows {
+	if !v.verified || b.validate(now) != nil || c.TargetSchemaVersion != AcademyApplyTargetVersion || c.Scope != PendingApplicationScope || c.Version != 1 || c.BatchSize != 0 || !projectionDate(c.CutoverAt) || c.CutoverAt.After(now) || c.ReviewedAt.Before(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || c.SourceRows < 1 || c.SourceRows > 1000 || int64(len(c.Decisions)) != c.SourceRows {
 		return ErrConfig
 	}
 	seen := map[string]bool{}
@@ -232,7 +233,16 @@ func RunPendingApplications(ctx context.Context, v VerifiedPendingApplications, 
 			}
 			refs := s.accounts[emails[k]]
 			if len(refs) == 0 {
-				return ErrConflict
+				// Application-only subjects require explicit alias provenance from
+				// the separate, completed Identity stage; no email-only adoption.
+				m, e := registry.Lookup(ctx, migration.LegacyIDKey{SourceSystem: "kybern_v1", SourceEntity: d.SourceTable, SourceID: d.SourceID, TargetEntity: "auth.users"})
+				if e != nil || m.TargetID != d.UserID {
+					return ErrConflict
+				}
+				var complete bool
+				if tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM shared.import_runs r JOIN shared.import_completions c ON c.run_id=r.id WHERE r.id=$1::uuid AND r.scope=$2)`, m.CreatedByRunID, ApplicantIdentityScope).Scan(&complete) != nil || !complete {
+					return ErrConflict
+				}
 			}
 			for _, ref := range refs {
 				m, e := registry.Lookup(ctx, migration.LegacyIDKey{SourceSystem: "kybern_v1", SourceEntity: ref.Table, SourceID: ref.ID, TargetEntity: "auth.users"})

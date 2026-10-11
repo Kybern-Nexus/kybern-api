@@ -211,4 +211,142 @@ func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, bin
 	execSQL(target, `UPDATE academy.application_profiles SET learning_goal='Live edit' WHERE application_id=$1::uuid`, financialEntityID(c.Config, "unpaid-application", "cohort_applications", expired))
 	run("apply-pending-applications", false, false)
 	t.Log("compiled pending CLI: preflight, late rollback, paid exclusion, source drift, apply, replay, authority revocation, suspended account and live-profile drift passed")
+
+	// Application-only subjects are provisioned in a separate, signed Identity
+	// stage first. Two unpaid source rows sharing an address are explicitly
+	// grouped as one pending/no-credential user with immutable aliases.
+	waitID, appID := uuid.NewString(), uuid.NewString()
+	newEmail := "private-applicant-only@example.test"
+	execSQL(source, `INSERT INTO public.waitlist(id,name,email,whatsapp_number,joined_at,deposit_paid,total_amount_paid) VALUES($1,'Private New Applicant',$2,'1234567890',$3,false,0)`, waitID, newEmail, at)
+	execSQL(source, `INSERT INTO public.cohort_applications(id,first_name,last_name,email,phone,role,goal,reference,payment_status,created_at,experience_level,has_laptop) VALUES($1,'Private','New Applicant',$2,'1234567890','Engineer','Private goal','applicant-only-reference','Pending',$3,'beginner',true)`, appID, newEmail, at)
+	identitySnapshot, err := InspectPendingApplications(ctx, sourceURL)
+	if err != nil {
+		t.Fatal("inspect applicant identities", err)
+	}
+	appConfig := ApplicantIdentityReview{Config: c.Config, TargetSchemaVersion: AcademyApplyTargetVersion, ReviewedAt: time.Now().UTC().Truncate(time.Microsecond)}
+	appConfig.Scope, appConfig.RunID, appConfig.SourceRows, appConfig.SourceSHA256 = ApplicantIdentityScope, uuid.NewString(), identitySnapshot.Rows, identitySnapshot.SHA256
+	appConfig.BatchSize = 0
+	appConfig.ReviewedAt = time.Now().UTC().Truncate(time.Microsecond)
+	refWait, refApp := ApplicantSourceRef{Table: "waitlist", ID: waitID}, ApplicantSourceRef{Table: "cohort_applications", ID: appID}
+	appConfig.Groups = []ApplicantIdentityGroup{
+		{Disposition: "hold", Sources: []ApplicantSourceRef{{Table: "waitlist", ID: draft}, {Table: "cohort_applications", ID: expired}}, EvidenceRef: "evidence/applicant-review.csv-existing", HoldReason: "existing_identity"},
+		{Disposition: "hold", Sources: []ApplicantSourceRef{{Table: "cohort_applications", ID: held}}, EvidenceRef: "evidence/applicant-review.csv-paid", HoldReason: "paid_or_ambiguous"},
+		{Disposition: "create_pending", Canonical: &refApp, Sources: []ApplicantSourceRef{refWait, refApp}, EvidenceRef: "evidence/applicant-review.csv-new-group"},
+	}
+	appPaths := []string{filepath.Join(dir, "applicant-identities.json"), filepath.Join(dir, "applicant-identities.sig")}
+	signApplicant := func() {
+		t.Helper()
+		raw, e := json.Marshal(appConfig)
+		if e != nil {
+			t.Fatal(e)
+		}
+		for i, b := range [][]byte{raw, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(key, raw)))} {
+			if e := os.WriteFile(appPaths[i], b, 0600); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	signApplicant()
+	appRun := func(mode string, success bool) ApplicantIdentityReport {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, binary, append([]string{mode}, appPaths...)...)
+		cmd.Env = env
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if (err == nil) != success {
+			t.Fatalf("applicant identity CLI %s expected=%t err=%v %s", mode, success, err, stderr.String())
+		}
+		for _, secret := range []string{newEmail, waitID, appID} {
+			if strings.Contains(stdout.String()+stderr.String(), secret) {
+				t.Fatal("applicant identity CLI disclosed PII")
+			}
+		}
+		var report ApplicantIdentityReport
+		if success && json.Unmarshal(stdout.Bytes(), &report) != nil {
+			t.Fatal("invalid applicant report", stdout.String())
+		}
+		return report
+	}
+	appGrant := func(permission string, enabled bool) {
+		t.Helper()
+		q := `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM auth.roles r,auth.permissions p WHERE r.role_key='migration.reviewer' AND p.permission_key=$1 ON CONFLICT DO NOTHING`
+		if !enabled {
+			q = `DELETE FROM auth.role_permissions rp USING auth.roles r,auth.permissions p WHERE rp.role_id=r.id AND rp.permission_id=p.id AND r.role_key='migration.reviewer' AND p.permission_key=$1`
+		}
+		execSQL(target, q, permission)
+	}
+	appGrant(PermissionApplyApplicantIdentities, true)
+	appGrant(identity.PermissionImportLegacyPrincipals, false)
+	appRun("validate-applicant-identities", false)
+	appGrant(identity.PermissionImportLegacyPrincipals, true)
+	if r := appRun("validate-applicant-identities", true); r.Candidates != 1 || r.Held != 3 || r.TargetWritten || r.NotificationsSent {
+		t.Fatal("applicant identity preflight", r)
+	}
+	// A DB-level late insert failure proves user, aliases and journal are atomic.
+	execSQL(target, `ALTER TABLE auth.users ADD CONSTRAINT test_applicant_identity CHECK(normalized_email <> 'private-applicant-only@example.test')`)
+	appRun("apply-applicant-identities", false)
+	execSQL(target, `ALTER TABLE auth.users DROP CONSTRAINT test_applicant_identity`)
+	if r := appRun("apply-applicant-identities", true); r.Created != 1 || r.Mappings != 2 || r.Held != 3 || !r.TargetWritten || r.NotificationsSent || r.FullMigrationComplete {
+		t.Fatal("applicant identity apply", r)
+	}
+	var userID string
+	var emailVerified, hasCredential, hasRole bool
+	if err := target.QueryRow(ctx, `SELECT u.id::text,u.email_verified_at IS NOT NULL,EXISTS(SELECT 1 FROM auth.credentials c WHERE c.user_id=u.id),EXISTS(SELECT 1 FROM auth.role_assignments a WHERE a.user_id=u.id) FROM auth.users u WHERE normalized_email=$1`, newEmail).Scan(&userID, &emailVerified, &hasCredential, &hasRole); err != nil || emailVerified || hasCredential || hasRole {
+		t.Fatal("applicant account not pending/passwordless/unprivileged", err)
+	}
+	for _, ref := range []ApplicantSourceRef{refWait, refApp} {
+		m, err := migration.NewLegacyIDRepository(target).Lookup(ctx, migration.LegacyIDKey{SourceSystem: "kybern_v1", SourceEntity: ref.Table, SourceID: ref.ID, TargetEntity: "auth.users"})
+		if err != nil || m.TargetID != userID || m.CreatedByRunID != appConfig.RunID {
+			t.Fatal("applicant alias missing", ref, err)
+		}
+	}
+	if r := appRun("apply-applicant-identities", true); r.Replayed != 1 || r.TargetWritten {
+		t.Fatal("applicant replay duplicated account", r)
+	}
+	// The pending application stage may now consume only the reviewed source
+	// application; the corresponding waitlist row remains an explicit duplicate
+	// hold. This proves the two separately authorized stages compose by durable
+	// provenance rather than by matching email alone.
+	var newUserID string
+	if err := target.QueryRow(ctx, `SELECT id::text FROM auth.users WHERE normalized_email=$1`, newEmail).Scan(&newUserID); err != nil {
+		t.Fatal("lookup newly provisioned applicant", err)
+	}
+	newSnapshot, err := InspectPendingApplications(ctx, sourceURL)
+	if err != nil {
+		t.Fatal("inspect composed pending application snapshot", err)
+	}
+	c.RunID = uuid.NewString()
+	c.SourceRows, c.SourceSHA256 = newSnapshot.Rows, newSnapshot.SHA256
+	c.ReviewedAt = time.Now().UTC().Truncate(time.Microsecond)
+	c.Decisions = []PendingApplicationDecision{
+		{SourceTable: "waitlist", SourceID: draft, Disposition: "hold", HoldReason: "duplicate"},
+		{SourceTable: "cohort_applications", SourceID: expired, Disposition: "hold", HoldReason: "duplicate"},
+		{SourceTable: "cohort_applications", SourceID: held, Disposition: "hold", HoldReason: "paid_or_ambiguous"},
+		{SourceTable: "waitlist", SourceID: waitID, Disposition: "hold", HoldReason: "duplicate"},
+		{SourceTable: "cohort_applications", SourceID: appID, Disposition: "import", SourceCohortID: "1", CohortID: d.CohortID, CourseID: d.CourseID, UserID: newUserID},
+	}
+	sign()
+	if r := run("validate-pending-applications", true, false); r.Expired != 1 || r.Held != 4 {
+		t.Fatal("new applicant application preflight", r)
+	}
+	if r := run("apply-pending-applications", true, true); r.Expired != 1 || r.Imported != 1 || r.Held != 4 {
+		t.Fatal("new applicant application apply", r)
+	}
+	var newStatus string
+	if err := target.QueryRow(ctx, `SELECT status FROM auth.users WHERE id=$1::uuid`, newUserID).Scan(&newStatus); err != nil || newStatus != "pending" {
+		t.Fatal("new applicant account missing after application import", newStatus, err)
+	}
+	execSQL(target, `UPDATE auth.users SET status='suspended' WHERE id=$1::uuid`, newUserID)
+	if r := appRun("apply-applicant-identities", true); r.Replayed != 1 || r.TargetWritten {
+		t.Fatal("applicant replay overwrote later account lifecycle", r)
+	}
+	var currentStatus string
+	if err := target.QueryRow(ctx, `SELECT status FROM auth.users WHERE id=$1::uuid`, newUserID).Scan(&currentStatus); err != nil || currentStatus != "suspended" {
+		t.Fatal("later suspension was not preserved", currentStatus, err)
+	}
+	appGrant(PermissionApplyApplicantIdentities, false)
+	appRun("apply-applicant-identities", false)
+	t.Log("compiled applicant Identity CLI: dual authority, read-only validation, atomic rollback, pending/passwordless/no-role user, canonical+alias mappings, replay, and pending-application composition passed")
 }
