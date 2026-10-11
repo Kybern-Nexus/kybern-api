@@ -13,7 +13,10 @@ Cloudflare DNS records are operator-managed until its IaC access is configured.
 
 1. Review/apply kybern-infra bootstrap and staging plans.
 2. Configure GitHub environment staging for each application repository:
-   main-only deployments, reviewer approval, AWS_STAGING_PUBLISH_ROLE_ARN from Terraform.
+   main-only deployments and AWS_STAGING_PUBLISH_ROLE_ARN from Terraform.
+   Publishing is manual and requires successful CI for the exact main commit.
+   Required reviewers are unavailable under the current GitHub billing plan;
+   enable that protection when supported.
 3. Merge Dockerfile/config/workflow changes and dispatch Publish staging image on main.
 4. Install AWS CLI on the EC2 host; ECR pulls and backups use its existing instance role
    with the additive Terraform-managed V2 policy. Do not add static AWS keys.
@@ -57,8 +60,10 @@ Run bash deploy.sh on the host. It verifies config, pulls immutable images,
 starts data services, uploads a pre-migration dump, stops V2 API/worker, runs the
 migration job, and starts V2. Migration failure leaves V2 stopped and V1 running.
 A worker restart policy does not prove notification delivery; verify actual
-worker processing during acceptance. Schedule bash backup.sh daily and retain
-backups outside EC2. Local dumps require periodic retention review on this 30 GB
+worker processing during acceptance. Install backup.service and backup.timer as
+kybern-v2-staging-backup.service and kybern-v2-staging-backup.timer under
+/etc/systemd/system, then enable the timer. It runs daily at 03:30 UTC and catches
+up after downtime. Retain backups outside EC2. Local dumps require periodic retention review on this 30 GB
 host. Complete an isolated restore rehearsal before relying on backups.
 
 A fresh database also needs an explicitly authorized initial administrator and

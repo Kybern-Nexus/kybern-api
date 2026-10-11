@@ -279,10 +279,10 @@ Goal: operate V2 securely and reliably on AWS.
 | OPS-005 | ElastiCache Redis | TODO |
 | OPS-006 | S3 media storage | PARTIAL — private assignment adapter, upload/read contract and UI implemented; Terraform staging bucket and prefix-scoped runtime policy applied; orphan cleanup and live storage acceptance remain ([scope](../architecture/assignment-media.md)) |
 | OPS-007 | SES and notification configuration | TODO |
-| OPS-008 | ECR and deployment pipelines | IN PROGRESS — three immutable ECR repositories and repository-specific GitHub OIDC roles applied through Terraform; image publication, workflow merge and first EC2 release pending |
-| OPS-009 | CloudFront, WAF, Route 53, and certificates | PARTIAL — staging Cloudflare DNS configured by operator and three-domain origin certificate issued; new Nginx routing and HTTPS acceptance pending; production edge architecture undecided |
+| OPS-008 | ECR and deployment pipelines | PARTIAL — Terraform ECR/OIDC applied and first three-image EC2 staging release deployed; main-only environments configured; workflow PR merge and OIDC publication acceptance pending |
+| OPS-009 | CloudFront, WAF, Route 53, and certificates | PARTIAL — staging operator-managed Cloudflare DNS, three-domain certificate and isolated Nginx routes live; all three HTTPS routes checked; production edge architecture undecided |
 | OPS-010 | CloudWatch logs, metrics, alarms, and traces | TODO |
-| OPS-011 | Backup, restore, and disaster-recovery rehearsal | IN PROGRESS — Terraform private staging backup bucket applied and pre-migration/daily backup scripts prepared; schedule, restore rehearsal and production recovery design pending |
+| OPS-011 | Backup, restore, and disaster-recovery rehearsal | PARTIAL — staging pre-migration/daily S3 backups running; S3 backup restored into isolated review database at clean schema 53 with account/Workforce records present; ongoing retention/alerts and production recovery design pending |
 | OPS-012 | Security and cost review | TODO |
 
 ---

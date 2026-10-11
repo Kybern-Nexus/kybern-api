@@ -1,0 +1,14 @@
+[Unit]
+Description=Kybern V2 staging PostgreSQL backup to private S3
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/opt/kybern-v2-staging
+ExecStart=/usr/bin/bash /opt/kybern-v2-staging/backup.sh
+UMask=0077
+TimeoutStartSec=15min
+
