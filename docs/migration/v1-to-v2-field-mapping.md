@@ -141,10 +141,11 @@ through MIG-002.
   evidence before it becomes `seat_confirmed` and creates an enrollment.
 - An old Pending application becomes `expired`. Only an explicitly verified
   live payment window remains `payment_pending`.
-- A V1 student without an application receives a synthetic `seat_confirmed`
-  application and confirmed reservation because the student row is stronger
-  enrollment evidence. Missing application-profile fields remain empty; they
-  are not fabricated.
+- A V1 student without an application can receive a synthetic `seat_confirmed`
+  application only through independently reconciled financial evidence and
+  reviewed enrollment lifecycle. A student row takes precedence over an unpaid
+  form but is not payment proof. No historical checkout reservation or payment
+  event is fabricated. Missing profile fields remain empty.
 - An unpaid waitlist row becomes a resumable draft in the reviewed destination
   course. Its `updated_at` may be refreshed at cutover only when Kybern sends a
   resume notice, giving the applicant the normal cleanup window.

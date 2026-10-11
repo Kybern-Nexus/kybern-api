@@ -37,7 +37,7 @@ Apply all reversible migrations to an isolated rehearsal target at clean schema
 **51**. Migration51 adds `identity.legacy_student_access.apply` without granting
 it to any role. It uses the existing immutable Identity role-import receipt table
 from migration37; no untracked schema or manual production DB changes are needed.
-Both paid-graph and student-access runs now require fresh schema51 approvals.
+Both paid-graph and student-access runs now require fresh schema52 approvals.
 Old schema50 approvals cannot be silently upgraded.
 
 1. Import Identity and catalogue, then execute the separately approved paid-graph

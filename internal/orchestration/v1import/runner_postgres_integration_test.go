@@ -34,6 +34,9 @@ func newSourceFixture(t *testing.T) *integration.PostgreSQL {
 			if table == "contacts" && column == "created_at" {
 				kind = "TIMESTAMPTZ"
 			}
+			if table == "cohort_applications" && column == "created_at" || table == "waitlist" && column == "joined_at" {
+				kind = "TIMESTAMPTZ"
+			}
 			if (table == "users" || table == "students" || table == "cohorts" || table == "assignments") && column == "created_at" {
 				kind = "TIMESTAMPTZ"
 			}
