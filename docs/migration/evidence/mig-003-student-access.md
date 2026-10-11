@@ -41,6 +41,12 @@ See [operator policy](../student-access.md).
   verifies the original protective assertions; production guards are unchanged.
 - Read-only main observation confirms schema50, dirty=false, zero temporary
   test databases and no `identity.legacy_student_access.apply` permission.
+- First published-head integration CI exposed an unrelated admin-notification
+  assertion that sometimes selected an already-cancelled notice (equal event
+  timestamps and random UUID ordering). Its purported mutation was then a no-op.
+  The regression now always chooses a different valid kind; production
+  immutability logic is unchanged. Ten repeated real PostgreSQL race regressions
+  and make check pass after the correction. Final-head CI is tracked in #71.
 
 No main local migration/import, V1 edit, HTTP/frontend change or production
 cutover is performed. Publication/exact-head CI and review/merge evidence are
