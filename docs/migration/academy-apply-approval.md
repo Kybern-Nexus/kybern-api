@@ -41,7 +41,7 @@ future and dirty targets fail closed. V1 source remains at its pinned version-32
 contract. Approval validation does not run migrations or imports. Existing
 schema-49 approvals require review and a new signature for schema 50.
 
-## Read-only validation / future writer boundary
+## Read-only validation / writer boundary
 
 The command repeats native [Academy/Billing projection](academy-projection.md),
 source evidence, prerequisite permissions and Identity/catalogue provenance,
@@ -51,11 +51,13 @@ bounded repeatable-read read-only transaction. Approval validity is rechecked.
 Success emits aggregate counts and `academy_apply_approval_validated_read_only`,
 `apply_approval_validated: true`, `dedicated_permission_verified: true`.
 `apply_enabled`, `target_written`, `full_migration_complete` remain false; holds
-remain holds. No persistence adapter is reachable and there is no apply command.
+remain holds. No persistence adapter is reachable from this validation command.
+The separate [atomic apply command](academy-atomic-apply.md) explicitly writes
+selected graphs and records stable mappings and immutable replay provenance.
 
 This approval is not a durable write lease, native graph digest or replay proof.
-Actual apply must recheck authority, source/destination state and capacity under
-transactional locks, build receipt reissues at actual issuance time, and record
+Actual apply rechecks authority, source/destination state and capacity under
+transactional locks, builds receipt reissues at actual issuance time, and records
 exact initial content with stable mappings and immutable journal atomically.
 The signature never permits fabricated historical receipt issuance or bypassed
 graph validation. Roles, pending applications and MIG-004 reconciliation remain

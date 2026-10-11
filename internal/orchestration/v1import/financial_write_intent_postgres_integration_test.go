@@ -23,7 +23,7 @@ import (
 
 // Called from the actual Identity/catalogue/financial CLI journey. All
 // destination provenance comes from real imports, never hand-written mappings.
-func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p FinancialPlanReview, binary string, env, planPaths []string, priv ed25519.PrivateKey, sp, tp *database.Pool) {
+func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p FinancialPlanReview, binary string, env, planPaths []string, priv ed25519.PrivateKey, sp, tp *database.Pool, apply ...string) {
 	t.Helper()
 	ctx := t.Context()
 	var previouslyGranted bool
@@ -71,7 +71,7 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		if err := tp.QueryRow(ctx, `SELECT cohort_id::text FROM academy.courses WHERE id=$1::uuid`, e.Students[0].CourseID).Scan(&e.Students[0].CohortID); err != nil {
 			t.Fatal(err)
 		}
-		e.Students[0].Lifecycle = reviewedLifecycle(*p.InstallmentDecisions[0].Plan.ActivatedAt)
+		e.Students[0].Lifecycle = reviewedLifecycle(feeDocument.Rows[0].SettledAt)
 	}
 	eraw, _ := json.Marshal(e)
 	rawPlan, err := os.ReadFile(planPaths[0])
@@ -141,6 +141,8 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		t.Fatal("enrollment fixture verification", err)
 	}
 	intentRaw, _ := json.Marshal(intent)
+	originalIntent := intent
+	originalIntent.Students = append([]FinancialWriteDecision(nil), intent.Students...)
 	verifiedIntent, err := VerifyFinancialWriteIntent(intentRaw, ed25519.Sign(priv, intentRaw), key, verifiedEnrollment, verifiedPlan, time.Now())
 	if err != nil {
 		t.Fatal("intent fixture verification", err)
@@ -218,12 +220,20 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 				}
 			} else if academyMode {
 				var projection AcademyProjectionReport
-				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.AcademyProjectionValidated || projection.EnrollmentGraphs != r.ProposedWrites || projection.InstallmentEnrollmentGraphs != r.ProposedWrites || projection.FullPaymentGraphs != 0 || projection.CurrentPaymentLocks != 0 {
+				full, installments := 0, r.ProposedWrites
+				if p.InstallmentDecisions[0].Disposition == "full_payment" {
+					full, installments = r.ProposedWrites, 0
+				}
+				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.AcademyProjectionValidated || projection.EnrollmentGraphs != r.ProposedWrites || projection.InstallmentEnrollmentGraphs != installments || projection.FullPaymentGraphs != full || projection.CurrentPaymentLocks != 0 {
 					t.Fatal("incorrect Academy projection counts")
 				}
 			} else if projectionMode {
 				var projection FinancialProjectionReport
-				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.ProjectionValidated || projection.PaymentGraphs != r.ProposedWrites || projection.InstallmentGraphs != r.ProposedWrites || projection.Collections != r.ProposedWrites {
+				installments := r.ProposedWrites
+				if p.InstallmentDecisions[0].Disposition == "full_payment" {
+					installments = 0
+				}
+				if json.Unmarshal(out.Bytes(), &projection) != nil || !projection.ProjectionValidated || projection.PaymentGraphs != r.ProposedWrites || projection.InstallmentGraphs != installments || projection.Collections != r.ProposedWrites {
 					t.Fatal("incorrect native projection counts")
 				}
 			}
@@ -264,7 +274,7 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			t.Fatal(err)
 		}
 		graphs, err := MaterializeFinancialPayments(verifiedIntent, financialSource, time.Now().UTC().Truncate(time.Microsecond))
-		if err != nil || len(graphs) != 1 || graphs[0].Installments == nil {
+		if err != nil || len(graphs) != 1 {
 			t.Fatal("native persistence projection", err)
 		}
 		before := fingerprint()
@@ -273,10 +283,19 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			if err := billing.LockLegacyInstallments(ctx, tx); err != nil {
 				return err
 			}
-			if err := billing.ImportLegacyInstallments(ctx, tx, *graphs[0].Installments); err != nil {
-				return err
+			var present, matches bool
+			var err error
+			if graphs[0].Installments == nil {
+				if err := billing.ImportLegacyPayment(ctx, tx, graphs[0].Payment); err != nil {
+					return err
+				}
+				present, matches, err = billing.InspectLegacyPaymentGraph(ctx, tx, graphs[0].Payment)
+			} else {
+				if err := billing.ImportLegacyInstallments(ctx, tx, *graphs[0].Installments); err != nil {
+					return err
+				}
+				present, matches, err = billing.InspectLegacyInstallments(ctx, tx, *graphs[0].Installments)
 			}
-			present, matches, err := billing.InspectLegacyInstallments(ctx, tx, *graphs[0].Installments)
 			if err != nil {
 				return err
 			}
@@ -289,7 +308,7 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			t.Fatal("native projection rollback failed", err)
 		}
 		academyGraphs, err := MaterializeAcademyEnrollments(verifiedIntent, financialSource, time.Now().UTC().Truncate(time.Microsecond))
-		if err != nil || len(academyGraphs) != 1 || academyGraphs[0].Installments == nil {
+		if err != nil || len(academyGraphs) != 1 {
 			t.Fatal("Academy native projection", err)
 		}
 		g := academyGraphs[0]
@@ -299,6 +318,22 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 			}
 			if err := academy.LockLegacyInstallmentEnrollments(ctx, tx); err != nil {
 				return err
+			}
+			if g.Installments == nil {
+				proof, err := legacyenrollment.Settlement(g.Enrollment, g.Financial.Payment)
+				if err != nil {
+					return err
+				}
+				if err := billing.ImportLegacyPayment(ctx, tx, g.Financial.Payment); err != nil {
+					return err
+				}
+				if err := academy.ImportLegacyEnrollment(ctx, tx, g.Enrollment, proof, time.Now().UTC().Truncate(time.Microsecond)); err != nil {
+					return err
+				}
+				if err := inspectAppliedAcademyGraph(ctx, tx, g); err != nil {
+					return err
+				}
+				return rollback
 			}
 			if err := billing.ImportLegacyInstallments(ctx, tx, *g.Financial.Installments); err != nil {
 				return err
@@ -412,5 +447,10 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 	write()
 	if r := run(true); r.Held != len(c.Students) || r.ProposedWrites != 0 {
 		t.Fatal("hold silently promoted")
+	}
+	if len(apply) > 0 {
+		intent = originalIntent
+		write()
+		testAcademyWriterCLI(t, verifiedIntent, binary, env, append(paths, planPaths...), priv, sp, tp)
 	}
 }

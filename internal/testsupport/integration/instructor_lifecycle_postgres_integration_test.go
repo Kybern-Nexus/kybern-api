@@ -141,6 +141,11 @@ func TestInstructorLifecycleAgainstPostgreSQL(t *testing.T) {
 	if err := change(assistant, "assign-assistant", string(course.ID), "", ""); err != nil {
 		t.Fatalf("assistant reassignment: %v", err)
 	}
+	// Reproduce the application/DB clock skew deterministically. Revocation
+	// cannot precede an assignment already observed under the Identity lock.
+	if _, err := pool.Exec(ctx, `UPDATE academy.course_instructor_assignments SET assigned_at=clock_timestamp()+interval '1 second' WHERE instructor_user_id=$1::uuid AND role='assistant' AND revoked_at IS NULL`, assistant); err != nil {
+		t.Fatal(err)
+	}
 	beforeAudits := auditCount()
 	// Concurrent removal must commit once, including its audit and assistant revocations.
 	results := make(chan error, 2)
@@ -163,6 +168,10 @@ func TestInstructorLifecycleAgainstPostgreSQL(t *testing.T) {
 	}
 	if successes != 1 || conflicts != 1 || auditCount() != beforeAudits+1 {
 		t.Fatalf("revocation outcomes: successes=%d conflicts=%d audits=%d", successes, conflicts, auditCount())
+	}
+	var invalidTimeline bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM academy.course_instructor_assignments WHERE instructor_user_id=$1::uuid AND revoked_at<assigned_at)`, assistant).Scan(&invalidTimeline); err != nil || invalidTimeline {
+		t.Fatal("revocation chronology", err)
 	}
 	for _, permission := range []string{academy.PermissionCurriculumManage, academy.PermissionSessionManage, academy.PermissionAssignmentManage, academy.PermissionLabManage, academy.PermissionDiscussionModerate, academy.PermissionReportingRead} {
 		allowed, err := authorization.HasPermission(ctx, academyAssistantUserID, permission)
