@@ -221,6 +221,57 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	if _, err := target.Exec(ctx, `UPDATE shared.import_runs SET created_at=now() WHERE id=$1::uuid`, v.config.RunID); err == nil {
 		t.Fatal("journal initial issuance is mutable")
 	}
+	// Compare the completed financial target before later pending-application
+	// tests deliberately add source applications and invalidate the signed hash.
+	before, sourceBefore := fingerprint(), sourceFingerprint()
+	args := append([]string{"reconcile-financial-target"}, approval...)
+	args = append(args, paths...)
+	command := exec.CommandContext(ctx, binary, args...)
+	command.Env = env
+	var out, diagnostics bytes.Buffer
+	command.Stdout, command.Stderr = &out, &diagnostics
+	if err := command.Run(); err != nil {
+		t.Fatalf("financial target reconciliation CLI: %v stdout=%s stderr=%s", err, out.String(), diagnostics.String())
+	}
+	if fingerprint() != before || sourceFingerprint() != sourceBefore {
+		t.Fatal("financial target reconciliation changed source or target state")
+	}
+	for _, private := range []string{v.config.ActorID, v.config.Students[0].SourceStudentID, "private-payment-ref", paths[0]} {
+		if strings.Contains(out.String()+diagnostics.String(), private) {
+			t.Fatal("financial target reconciliation leaked private data")
+		}
+	}
+	var reconciliation FinancialTargetReconciliationReport
+	installments := v.plan.config.InstallmentDecisions[0].Disposition == "installments"
+	expectedPlans, expectedInstallments := 0, 0
+	if installments {
+		expectedPlans, expectedInstallments = 1, len(v.plan.config.InstallmentDecisions[0].Plan.Installments)
+	}
+	if json.Unmarshal(out.Bytes(), &reconciliation) != nil || reconciliation.Status != "billing_target_graphs_match" || !reconciliation.ImportRunVerified || !reconciliation.SourceSnapshotVerified || !reconciliation.FinancialSourceVerified || !reconciliation.EnrollmentSourceVerified || !reconciliation.TargetPermissionsVerified || reconciliation.TargetPermissionsChecked != 6 || !reconciliation.ImportRunFound || !reconciliation.ImportScopeMatches || !reconciliation.ImportDigestMatches || !reconciliation.ImportRowsMatch || !reconciliation.ImportBatchSizeMatches || !reconciliation.ImportCompleted || !reconciliation.TargetCompared || reconciliation.FinanciallyReconciled || reconciliation.TargetWritten || reconciliation.FullMigrationComplete || reconciliation.ProposedPayments != 1 || reconciliation.HeldStudents != len(v.config.Students)-1 || reconciliation.MatchingPaymentGraphs != 1 || reconciliation.MissingPaymentGraphs != 0 || reconciliation.ConflictingPaymentGraphs != 0 || reconciliation.PaymentsCompared != 1 || reconciliation.MatchingPayments != 1 || reconciliation.TransactionsCompared != 1 || reconciliation.MatchingTransactions != 1 || reconciliation.AllocationsCompared != 1 || reconciliation.MatchingAllocations != 1 || reconciliation.ReceiptsCompared != 1 || reconciliation.MatchingReceipts != 1 || reconciliation.InstallmentPlansCompared != expectedPlans || reconciliation.MatchingInstallmentPlans != expectedPlans || reconciliation.InstallmentsCompared != expectedInstallments || reconciliation.MatchingInstallments != expectedInstallments {
+		t.Fatalf("incorrect financial target report: %s", out.String())
+	}
+	// Exact inspection must surface an extra target transaction without
+	// repairing it or exposing any external reference.
+	paymentID := financialEntityID(v.config.Config, "payment", "students", v.config.Students[0].SourceStudentID)
+	driftTransaction := uuid.NewString()
+	if _, err := target.Exec(ctx, `INSERT INTO billing.transactions(id,payment_id,provider,provider_reference,amount_minor,fee_minor,currency,status,status_changed_at,created_at,updated_at) VALUES($1::uuid,$2::uuid,'manual',$3,1,0,'NGN','pending',now(),now(),now())`, driftTransaction, paymentID, "reconcile-test-"+driftTransaction); err != nil {
+		t.Fatal(err)
+	}
+	corruptedFingerprint := fingerprint()
+	command = exec.CommandContext(ctx, binary, args...)
+	command.Env = env
+	out.Reset()
+	diagnostics.Reset()
+	command.Stdout, command.Stderr = &out, &diagnostics
+	if err := command.Run(); err != nil {
+		t.Fatalf("financial target drift report should be produced: %v %s", err, diagnostics.String())
+	}
+	if fingerprint() != corruptedFingerprint || json.Unmarshal(out.Bytes(), &reconciliation) != nil || reconciliation.Status != "billing_target_discrepancies" || reconciliation.TargetCompared || reconciliation.ConflictingPaymentGraphs != 1 || reconciliation.ConflictingPayments != 1 || reconciliation.ConflictingTransactions != 1 || reconciliation.ConflictingAllocations != 1 || reconciliation.ConflictingReceipts != 1 || reconciliation.FinanciallyReconciled || reconciliation.TargetWritten {
+		t.Fatalf("target drift was not reported read-only: %s", out.String())
+	}
+	if _, err := target.Exec(ctx, `DELETE FROM billing.transactions WHERE id=$1::uuid`, driftTransaction); err != nil {
+		t.Fatal(err)
+	}
 	testStudentAccessCLI(t, v, binary, env, approval, paths, key, source, target, false)
 	revoke()
 	run(false, false) // Replay still requires current authority.

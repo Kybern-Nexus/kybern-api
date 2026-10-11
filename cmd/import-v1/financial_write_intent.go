@@ -19,7 +19,8 @@ func runFinancialWriteIntent(ctx context.Context, args []string, env func(string
 func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer, project bool) int {
 	applyWrite := len(args) > 0 && args[0] == "apply-academy-enrollments"
 	studentAccess := len(args) > 0 && args[0] == "apply-student-access"
-	applyApproval := len(args) > 0 && (args[0] == "validate-academy-apply-approval" || applyWrite || studentAccess)
+	targetReconciliation := len(args) > 0 && args[0] == "reconcile-financial-target"
+	applyApproval := len(args) > 0 && (args[0] == "validate-academy-apply-approval" || applyWrite || studentAccess || targetReconciliation)
 	offset, expected := 1, 12
 	approvalOffset := 1
 	if applyApproval {
@@ -128,6 +129,8 @@ func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(st
 			r, err = v1import.ApplyStudentAccess(ctx, access, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 		} else if applyWrite {
 			r, err = v1import.ApplyAcademyEnrollments(ctx, approval, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		} else if targetReconciliation {
+			r, err = v1import.ReconcileFinancialTarget(ctx, approval, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 		} else {
 			r, err = v1import.ValidateAcademyApplyApproval(ctx, approval, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 		}

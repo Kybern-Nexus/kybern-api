@@ -451,6 +451,7 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 	if len(apply) > 0 {
 		intent = originalIntent
 		write()
-		testAcademyWriterCLI(t, verifiedIntent, binary, env, append(paths, planPaths...), priv, sp, tp)
+		writerPaths := append(paths, planPaths...)
+		testAcademyWriterCLI(t, verifiedIntent, binary, env, writerPaths, priv, sp, tp)
 	}
 }
