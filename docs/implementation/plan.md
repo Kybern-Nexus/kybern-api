@@ -332,8 +332,18 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Separately approved imported student access and onboarding policy**.
-PR #211 is merged. The next stage adds a separate signature/permission and
+Current increment: **Reviewed unpaid application/profile rehearsal writer**.
+PR #212 is merged. The new separately signed atomic stage imports expired
+submitted forms and unchanged unpaid waitlist drafts only for explicitly
+resolved, imported Identity subjects. It requires reviewed catalogue routing,
+fresh source/authority/provenance and the unassigned migration52 permission.
+No accounts, roles, billing, seats, enrollments or messages are created.
+Unresolved application-only identities, paid deposits, duplicate aliases/archive,
+remaining adapters, reconciliation and cutover remain pending. MIG-003/MIG-004
+stay In Progress. See [contract](../migration/pending-applications.md).
+
+Previous increment: **Separately approved imported student access and onboarding policy** (PR #212, merged).
+PR #211 is merged. The stage added a separate signature/permission and
 atomic student-role journal for already imported paid graphs, explicit holds,
 active/email-verified eligibility, password-setup classification and replay
 that preserves later revocation/suspension. Rehearsal delivery stays silent.

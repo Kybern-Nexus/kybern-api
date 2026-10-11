@@ -36,10 +36,10 @@ Identity operator decision. This work assigns it only in isolated test fixtures,
 never in the main database. Down removes the key and its role assignments,
 touching no unrelated permission or enrollment; re-up starts unassigned again.
 
-The exact reviewed rehearsal target pin advances to clean schema 51. Older,
+The exact reviewed rehearsal target pin advances to clean schema 52. Older,
 future and dirty targets fail closed. V1 source remains at its pinned version-32
 contract. Approval validation does not run migrations or imports. Existing
-schema-49/50 approvals require review and a new signature for schema 51.
+schema-49/50/51 approvals require review and a new signature for schema 52.
 
 ## Read-only validation / writer boundary
 
