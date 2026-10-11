@@ -2,6 +2,12 @@
 .env
 .env.*
 !.env.example
+**/*.env
+**/*.env.*
+!**/*.env.example
+deploy/staging/bootstrap.env
+deploy/staging/backups
+deploy/staging/restore-review
 bin
 coverage
 dist
