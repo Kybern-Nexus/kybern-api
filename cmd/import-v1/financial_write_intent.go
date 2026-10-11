@@ -18,10 +18,15 @@ func runFinancialWriteIntent(ctx context.Context, args []string, env func(string
 
 func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer, project bool) int {
 	applyWrite := len(args) > 0 && args[0] == "apply-academy-enrollments"
-	applyApproval := len(args) > 0 && (args[0] == "validate-academy-apply-approval" || applyWrite)
+	studentAccess := len(args) > 0 && args[0] == "apply-student-access"
+	applyApproval := len(args) > 0 && (args[0] == "validate-academy-apply-approval" || applyWrite || studentAccess)
 	offset, expected := 1, 12
+	approvalOffset := 1
 	if applyApproval {
 		offset, expected = 3, 14
+	}
+	if studentAccess {
+		offset, expected, approvalOffset = 5, 16, 3
 	}
 	if len(args) != expected {
 		fmt.Fprint(diagnostics, usage)
@@ -79,12 +84,12 @@ func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(st
 	}
 	var r any
 	if applyApproval {
-		raw, e := readBounded(args[1], v1import.MaxConfigBytes)
+		raw, e := readBounded(args[approvalOffset], v1import.MaxConfigBytes)
 		if e != nil {
 			fmt.Fprintln(diagnostics, "cannot read bounded Academy apply approval")
 			return 2
 		}
-		encoded, e := readBounded(args[2], 256)
+		encoded, e := readBounded(args[approvalOffset+1], 256)
 		if e != nil {
 			fmt.Fprintln(diagnostics, "cannot read bounded Academy apply signature")
 			return 2
@@ -99,7 +104,29 @@ func runFinancialWriteIntentMode(ctx context.Context, args []string, env func(st
 			fmt.Fprintln(diagnostics, e)
 			return 2
 		}
-		if applyWrite {
+		if studentAccess {
+			accessRaw, e := readBounded(args[1], v1import.MaxIdentityReviewBytes)
+			if e != nil {
+				fmt.Fprintln(diagnostics, "cannot read bounded student access approval")
+				return 2
+			}
+			encoded, e := readBounded(args[2], 256)
+			if e != nil {
+				fmt.Fprintln(diagnostics, "cannot read bounded student access signature")
+				return 2
+			}
+			sig, e := base64.StdEncoding.DecodeString(string(encoded))
+			if e != nil {
+				fmt.Fprintln(diagnostics, "invalid student access signature encoding")
+				return 2
+			}
+			access, e := v1import.VerifyStudentAccess(accessRaw, sig, ed25519.PublicKey(key), approval, time.Now())
+			if e != nil {
+				fmt.Fprintln(diagnostics, e)
+				return 2
+			}
+			r, err = v1import.ApplyStudentAccess(ctx, access, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		} else if applyWrite {
 			r, err = v1import.ApplyAcademyEnrollments(ctx, approval, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
 		} else {
 			r, err = v1import.ValidateAcademyApplyApproval(ctx, approval, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))

@@ -24,9 +24,13 @@ type LegacyRoleGrant struct {
 }
 
 func (g LegacyRoleGrant) Validate() error {
+	return g.validate(false)
+}
+
+func (g LegacyRoleGrant) validate(student bool) error {
 	a := g.Assignment
 	if a.Validate() != nil || a.GrantedBy == nil || *a.GrantedBy == a.UserID || a.RevokedAt != nil ||
-		(g.RoleKey != PrivilegedRoleAdministrator && g.RoleKey != PrivilegedRoleInstructor) ||
+		(!student && g.RoleKey != PrivilegedRoleAdministrator && g.RoleKey != PrivilegedRoleInstructor || student && g.RoleKey != StudentRoleKey) ||
 		g.ExpectedPermissions == nil || len(g.ExpectedPermissions) > 128 || g.EvidenceDigest == ([32]byte{}) {
 		return ErrLegacyImportConflict
 	}
@@ -51,10 +55,14 @@ func (g LegacyRoleGrant) fingerprint() [32]byte {
 // CheckLegacyRoleGrant verifies original provenance, retaining current expiry
 // and revocation. New grants require an active, verified imported subject.
 func CheckLegacyRoleGrant(ctx context.Context, tx database.Transaction, g LegacyRoleGrant) (bool, error) {
+	return checkLegacyRoleGrant(ctx, tx, g, false)
+}
+
+func checkLegacyRoleGrant(ctx context.Context, tx database.Transaction, g LegacyRoleGrant, student bool) (bool, error) {
 	if tx == nil {
 		return false, ErrLegacyImportUnavailable
 	}
-	if g.Validate() != nil {
+	if g.validate(student) != nil {
 		return false, ErrLegacyImportConflict
 	}
 	a := g.Assignment
@@ -123,10 +131,25 @@ func CheckLegacyRoleGrant(ctx context.Context, tx database.Transaction, g Legacy
 // ImportLegacyRoleGrant must share a transaction with its mapping/checkpoint.
 // Catalogue locks keep a reviewed permission set stable until batch commit.
 func ImportLegacyRoleGrant(ctx context.Context, tx database.Transaction, g LegacyRoleGrant) (bool, error) {
+	return importLegacyRoleGrant(ctx, tx, g, false)
+}
+
+// ImportLegacyStudentRoleGrant is silent migration persistence. The coordinator
+// must prove a paid imported enrollment and separate student-access approval.
+// It never activates an account, issues credentials or regrants a revoked role.
+func ImportLegacyStudentRoleGrant(ctx context.Context, tx database.Transaction, g LegacyRoleGrant) (bool, error) {
+	return importLegacyRoleGrant(ctx, tx, g, true)
+}
+
+func CheckLegacyStudentRoleGrant(ctx context.Context, tx database.Transaction, g LegacyRoleGrant) (bool, error) {
+	return checkLegacyRoleGrant(ctx, tx, g, true)
+}
+
+func importLegacyRoleGrant(ctx context.Context, tx database.Transaction, g LegacyRoleGrant, student bool) (bool, error) {
 	if tx == nil {
 		return false, ErrLegacyImportUnavailable
 	}
-	if g.Validate() != nil {
+	if g.validate(student) != nil {
 		return false, ErrLegacyImportConflict
 	}
 	if _, err := tx.Exec(ctx, `LOCK TABLE auth.roles,auth.role_permissions IN SHARE MODE`); err != nil {
@@ -135,7 +158,7 @@ func ImportLegacyRoleGrant(ctx context.Context, tx database.Transaction, g Legac
 	if _, err := tx.Exec(ctx, `SELECT id FROM auth.users WHERE id=$1::uuid FOR SHARE`, g.Assignment.UserID); err != nil {
 		return false, ErrLegacyImportUnavailable
 	}
-	replay, err := CheckLegacyRoleGrant(ctx, tx, g)
+	replay, err := checkLegacyRoleGrant(ctx, tx, g, student)
 	if err != nil || replay {
 		return replay, err
 	}

@@ -140,7 +140,11 @@ func TestLegacyInstallmentPersistenceAgainstPostgreSQL(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = engine.Close() })
 	before = count()
-	if _, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 9}); err == nil || count() != before {
+	state, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: int(state.Version) - 41}); err == nil || count() != before {
 		t.Fatal("destructive downgrade", err)
 	}
 }

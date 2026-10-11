@@ -27,6 +27,12 @@ type AcademyApplyReport struct {
 // never grants roles, emits onboarding messages or adopts unrelated target rows.
 // Replay is deliberately strict: later live edits cause a conflict, not a reset.
 func ApplyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval, sourceURL, targetURL string) (AcademyApplyReport, error) {
+	return applyAcademyEnrollments(ctx, v, sourceURL, targetURL, nil)
+}
+
+// access is reachable only through the separately signed student-access command.
+// That mode requires an already completed graph import; it cannot import graphs.
+func applyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval, sourceURL, targetURL string, access *studentAccessOperation) (AcademyApplyReport, error) {
 	r := AcademyApplyReport{FinancialWriteIntentReport: FinancialWriteIntentReport{Status: "blocked"}}
 	if v.validate(time.Now()) != nil {
 		return r, ErrConfig
@@ -93,6 +99,13 @@ func ApplyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 		if _, e := tx.Exec(ctx, `SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='20s'`); e != nil {
 			return ErrUnavailable
 		}
+		if access != nil {
+			// Serialize role writers before acquiring shared authorization locks;
+			// avoids concurrent SHARE-to-write lock upgrades and preserves replay.
+			if _, e := tx.Exec(ctx, `LOCK TABLE auth.role_assignments IN SHARE ROW EXCLUSIVE MODE`); e != nil {
+				return ErrUnavailable
+			}
+		}
 		if e := identity.LockMigrationAuthorization(ctx, tx); e != nil {
 			return ErrUnavailable
 		}
@@ -102,6 +115,14 @@ func ApplyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 			}
 			for _, p := range []string{PermissionApplyAcademyImport, identity.PermissionImportLegacyPrincipals, academy.PermissionEnrollmentAdminister, academy.PermissionCohortAdminister, academy.PermissionCourseAdminister, billing.PermissionRecordManualPayment} {
 				if e := checkTargetPermission(ctx, tx, c, p); e != nil {
+					return e
+				}
+			}
+			if access != nil {
+				if access.approval.validate(time.Now()) != nil {
+					return ErrConfig
+				}
+				if e := checkTargetPermission(ctx, tx, c, PermissionApplyStudentAccess); e != nil {
 					return e
 				}
 			}
@@ -129,6 +150,9 @@ func ApplyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 			return ErrConflict
 		}
 		replayed = progress.Completed
+		if access != nil && !replayed {
+			return ErrConflict
+		}
 		// Immutable journal creation time is the actual initial reissue time.
 		// Replay rebuilds that same initial graph, never issuing new receipts.
 		var issuedAt time.Time
@@ -202,6 +226,11 @@ func ApplyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 			}
 			if e := journal.Complete(ctx, c.RunID); e != nil {
 				return journalError(e)
+			}
+		}
+		if access != nil {
+			if e := access.apply(ctx, tx, graphs); e != nil {
+				return e
 			}
 		}
 		return check()

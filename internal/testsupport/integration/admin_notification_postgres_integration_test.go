@@ -86,7 +86,9 @@ func TestAdminOperationalNotificationsAgainstPostgreSQL(t *testing.T) {
 	if n, err := service.MarkAllRead(ctx, user, now); err != nil || n != 0 {
 		t.Fatalf("repeat read all: %d %v", n, err)
 	}
-	if _, err = pool.Exec(ctx, `UPDATE admin.notifications SET kind='session_cancelled' WHERE id=$1::uuid`, first.ID); err == nil {
+	// All fixture events have the same occurred_at and UUID ordering is random.
+	// Always attempt a real change, even if the first row is already cancelled.
+	if _, err = pool.Exec(ctx, `UPDATE admin.notifications SET kind=CASE WHEN kind='session_cancelled' THEN 'session_rescheduled' ELSE 'session_cancelled' END WHERE id=$1::uuid`, first.ID); err == nil {
 		t.Fatal("immutable notification changed")
 	}
 	// Historic notices disappear as soon as the domain permission is removed.

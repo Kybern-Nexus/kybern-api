@@ -332,7 +332,17 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Atomic Academy/Billing rehearsal writer**.
+Current increment: **Separately approved imported student access and onboarding policy**.
+PR #211 is merged. The next stage adds a separate signature/permission and
+atomic student-role journal for already imported paid graphs, explicit holds,
+active/email-verified eligibility, password-setup classification and replay
+that preserves later revocation/suspension. Rehearsal delivery stays silent.
+The new reversible permission migration51 is unassigned; fresh graph/access
+approvals pin schema51. Pending applications, remaining adapters, full
+reconciliation and post-cutover delivery remain pending. MIG-003/MIG-004 stay
+In Progress. See [student-access contract](../migration/student-access.md).
+
+Previous increment: **Atomic Academy/Billing rehearsal writer** (PR #211, merged).
 PR #207 is merged. The explicit apply command composes full-payment and initial
 installment native writers with fresh source/authority/provenance/tuition/capacity
 checks, actual receipt reissue timing, stable mappings and immutable journal in
