@@ -74,6 +74,22 @@ func TestLegacyPaymentEvidence(t *testing.T) {
 	}
 }
 
+func TestLegacyPaymentEvidenceExcludesReviewedAliasWithoutMutatingSource(t *testing.T) {
+	cutover := time.Now().UTC().Add(-time.Hour)
+	source := legacyFinancialFixture(cutover)
+	source.Applications = nil
+	source.Payments = append(source.Payments, LegacyFinancialPayment{ID: "2", PartyID: source.Payments[0].PartyID, Amount: "100", Reference: source.Payments[0].Reference, Gateway: "paystack", CreatedAt: source.Payments[0].CreatedAt})
+	evidence := paymentEvidenceFixture(source, cutover)
+	excluded := map[string]bool{"payment_history:2": true}
+	if _, err := ValidateLegacyPaymentEvidence(source, evidence, cutover); err != ErrLegacyPaymentEvidence {
+		t.Fatal("unsigned duplicate alias was accepted")
+	}
+	counts, err := ValidateLegacyPaymentEvidenceWithReferenceReview(source, evidence, cutover, excluded, nil)
+	if err != nil || counts.PaystackPayments != 2 || len(source.Payments) != 2 {
+		t.Fatalf("reviewed alias validation=%+v err=%v sourceRows=%d", counts, err, len(source.Payments))
+	}
+}
+
 func TestLegacyPaymentFeeEvidence(t *testing.T) {
 	cutover := time.Now().UTC().Add(-time.Hour)
 	s := legacyFinancialFixture(cutover)

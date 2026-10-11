@@ -69,10 +69,17 @@ func (v VerifiedFinancialPlanReview) validate(now time.Time) error {
 		d, e := hex.DecodeString(s)
 		return e == nil && len(d) == 32 && hex.EncodeToString(d) == s
 	}
-	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || (c.Version < 1 || c.Version > 3) || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || int64(len(c.Allocations)) != c.SourceRows || len(c.Obligations) > 10000 {
+	allocationRowsMatch := int64(len(c.Allocations)) == c.SourceRows
+	if c.Version == 4 {
+		allocationRowsMatch = len(c.Allocations) == len(v.payments.evidence.Rows) && v.payments.evidence.Version == 3 && v.payments.referenceReview.verified
+	} else if v.payments.evidence.Version == 3 {
 		return ErrConfig
 	}
-	if c.Version == 1 && len(c.InstallmentDecisions) != 0 || c.Version >= 2 && len(c.InstallmentDecisions) != len(c.Obligations) || c.Version < 3 && len(c.ReceiptDecisions) != 0 || c.Version == 3 && int64(len(c.ReceiptDecisions)) != c.SourceRows {
+	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || (c.Version < 1 || c.Version > 4) || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || !allocationRowsMatch || len(c.Obligations) > 10000 {
+		return ErrConfig
+	}
+	receiptRowsMatch := c.Version == 3 && int64(len(c.ReceiptDecisions)) == c.SourceRows || c.Version == 4 && len(c.ReceiptDecisions) == len(c.Allocations)
+	if c.Version == 1 && len(c.InstallmentDecisions) != 0 || c.Version >= 2 && len(c.InstallmentDecisions) != len(c.Obligations) || c.Version < 3 && len(c.ReceiptDecisions) != 0 || c.Version >= 3 && !receiptRowsMatch {
 		return ErrConfig
 	}
 	for _, d := range c.ReceiptDecisions {
@@ -124,6 +131,11 @@ type FinancialPlanReport struct {
 	Obligations                  int    `json:"obligations"`
 	AllocatedPayments            int    `json:"allocated_payments"`
 	HeldPayments                 int    `json:"held_payments"`
+	DuplicateReferenceGroups     int    `json:"duplicate_reference_groups"`
+	SamePaymentGroups            int    `json:"same_payment_groups"`
+	DistinctPaymentGroups        int    `json:"distinct_payment_groups"`
+	HeldDuplicateGroups          int    `json:"held_duplicate_groups"`
+	AliasRowsExcluded            int    `json:"alias_rows_excluded"`
 	Pending                      int    `json:"pending_obligations"`
 	Partial                      int    `json:"partial_obligations"`
 	Paid                         int    `json:"paid_obligations"`
@@ -164,7 +176,13 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 	if _, e := ValidateFinancialEvidenceReview(ctx, v.payments, sourceURL, targetURL); e != nil {
 		return r, e
 	}
-	tr, e := ValidateFinancialTuitionReview(ctx, v.tuition, sourceURL, targetURL)
+	var tr FinancialTuitionReport
+	var e error
+	if v.payments.evidence.Version == 3 {
+		tr, e = ValidateFinancialTuitionReviewWithReferenceReview(ctx, v.tuition, v.payments.referenceReview, sourceURL, targetURL)
+	} else {
+		tr, e = ValidateFinancialTuitionReview(ctx, v.tuition, sourceURL, targetURL)
+	}
 	if e != nil {
 		return r, e
 	}
@@ -176,20 +194,49 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
-	counts, e := billing.ValidateLegacyFinancialPlan(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.CutoverAt)
+	excluded, reviewed, e := financialReferenceSelection(source, v.payments.referenceReview, v.payments.evidence.Version == 3)
+	if e != nil {
+		return r, e
+	}
+	groups, e := financialReferenceGroups(source)
+	if e != nil {
+		return r, ErrSource
+	}
+	r.DuplicateReferenceGroups = len(groups)
+	decisions := map[string]FinancialReferenceGroupDecision{}
+	if v.payments.evidence.Version == 3 {
+		for _, decision := range v.payments.referenceReview.config.Groups {
+			decisions[decision.ReferenceSHA256] = decision
+		}
+	}
+	for hash, members := range groups {
+		decision, ok := decisions[hash]
+		if !ok {
+			r.HeldDuplicateGroups++
+			continue
+		}
+		switch decision.Disposition {
+		case "same_payment":
+			r.SamePaymentGroups++
+			r.AliasRowsExcluded += len(members) - 1
+		case "distinct_payments":
+			r.DistinctPaymentGroups++
+		}
+	}
+	counts, e := billing.ValidateLegacyFinancialPlanWithReferenceReview(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.CutoverAt, excluded, reviewed)
 	if e != nil {
 		return r, e
 	}
 	var installmentCounts billing.LegacyInstallmentCounts
 	if c.Version >= 2 {
 		var err error
-		installmentCounts, err = billing.ValidateLegacyInstallments(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.InstallmentDecisions, c.CutoverAt)
+		installmentCounts, err = billing.ValidateLegacyInstallmentsWithReferenceReview(source, v.payments.evidence.Rows, v.tuition.config.Students, c.Obligations, c.Allocations, c.InstallmentDecisions, c.CutoverAt, excluded, reviewed)
 		if err != nil {
 			return r, err
 		}
 	}
 	var receiptCounts billing.LegacyReceiptCounts
-	if c.Version == 3 {
+	if c.Version >= 3 {
 		receiptCounts, e = billing.ValidateLegacyReceipts(c.SourceDatabase, v.payments.evidence.Rows, c.Allocations, c.ReceiptDecisions, c.CutoverAt, c.ReviewedAt)
 		if e != nil {
 			return r, e
@@ -224,7 +271,7 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 		r.InstallmentReviewValidated = true
 		r.InstallmentsVerified = ic.Held == 0 && tr.Held == 0 && counts.HeldPayments == 0 && len(c.Obligations) > 0
 	}
-	if c.Version == 3 {
+	if c.Version >= 3 {
 		r.ReceiptReviewValidated = true
 		r.HistoricalReceipts = receiptCounts.Historical
 		r.ProposedReissues = receiptCounts.Reissues

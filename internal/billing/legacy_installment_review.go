@@ -45,8 +45,12 @@ type LegacyInstallmentCounts struct{ FullPayment, Plans, Pending, Active, Paid, 
 // cumulative settled ledger. Future due dates are permitted, future lifecycle
 // evidence is not. The live worker's strict grace-boundary rule is preserved.
 func ValidateLegacyInstallments(source LegacyFinancialSource, evidence []LegacyPaymentEvidence, tuition []LegacyTuitionDecision, obligations []LegacyObligationProposal, allocations []LegacyAllocationProposal, decisions []LegacyInstallmentDecision, cutoff time.Time) (LegacyInstallmentCounts, error) {
+	return ValidateLegacyInstallmentsWithReferenceReview(source, evidence, tuition, obligations, allocations, decisions, cutoff, nil, nil)
+}
+
+func ValidateLegacyInstallmentsWithReferenceReview(source LegacyFinancialSource, evidence []LegacyPaymentEvidence, tuition []LegacyTuitionDecision, obligations []LegacyObligationProposal, allocations []LegacyAllocationProposal, decisions []LegacyInstallmentDecision, cutoff time.Time, excludedSourceRows, reviewedReferences map[string]bool) (LegacyInstallmentCounts, error) {
 	fail := func() (LegacyInstallmentCounts, error) { return LegacyInstallmentCounts{}, ErrLegacyInstallmentReview }
-	if _, err := ValidateLegacyFinancialPlan(source, evidence, tuition, obligations, allocations, cutoff); err != nil || len(decisions) != len(obligations) {
+	if _, err := ValidateLegacyFinancialPlanWithReferenceReview(source, evidence, tuition, obligations, allocations, cutoff, excludedSourceRows, reviewedReferences); err != nil || len(decisions) != len(obligations) {
 		return fail()
 	}
 	ob := map[string]LegacyObligationProposal{}

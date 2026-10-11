@@ -37,8 +37,18 @@ func (LegacyPaymentEvidence) Format(s fmt.State, _ rune) {
 type LegacyPaymentEvidenceCounts struct{ PaystackPayments, ManualPayments, FeesReviewed, FeesUnknown int }
 
 func ValidateLegacyPaymentEvidence(source LegacyFinancialSource, evidence []LegacyPaymentEvidence, cutover time.Time) (LegacyPaymentEvidenceCounts, error) {
+	return ValidateLegacyPaymentEvidenceWithReferenceReview(source, evidence, cutover, nil, nil)
+}
+
+// ValidateLegacyPaymentEvidenceWithReferenceReview validates the selected
+// economic payment rows after applying an already-verified reference review.
+// excludedSourceRows identifies reviewed same-payment aliases and held rows;
+// reviewedReferences contains exact repeated references dispositioned as
+// distinct payments. Callers must derive both from a signed, source-bound review.
+func ValidateLegacyPaymentEvidenceWithReferenceReview(source LegacyFinancialSource, evidence []LegacyPaymentEvidence, cutover time.Time, excludedSourceRows, reviewedReferences map[string]bool) (LegacyPaymentEvidenceCounts, error) {
 	r := LegacyPaymentEvidenceCounts{}
-	checks := ReconcileLegacyFinancialSource(source, cutover)
+	source = ExcludeLegacyFinancialPaymentRows(source, excludedSourceRows)
+	checks := ReconcileLegacyFinancialSourceWithReviewedReferences(source, cutover, reviewedReferences)
 	// Payment evidence cannot waive discrepancies or fabricate an installment.
 	for reason := range checks.Reasons {
 		if reason != "manual_payment_evidence_required" && reason != "installment_lock_evidence_required" {
@@ -112,4 +122,27 @@ func ValidateLegacyPaymentEvidence(source LegacyFinancialSource, evidence []Lega
 		return LegacyPaymentEvidenceCounts{}, ErrLegacyPaymentEvidence
 	}
 	return r, nil
+}
+
+// ExcludeLegacyFinancialPaymentRows returns a copy with explicitly held or
+// same-payment alias rows removed from the economic projection. The original
+// source snapshot remains untouched and is still fingerprinted in full.
+func ExcludeLegacyFinancialPaymentRows(source LegacyFinancialSource, excluded map[string]bool) LegacyFinancialSource {
+	if len(excluded) == 0 {
+		return source
+	}
+	payments := make([]LegacyFinancialPayment, 0, len(source.Payments))
+	for _, p := range source.Payments {
+		if !excluded["payment_history:"+p.ID] {
+			payments = append(payments, p)
+		}
+	}
+	waitlistPayments := make([]LegacyFinancialPayment, 0, len(source.WaitlistPayments))
+	for _, p := range source.WaitlistPayments {
+		if !excluded["waitlist_transactions:"+p.ID] {
+			waitlistPayments = append(waitlistPayments, p)
+		}
+	}
+	source.Payments, source.WaitlistPayments = payments, waitlistPayments
+	return source
 }

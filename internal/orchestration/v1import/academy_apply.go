@@ -72,10 +72,14 @@ func applyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 	}
 	plan := v.intent.plan
 	collectionSources := academyCollectionSources(c, plan)
-	if _, err = billing.ValidateLegacyTuition(source, plan.tuition.config.Students, c.CutoverAt); err != nil {
+	excluded, reviewed, selectionErr := financialReferenceSelection(source, plan.payments.referenceReview, plan.payments.evidence.Version == 3)
+	if selectionErr != nil {
+		return r, selectionErr
+	}
+	if _, err = billing.ValidateLegacyTuitionWithReferenceReview(source, plan.tuition.config.Students, c.CutoverAt, excluded, reviewed); err != nil {
 		return r, ErrSource
 	}
-	if _, err = billing.ValidateLegacyFinancialPlan(source, plan.payments.evidence.Rows, plan.tuition.config.Students, plan.config.Obligations, plan.config.Allocations, c.CutoverAt); err != nil {
+	if _, err = billing.ValidateLegacyFinancialPlanWithReferenceReview(source, plan.payments.evidence.Rows, plan.tuition.config.Students, plan.config.Obligations, plan.config.Allocations, c.CutoverAt, excluded, reviewed); err != nil {
 		return r, ErrSource
 	}
 	for _, d := range v.intent.config.Students {

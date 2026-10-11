@@ -4,7 +4,9 @@ For explicitly re-signed version 2 plans, see
 [historical installment/lock review](financial-installment-review.md). Version 1
 below remains supported without installment approval; it is never auto-upgraded.
 Version 3 explicitly adds [receipt/reissue decisions](financial-receipt-review.md)
-without silently extending the scope of existing signatures.
+without silently extending the scope of existing signatures. Version 4 is only
+for version-3 payment evidence carrying the signed duplicate-reference review;
+it accounts for selected economic payment rows instead of all raw ledger rows.
 
 ```sh
 go run ./cmd/import-v1 validate-financial-plan \
@@ -82,8 +84,13 @@ uses the current clock, cohort start, student creation or payment time as an
 automatic substitute. Synthetic application/payment IDs and operational lifecycle
 timestamps remain the later persistence adapter's responsibility.
 
-Every row of `payment_history` and `waitlist_transactions` appears exactly once
-in `allocations`, with its original table and source ID. An allocation uses:
+For versions 1–3, every row of `payment_history` and `waitlist_transactions`
+appears exactly once in `allocations`, with its original table and source ID.
+Version 4 covers exactly the selected rows in the signed version-3 evidence
+document. Same-payment aliases and undecided duplicate-group rows remain in the
+source audit but have no allocation, receipt, installment payment, or Billing
+transaction. Distinct-payment members remain individually covered. An allocation
+uses:
 
 ```json
 {
