@@ -326,21 +326,31 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-11): this migration branch includes main through PR #210. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-11): current MIG-004 work starts from merged PR #215 at main head `763ba24`. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Read-only Billing target reconciliation**. The new operator
-command verifies the signed Academy apply approval and write intent, exact
-financial/enrollment snapshots, completed immutable import journal, all required
-legacy-ID mappings and exact native Billing payment graphs. It reports
-aggregate match/missing/conflict counts for payments, transactions, allocations,
-receipts and historical installment records. Both databases remain read-only;
-external provider authenticity, unselected/held source records, full financial
-reconciliation and cutover remain outstanding. MIG-003/MIG-004 stay In Progress.
-See [operator contract](../migration/financial-target-reconciliation.md) and
+Current increment: **Signed financial duplicate-reference review**. The
+read-only operator command binds reviewer decisions to the exact pinned V1
+financial snapshot, requires exact source group membership, defaults omitted
+groups to held, and distinguishes a reviewed single canonical payment from
+independent transactions. Same-payment aliases remain excluded from import;
+distinct rows require independent evidence references. This decision report
+does not authenticate provider artifacts or alter existing financial preflight
+behavior, and never authorizes a write. MIG-003/MIG-004 stay In Progress. See
+[operator contract](../migration/financial-reference-review.md) and
+[verification evidence](../migration/evidence/mig-004-financial-reference-review.md).
+
+Previous increment: **Read-only Billing target reconciliation** (PR #215,
+merged). Its operator command verifies the signed Academy apply approval and
+write intent, exact snapshots, completed immutable import journal, required
+legacy-ID mappings and native Billing payment graphs. It reports aggregate
+match/missing/conflict counts for payments, transactions, allocations, receipts
+and installment records. External provider authenticity, unselected/held source
+records, full financial reconciliation and cutover remain outstanding. See
+[operator contract](../migration/financial-target-reconciliation.md) and
 [verification evidence](../migration/evidence/mig-004-financial-target-reconciliation.md).
 
 Previous increment: **Reviewed application-only Identity provisioning** (PR #214, merged).
