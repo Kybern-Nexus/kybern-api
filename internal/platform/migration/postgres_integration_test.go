@@ -41,7 +41,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 50})
+	}), migration.State{Version: 51})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -50,6 +50,16 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	t.Cleanup(func() {
 		_ = database.Close(context.Background())
 	})
+	assertStudentAccessPermission(t, ctx, database, true)
+	// An explicit operator grant is removed by down; re-up stays unassigned.
+	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM auth.roles r,auth.permissions p WHERE r.role_key='academy.student' AND p.permission_key='identity.legacy_student_access.apply'`); err != nil {
+		t.Fatal(err)
+	}
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionDown, Steps: 1}), migration.State{Version: 50})
+	assertStudentAccessPermission(t, ctx, database, false)
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionUp, Steps: 1}), migration.State{Version: 51})
+	assertStudentAccessPermission(t, ctx, database, true)
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionDown, Steps: 1}), migration.State{Version: 50})
 	assertInstructorReportingGrant := func(want bool) {
 		t.Helper()
 		var granted bool
@@ -142,10 +152,10 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 50})
+	}), migration.State{Version: 51})
 	// Rollback must remove explicit operator assignments as well as the key.
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 6,
+		Direction: migration.DirectionDown, Steps: 7,
 	}), migration.State{Version: 44})
 	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM (SELECT id FROM auth.roles ORDER BY id LIMIT 1) r,auth.permissions p WHERE p.permission_key='academy.legacy_enrollment.apply'`); err != nil {
 		t.Fatal(err)
@@ -381,7 +391,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 50})
+	}), migration.State{Version: 51})
 	// Validate the new operational grants before exercising the historical
 	// baseline assertions, which deliberately require unassigned permissions.
 	for _, key := range []string{"academy.instructor.administer", "academy.reporting.read", "content.manage", "workforce.member.read"} {
@@ -392,7 +402,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	}
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 6,
+		Direction: migration.DirectionDown, Steps: 7,
 	}), migration.State{Version: 44})
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)

@@ -88,7 +88,11 @@ func TestAccountProfileAgainstPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer engine.Close()
-	if _, err = engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: 1}); err == nil {
+	state, err := engine.Run(ctx, migration.Command{Direction: migration.DirectionVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = engine.Run(ctx, migration.Command{Direction: migration.DirectionDown, Steps: int(state.Version) - 49}); err == nil {
 		t.Fatal("downgrade erased saved names")
 	}
 	var preserved int

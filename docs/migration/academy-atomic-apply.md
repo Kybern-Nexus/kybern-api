@@ -10,13 +10,13 @@ The new command **writes**; validation and preview commands remain read-only.
   database. V1 connections are repeatable-read and read-only; this command does
   not freeze production or independently authenticate provider exports.
 - Set `KYBERN_V1_DATABASE_URL` to that source, `KYBERN_IMPORT_DATABASE_URL` to a
-  writable isolated rehearsal target at clean schema **50**, and
+  writable isolated rehearsal target at clean schema **51**, and
   `KYBERN_IMPORT_REVIEW_KEY` to the trusted base64 Ed25519 public key.
 - Import Identity and the approved catalogue first. Supply the complete fresh
   lifecycle/financial/fee/tuition review chain and separately signed apply
   approval. The actor must currently hold `academy.legacy_enrollment.apply`
   plus prerequisite Identity, Academy and Billing permissions.
-  Approvals must be freshly signed for schema 50; schema-44/47 approvals are not
+  Approvals must be freshly signed for schema 51; schema-44/47/50 approvals are not
   silently upgraded. The original dedicated permission migration remains 44.
 - Select 1–1000 full-payment or initial-installment-confirmed student graphs.
   Other reviewed students remain held. This is one atomic transaction, not a
@@ -60,3 +60,7 @@ waitlist-only import, media/session/assignment adapter, production freeze or
 cutover is added. Exact graph comparison is not full source-to-target financial
 reconciliation. MIG-003/MIG-004 stay In Progress pending these remaining stages
 and full rehearsals. No main local DB migration, V1 code, HTTP or frontend change.
+
+Student grants are now available only through the separate
+[student-access command and policy](student-access.md), never this paid-graph
+command. Historical verification evidence above remains specific to PR #211.

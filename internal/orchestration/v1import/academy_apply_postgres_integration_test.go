@@ -125,6 +125,7 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	}
 	run(false, false) // Review alone cannot authorize writes.
 	grant()
+	testStudentAccessCLI(t, v, binary, env, approval, paths, key, source, target, true)
 	// Capacity failure happens after Billing insertion: every row/journal rolls back.
 	var capacity int
 	if err := target.QueryRow(ctx, `SELECT capacity FROM academy.cohorts WHERE id=$1::uuid`, v.enrollment.config.Students[0].CohortID).Scan(&capacity); err != nil {
@@ -220,6 +221,7 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	if _, err := target.Exec(ctx, `UPDATE shared.import_runs SET created_at=now() WHERE id=$1::uuid`, v.config.RunID); err == nil {
 		t.Fatal("journal initial issuance is mutable")
 	}
+	testStudentAccessCLI(t, v, binary, env, approval, paths, key, source, target, false)
 	revoke()
 	run(false, false) // Replay still requires current authority.
 	grant()
