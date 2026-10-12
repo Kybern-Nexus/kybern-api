@@ -164,3 +164,65 @@ func TestFinancialEvidenceReviewCarriesSignedReferenceDisposition(t *testing.T) 
 		t.Fatal("unsigned embedded duplicate decision accepted")
 	}
 }
+
+func TestFinancialEvidenceReviewV4BindsOriginalArtifacts(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Now().UTC()
+	config := validConfig()
+	config.CutoverAt = now.Add(-2 * time.Hour)
+	config.SourceRows = 1
+	reference := FinancialReferenceReview{Config: config, ReviewedAt: now.Add(-time.Minute), Groups: nil}
+	reference.Scope = FinancialReferenceScope
+	referenceRaw, _ := json.Marshal(reference)
+	fee := int64(0)
+	artifactDigest := sha256.Sum256([]byte("restricted-approved-provider-export"))
+	feeDigest := sha256.Sum256([]byte("restricted-fee-statement"))
+	evidence := FinancialEvidenceDocument{Version: 4, Scope: "normalized_legacy_payment_evidence", Rows: []billing.LegacyPaymentEvidence{{
+		SourceTable: "payment_history", SourceID: "1", Kind: "paystack", Reference: "private-ref", AmountMinor: 100,
+		Currency: billing.CurrencyNGN, PayerEmailKey: "student@example.test", SettledAt: config.CutoverAt.Add(-time.Minute),
+		Status: "success", ProviderTransactionID: "provider-1", EvidenceRef: "finance/provider-export",
+		EvidenceSHA256: hex.EncodeToString(artifactDigest[:]), EvidenceRecordRef: "export-row/17", FeeMinor: &fee,
+		FeeEvidenceRef: "finance/provider-fees", FeeEvidenceSHA256: hex.EncodeToString(feeDigest[:]), FeeRecordRef: "fee-row/17",
+	}}, ReferenceReview: base64.StdEncoding.EncodeToString(referenceRaw), ReferenceSignature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, referenceRaw))}
+	evidenceRaw, _ := json.Marshal(evidence)
+	evidenceDigest := sha256.Sum256(evidenceRaw)
+	referenceDigest := sha256.Sum256(referenceRaw)
+	review := FinancialEvidenceReview{Config: config, ReviewedAt: now, EvidenceSHA256: hex.EncodeToString(evidenceDigest[:]), ReferenceReviewSHA256: hex.EncodeToString(referenceDigest[:])}
+	review.Version, review.Scope = 4, FinancialEvidenceScope
+	reviewRaw, _ := json.Marshal(review)
+	if _, err := VerifyFinancialEvidenceReview(reviewRaw, ed25519.Sign(priv, reviewRaw), pub, evidenceRaw, now); err != nil {
+		t.Fatal("signed artifact-bound evidence v4 rejected:", err)
+	}
+	legacyEvidence := evidence
+	legacyEvidence.Version = 3
+	legacyRaw, _ := json.Marshal(legacyEvidence)
+	legacyReview := review
+	legacyReview.Version = 3
+	legacyDigest := sha256.Sum256(legacyRaw)
+	legacyReview.EvidenceSHA256 = hex.EncodeToString(legacyDigest[:])
+	legacyReviewRaw, _ := json.Marshal(legacyReview)
+	if _, err := VerifyFinancialEvidenceReview(legacyReviewRaw, ed25519.Sign(priv, legacyReviewRaw), pub, legacyRaw, now); err != ErrConfig {
+		t.Fatal("version 3 silently accepted artifact-binding fields")
+	}
+
+	missingHash := evidence
+	missingHash.Rows = append([]billing.LegacyPaymentEvidence(nil), evidence.Rows...)
+	missingHash.Rows[0].EvidenceSHA256 = ""
+	missingRaw, _ := json.Marshal(missingHash)
+	missingDigest := sha256.Sum256(missingRaw)
+	missingReview := review
+	missingReview.EvidenceSHA256 = hex.EncodeToString(missingDigest[:])
+	missingReviewRaw, _ := json.Marshal(missingReview)
+	if _, err := VerifyFinancialEvidenceReview(missingReviewRaw, ed25519.Sign(priv, missingReviewRaw), pub, missingRaw, now); err != ErrConfig {
+		t.Fatal("missing original-artifact digest accepted")
+	}
+
+	evidence.Rows[0].EvidenceRecordRef = "private@example.test"
+	evidenceRaw, _ = json.Marshal(evidence)
+	evidenceDigest = sha256.Sum256(evidenceRaw)
+	review.EvidenceSHA256 = hex.EncodeToString(evidenceDigest[:])
+	reviewRaw, _ = json.Marshal(review)
+	if _, err := VerifyFinancialEvidenceReview(reviewRaw, ed25519.Sign(priv, reviewRaw), pub, evidenceRaw, now); err != ErrConfig {
+		t.Fatal("unsafe artifact locator accepted")
+	}
+}

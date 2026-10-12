@@ -146,3 +146,26 @@ func TestFinancialPlanReviewV4UsesReferenceSelectedPaymentCoverage(t *testing.T)
 		t.Fatal("missing selected payment allocation accepted")
 	}
 }
+
+func TestFinancialPlanReviewV5RequiresArtifactBoundEvidenceV4(t *testing.T) {
+	c, payments, tuition, pub, priv := financialPlanFixture(t)
+	payments.evidence.Version = 4
+	payments.referenceReview = VerifiedFinancialReferenceReview{
+		config:   FinancialReferenceReview{Config: payments.config.Config, ReviewedAt: time.Now().Add(-2 * time.Minute)},
+		verified: true,
+	}
+	payments.referenceReview.config.Scope = FinancialReferenceScope
+	plan := c
+	plan.Version = 5
+	plan.InstallmentDecisions = []billing.LegacyInstallmentDecision{{SourceStudentID: plan.Obligations[0].SourceStudentID, Disposition: "hold", HoldReason: "schedule_evidence_missing", EvidenceRef: "finance/schedule"}}
+	plan.ReceiptDecisions = []billing.LegacyReceiptDecision{{SourceTable: "payment_history", SourceID: "1", Disposition: "hold", HoldReason: "receipt_evidence_missing", EvidenceRef: "finance/receipt"}}
+	raw, _ := json.Marshal(plan)
+	if _, err := VerifyFinancialPlanReview(raw, ed25519.Sign(priv, raw), pub, payments, tuition, time.Now()); err != nil {
+		t.Fatal("version 5 plan with artifact-bound evidence v4 rejected:", err)
+	}
+	plan.Version = 4
+	raw, _ = json.Marshal(plan)
+	if _, err := VerifyFinancialPlanReview(raw, ed25519.Sign(priv, raw), pub, payments, tuition, time.Now()); err != ErrConfig {
+		t.Fatal("version 4 plan silently consumed evidence v4")
+	}
+}

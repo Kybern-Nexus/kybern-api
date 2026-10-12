@@ -3,13 +3,17 @@
 MIG-003 prerequisite after merged PR #202. V1's payment ledgers do not supply
 gateway fees. A missing fee must never become a zero-fee native transaction.
 This increment extends **read-only evidence review**, not financial apply.
+Evidence version 4 preserves explicit fee evidence and binds the original
+payment/fee artifact hashes; see [artifact binding](financial-evidence-review.md#version-4-original-evidence-artifact-bindings).
 Schema pin remains 43; MIG-003/MIG-004 remain In Progress.
 
-Use the existing `validate-financial-evidence` command. Both its signed review
-and hash-bound normalized evidence document must use the same `version: 2`.
-Version 3 retains these explicit fee requirements while composing the signed
-duplicate-reference review. Scopes, bounded files, trusted Ed25519 key, source fingerprint, actor authority,
-target policy, expiry and privacy rules remain unchanged. Evidence is still
+Use the existing `validate-financial-evidence` command. Its signed review and
+hash-bound normalized evidence document use the same version. Version 2 adds
+explicit fee evidence; version 3 composes the signed duplicate-reference
+review; version 4 additionally binds the original payment and fee artifacts by
+hash and record locator. Scopes, bounded files, trusted Ed25519 key, source
+fingerprint, actor authority, target policy, expiry and privacy rules remain
+unchanged. Evidence is still
 human-reviewed normalized provider/manual evidence, not an authenticated export
 fetched by this tool.
 

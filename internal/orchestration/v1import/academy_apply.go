@@ -72,7 +72,7 @@ func applyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 	}
 	plan := v.intent.plan
 	collectionSources := academyCollectionSources(c, plan)
-	excluded, reviewed, selectionErr := financialReferenceSelection(source, plan.payments.referenceReview, plan.payments.evidence.Version == 3)
+	excluded, reviewed, selectionErr := financialReferenceSelection(source, plan.payments.referenceReview, plan.payments.evidence.Version >= 3)
 	if selectionErr != nil {
 		return r, selectionErr
 	}

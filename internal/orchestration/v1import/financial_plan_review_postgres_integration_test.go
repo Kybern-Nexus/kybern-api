@@ -57,7 +57,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		p := FinancialEvidenceReview{Config: c.Config, ReviewedAt: c.ReviewedAt, EvidenceSHA256: sha(eraw)}
 		p.Scope = FinancialEvidenceScope
 		p.Version = evidence.Version
-		if evidence.Version == 3 {
+		if evidence.Version >= 3 {
 			rawReference, err := base64.StdEncoding.DecodeString(evidence.ReferenceReview)
 			if err != nil {
 				t.Fatal(err)
@@ -100,7 +100,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 		if before != fingerprint() {
 			t.Fatal("plan changed database")
 		}
-		for _, private := range []string{c.ActorID, c.Students[0].SourceID, c.Students[0].UserID, c.Students[0].CourseID, "private-payment-ref", "private-student@example.test", "private-provider-1", "finance/obligation", "finance/historical-schedule", "finance/lock", "KYBERN-HISTORICAL-001", "finance/historical-receipt", billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[0])} {
+		for _, private := range []string{c.ActorID, c.Students[0].SourceID, c.Students[0].UserID, c.Students[0].CourseID, "private-payment-ref", "private-student@example.test", "private-provider-1", "finance/obligation", "finance/historical-schedule", "finance/lock", "KYBERN-HISTORICAL-001", "finance/historical-receipt", "export-row/17", "fee-row/17", "waitlist-row/9", "waitlist-fee-row/9", sha([]byte("restricted-provider-export")), sha([]byte("restricted-provider-fee-record")), sha([]byte("restricted-waitlist-provider-export")), sha([]byte("restricted-waitlist-fee-record")), billing.LegacyReissueReceiptNumber(c.SourceDatabase, evidence.Rows[0])} {
 			if strings.Contains(out.String()+diag.String(), private) {
 				t.Fatal("private plan leaked")
 			}
@@ -419,11 +419,19 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	}}}
 	aliasReference.Scope = FinancialReferenceScope
 	aliasReferenceRaw, _ := json.Marshal(aliasReference)
-	evidence.Version = 3
+	evidence.Version = 4
 	evidence.Rows[0].EvidenceRef = "finance/duplicate-review"
+	evidence.Rows[0].EvidenceSHA256 = sha([]byte("restricted-provider-export"))
+	evidence.Rows[0].EvidenceRecordRef = "export-row/17"
+	evidence.Rows[0].FeeEvidenceSHA256 = sha([]byte("restricted-provider-fee-record"))
+	evidence.Rows[0].FeeRecordRef = "fee-row/17"
+	evidence.Rows[1].EvidenceSHA256 = sha([]byte("restricted-waitlist-provider-export"))
+	evidence.Rows[1].EvidenceRecordRef = "waitlist-row/9"
+	evidence.Rows[1].FeeEvidenceSHA256 = sha([]byte("restricted-waitlist-fee-record"))
+	evidence.Rows[1].FeeRecordRef = "waitlist-fee-row/9"
 	evidence.ReferenceReview = base64.StdEncoding.EncodeToString(aliasReferenceRaw)
 	evidence.ReferenceSignature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, aliasReferenceRaw))
-	plan.Version = 4
+	plan.Version = 5
 	secondDueAlias := created.AddDate(0, 0, 30)
 	plan.InstallmentDecisions = []billing.LegacyInstallmentDecision{{SourceStudentID: c.Students[0].SourceID, Disposition: "installments", EvidenceRef: "finance/schedule", Plan: &billing.LegacyInstallmentSchedule{
 		InitialAmountMinor: 10000, IntervalDays: 30, GraceDays: 3, CohortStartsAt: created, ActivatedAt: &created,
@@ -458,8 +466,12 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	if err != nil {
 		t.Fatal("alias payment evidence signature rejected:", err)
 	}
-	if _, err := ValidateFinancialEvidenceReview(ctx, verifiedEvidence, sourceURL, targetURL); err != nil {
+	artifactReport, err := ValidateFinancialEvidenceReview(ctx, verifiedEvidence, sourceURL, targetURL)
+	if err != nil {
 		t.Fatal("alias payment evidence preflight rejected:", err)
+	}
+	if !artifactReport.SelectedEvidenceArtifactsBound || artifactReport.SourceEvidenceBindings != 2 || artifactReport.FeeEvidenceBindings != 2 || artifactReport.ExternalAuthenticityVerified {
+		t.Fatalf("artifact binding report is incomplete or overclaims authenticity: %+v", artifactReport)
 	}
 	tuitionRaw, _ := os.ReadFile(paths[5])
 	tuitionSignatureText, _ := os.ReadFile(paths[6])

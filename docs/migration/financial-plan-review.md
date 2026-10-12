@@ -4,9 +4,10 @@ For explicitly re-signed version 2 plans, see
 [historical installment/lock review](financial-installment-review.md). Version 1
 below remains supported without installment approval; it is never auto-upgraded.
 Version 3 explicitly adds [receipt/reissue decisions](financial-receipt-review.md)
-without silently extending the scope of existing signatures. Version 4 is only
-for version-3 payment evidence carrying the signed duplicate-reference review;
-it accounts for selected economic payment rows instead of all raw ledger rows.
+without silently extending the scope of existing signatures. Version 4 consumes
+version-3 payment evidence carrying the signed duplicate-reference review;
+version 5 consumes version-4 artifact-bound evidence. Both account for selected
+economic payment rows instead of all raw ledger rows.
 
 ```sh
 go run ./cmd/import-v1 validate-financial-plan \
