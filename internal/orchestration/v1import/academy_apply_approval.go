@@ -60,7 +60,7 @@ func (v VerifiedAcademyApplyApproval) validate(now time.Time) error {
 	c, i := v.config, v.intent.config
 	b := c.Config
 	b.Scope = Scope
-	if !v.verified || b.validate(now) != nil || v.intent.validate(now) != nil || c.Version != 1 || c.BatchSize != 0 || c.Scope != AcademyApplyApprovalScope || c.Transformation != AcademyApplyTransformation || c.TargetSchemaVersion != AcademyApplyTargetVersion || c.IntentSHA256 == "" || c.IntentSHA256 != v.intent.reviewSHA256 || v.intent.enrollment.config.Version != 2 || (v.intent.plan.payments.evidence.Version != 2 && v.intent.plan.payments.evidence.Version != 3) || !sameFinancialSnapshot(c.Config, i.Config) || c.RunID != i.RunID || c.Namespace != i.Namespace || c.CutoverAt.After(now) || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.Before(i.ReviewedAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || c.ExpiresAt.After(i.ExpiresAt) {
+	if !v.verified || b.validate(now) != nil || v.intent.validate(now) != nil || c.Version != 1 || c.BatchSize != 0 || c.Scope != AcademyApplyApprovalScope || c.Transformation != AcademyApplyTransformation || c.TargetSchemaVersion != AcademyApplyTargetVersion || c.IntentSHA256 == "" || c.IntentSHA256 != v.intent.reviewSHA256 || v.intent.enrollment.config.Version != 2 || (v.intent.plan.payments.evidence.Version < 2 || v.intent.plan.payments.evidence.Version > 4) || !sameFinancialSnapshot(c.Config, i.Config) || c.RunID != i.RunID || c.Namespace != i.Namespace || c.CutoverAt.After(now) || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.Before(i.ReviewedAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || c.ExpiresAt.After(i.ExpiresAt) {
 		return ErrConfig
 	}
 	return nil

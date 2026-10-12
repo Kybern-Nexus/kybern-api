@@ -78,7 +78,7 @@ func (v VerifiedFinancialWriteIntent) validate(now time.Time) error {
 	c, e, p := v.config, v.enrollment.config, v.plan.config
 	b := c.Config
 	b.Scope = Scope
-	if !v.verified || !v.enrollment.verified || !v.plan.verified || b.validate(now) != nil || c.Scope != FinancialWriteIntentScope || c.Version != 1 || c.BatchSize != 0 || c.CutoverAt.After(now) || e.validate(now) != nil || v.plan.validate(now) != nil || (p.Version != 3 && p.Version != 4) || !sameFinancialSnapshot(c.Config, p.Config) ||
+	if !v.verified || !v.enrollment.verified || !v.plan.verified || b.validate(now) != nil || c.Scope != FinancialWriteIntentScope || c.Version != 1 || c.BatchSize != 0 || c.CutoverAt.After(now) || e.validate(now) != nil || v.plan.validate(now) != nil || (p.Version < 3 || p.Version > 5) || !sameFinancialSnapshot(c.Config, p.Config) ||
 		c.Namespace != p.Namespace || c.Namespace != e.Namespace || c.ActorID != e.ActorID || c.SourceDatabase != e.SourceDatabase || c.TargetDatabase != e.TargetDatabase || c.SourceCommit != e.SourceCommit || c.MigrationTree != e.MigrationTree || !c.CutoverAt.Equal(e.CutoverAt) ||
 		e.SourceRows != v.plan.tuition.config.EnrollmentSourceRows || e.SourceSHA256 != v.plan.tuition.config.EnrollmentSourceSHA256 ||
 		c.EnrollmentReviewSHA256 != v.enrollment.reviewSHA256 || c.FinancialPlanSHA256 != v.plan.reviewSHA256 ||

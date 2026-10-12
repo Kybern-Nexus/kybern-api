@@ -326,25 +326,25 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-11): current MIG-004 work starts from merged PR #215 at main head `763ba24`. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-12): current MIG-004 work starts from merged PR #218 at main head `33332de`. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Compose signed financial duplicate-reference decisions**.
-Evidence document version 3 embeds the exact signed reference review and
-signature; plan version 4 allocates and receipts only the selected economic
-payment rows. Undecided groups are held, same-payment siblings remain source
-evidence but are excluded from Billing graphs, and distinct payments require
-independent provider evidence. Every downstream preflight revalidates source
-membership and the signed chain; unrelated source totals and paid-application
-ambiguity remain blocking. External authenticity and target reconciliation are
-not claimed. MIG-003/MIG-004 stay In Progress. See
-[operator contract](../migration/financial-reference-composition.md),
-[evidence review](../migration/financial-evidence-review.md), and
-[reference review](../migration/financial-reference-review.md), with
-[verification evidence](../migration/evidence/mig-004-financial-reference-composition.md).
+Current increment: **Bind reviewed source payment artifacts to the pinned snapshot**.
+Evidence document version 4 adds exact SHA-256 digests and restricted record
+locators for the original payment and fee evidence artifacts on every selected
+row. The signed review binds those values to the same pinned V1 financial
+snapshot and duplicate-reference decision; financial plan version 5 is required
+to consume the new evidence. This is integrity/provenance binding only: no
+provider export is fetched or parsed, no Paystack API is called, and
+`external_authenticity_verified` remains false. Unselected duplicate groups
+remain held, and unrelated source discrepancies and paid-application ambiguity
+remain blocking. MIG-003/MIG-004 stay In Progress. See
+[operator contract](../migration/financial-evidence-review.md#version-4-original-evidence-artifact-bindings),
+[duplicate-reference composition](../migration/financial-reference-composition.md),
+and [verification evidence](../migration/evidence/mig-004-financial-artifact-binding.md).
 
 Previous increment: **Read-only Billing target reconciliation** (PR #215,
 merged). Its operator command verifies the signed Academy apply approval and

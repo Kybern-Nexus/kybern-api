@@ -72,13 +72,18 @@ func (v VerifiedFinancialPlanReview) validate(now time.Time) error {
 	allocationRowsMatch := int64(len(c.Allocations)) == c.SourceRows
 	if c.Version == 4 {
 		allocationRowsMatch = len(c.Allocations) == len(v.payments.evidence.Rows) && v.payments.evidence.Version == 3 && v.payments.referenceReview.verified
-	} else if v.payments.evidence.Version == 3 {
+	} else if c.Version == 5 {
+		allocationRowsMatch = len(c.Allocations) == len(v.payments.evidence.Rows) && v.payments.evidence.Version == 4 && v.payments.referenceReview.verified
+	} else if v.payments.evidence.Version >= 3 {
 		return ErrConfig
 	}
-	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || (c.Version < 1 || c.Version > 4) || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || !allocationRowsMatch || len(c.Obligations) > 10000 {
+	if (c.Version == 4 && v.payments.evidence.Version != 3) || (c.Version == 5 && v.payments.evidence.Version != 4) {
 		return ErrConfig
 	}
-	receiptRowsMatch := c.Version == 3 && int64(len(c.ReceiptDecisions)) == c.SourceRows || c.Version == 4 && len(c.ReceiptDecisions) == len(c.Allocations)
+	if !v.verified || !v.payments.verified || !v.tuition.verified || b.validate(now) != nil || c.Scope != FinancialPlanScope || (c.Version < 1 || c.Version > 5) || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 20000 || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || v.payments.config.validate(now) != nil || v.tuition.config.validate(now) != nil || !sameFinancialSnapshot(c.Config, v.payments.config.Config) || !sameFinancialSnapshot(c.Config, v.tuition.config.Config) || !hash(c.PaymentReviewSHA256) || !hash(c.TuitionReviewSHA256) || c.PaymentReviewSHA256 != v.payments.reviewSHA256 || c.TuitionReviewSHA256 != v.tuition.reviewSHA256 || c.ReviewedAt.Before(v.payments.config.ReviewedAt) || c.ReviewedAt.Before(v.tuition.config.ReviewedAt) || !allocationRowsMatch || len(c.Obligations) > 10000 {
+		return ErrConfig
+	}
+	receiptRowsMatch := c.Version == 3 && int64(len(c.ReceiptDecisions)) == c.SourceRows || (c.Version == 4 || c.Version == 5) && len(c.ReceiptDecisions) == len(c.Allocations)
 	if c.Version == 1 && len(c.InstallmentDecisions) != 0 || c.Version >= 2 && len(c.InstallmentDecisions) != len(c.Obligations) || c.Version < 3 && len(c.ReceiptDecisions) != 0 || c.Version >= 3 && !receiptRowsMatch {
 		return ErrConfig
 	}
@@ -178,7 +183,7 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 	}
 	var tr FinancialTuitionReport
 	var e error
-	if v.payments.evidence.Version == 3 {
+	if v.payments.evidence.Version >= 3 {
 		tr, e = ValidateFinancialTuitionReviewWithReferenceReview(ctx, v.tuition, v.payments.referenceReview, sourceURL, targetURL)
 	} else {
 		tr, e = ValidateFinancialTuitionReview(ctx, v.tuition, sourceURL, targetURL)
@@ -194,7 +199,7 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
-	excluded, reviewed, e := financialReferenceSelection(source, v.payments.referenceReview, v.payments.evidence.Version == 3)
+	excluded, reviewed, e := financialReferenceSelection(source, v.payments.referenceReview, v.payments.evidence.Version >= 3)
 	if e != nil {
 		return r, e
 	}
@@ -204,7 +209,7 @@ func ValidateFinancialPlanReview(ctx context.Context, v VerifiedFinancialPlanRev
 	}
 	r.DuplicateReferenceGroups = len(groups)
 	decisions := map[string]FinancialReferenceGroupDecision{}
-	if v.payments.evidence.Version == 3 {
+	if v.payments.evidence.Version >= 3 {
 		for _, decision := range v.payments.referenceReview.config.Groups {
 			decisions[decision.ReferenceSHA256] = decision
 		}

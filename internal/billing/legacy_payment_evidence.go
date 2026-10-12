@@ -24,10 +24,16 @@ type LegacyPaymentEvidence struct {
 	Status                string    `json:"status"`
 	ProviderTransactionID string    `json:"provider_transaction_id,omitempty"`
 	EvidenceRef           string    `json:"evidence_ref"`
+	// Version-4 migration reviews bind the exact restricted source artifact and
+	// record locator. They are reviewer attestations, not provider verification.
+	EvidenceSHA256    string `json:"evidence_sha256,omitempty"`
+	EvidenceRecordRef string `json:"evidence_record_ref,omitempty"`
 	// Nil means unknown, not zero. Versioned migration reviews require explicit
 	// evidence before a fee can be materialized into a native transaction.
-	FeeMinor       *int64 `json:"fee_minor,omitempty"`
-	FeeEvidenceRef string `json:"fee_evidence_ref,omitempty"`
+	FeeMinor          *int64 `json:"fee_minor,omitempty"`
+	FeeEvidenceRef    string `json:"fee_evidence_ref,omitempty"`
+	FeeEvidenceSHA256 string `json:"fee_evidence_sha256,omitempty"`
+	FeeRecordRef      string `json:"fee_record_ref,omitempty"`
 }
 
 func (LegacyPaymentEvidence) Format(s fmt.State, _ rune) {

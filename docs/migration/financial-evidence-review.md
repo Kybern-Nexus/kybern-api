@@ -2,8 +2,9 @@
 
 Version 2 adds required explicit fee evidence; see [fee contract](financial-fee-evidence.md).
 Version 3 composes a signed [duplicate-reference review](financial-reference-review.md)
-and validates only selected economic payment rows. Versions 1 and 2 remain
-unchanged and continue to reject duplicate ledger references.
+and validates only selected economic payment rows. Version 4 additionally binds
+the exact source evidence artifacts and fee artifacts to each selected row;
+earlier versions remain unchanged and cannot claim those artifact bindings.
 
 ```sh
 go run ./cmd/import-v1 validate-financial-evidence REVIEW.json SIGNATURE.base64 EVIDENCE.json
@@ -70,10 +71,16 @@ reviewer's responsibility and a prerequisite for production reconciliation.
 }
 ```
 
-This illustrative row is not a runnable approval. Supply every source ledger row
-exactly once. Source table must be `payment_history` (canonical positive decimal
-source ID) or `waitlist_transactions` (source UUID). Each row must match the
-source's exact reference, gateway, integer amount and normalized payer email.
+This illustrative row is not a runnable approval. For versions 1–3, supply
+every selected source ledger row exactly once. Version 4 uses the same selection
+rules as version 3 and requires an artifact digest and restricted record locator
+for both the payment evidence and its fee evidence on each selected row. Supply
+the SHA-256 of the exact original restricted artifact bytes; do not hash a
+reformatted copy. Earlier versions reject these new fields rather than silently
+upgrading existing signed reviews. Source table must be `payment_history`
+(canonical positive decimal source ID) or `waitlist_transactions` (source UUID).
+Each row must match the source's exact reference, gateway, integer amount and
+normalized payer email.
 V1 amounts and evidence `amount_minor` are NGN kobo, with no float conversion,
 rounding, scaling or guessed currency.
 
@@ -122,6 +129,40 @@ disposition does not waive source-total discrepancies, unresolved application
 ownership, duplicate provider transaction IDs, or other payment checks. It does
 not authenticate external payment evidence.
 
+### Version 4: original evidence artifact bindings
+
+Version 4 preserves version 3 duplicate selection and adds four required fields
+to each selected row:
+
+- `evidence_sha256`: lowercase SHA-256 of the exact original Paystack export/
+  transaction evidence or manual-payment approval artifact bytes.
+- `evidence_record_ref`: safe opaque locator for the specific payment record
+  within that artifact.
+- `fee_evidence_sha256`: lowercase SHA-256 of the exact fee evidence artifact
+  bytes. It may be the same artifact as the payment evidence where that original
+  export contains both gross amount and fee.
+- `fee_record_ref`: safe opaque locator for the fee record in that artifact.
+
+`evidence_ref` and `fee_evidence_ref` remain the restricted audit-store
+locators. The reviewer signs the evidence document, which binds both artifact
+hashes/record locators and the selected row to the pinned V1 snapshot. Plan
+version 5 is required to consume evidence version 4; v4 remains paired with
+evidence v3. Older signed contracts cannot consume newer evidence implicitly.
+
+Before signing, an authorized finance reviewer should retrieve each artifact
+from the restricted audit store, recompute the digest over the exact stored
+bytes, and confirm the opaque record locator identifies the transaction or fee
+record used in the normalized row. Do not commit source exports, receipts,
+manual approval records, their hashes, or record locators to a public repository
+or issue. The hashes and locators belong in the restricted signed evidence
+bundle only.
+
+The preflight does not retrieve or parse the referenced artifacts, call Paystack,
+validate provider signatures, or independently establish manual approver
+authority. The finance reviewer must verify the restricted artifact bytes and
+record locator before signing. This is immutable provenance binding, not proof
+of real-world origin, so `external_authenticity_verified` remains false.
+
 ## Signed review contract
 
 The review embeds the standard migration `Config`:
@@ -154,9 +195,14 @@ repeatable-read/read-only transaction. No cross-database atomicity is claimed.
 ## Reports, exit behavior and remaining work
 
 Success reports `status: "payment_evidence_validated_read_only"`, Paystack/manual
-counts and `payment_evidence_validated: true`. That flag means complete matching
-of signed normalized evidence to the reviewed snapshot, not provider verification,
-stored financial approval, or migration completion. Source mismatches, revoked
+counts and `payment_evidence_validated: true`. Version 4 also reports selected
+payment/fee artifact-binding counts and
+`selected_evidence_artifacts_bound: true`. That flag means the signed hashes and
+record locators are present and well-formed for each selected row; it does not
+mean the CLI fetched or independently verified the artifacts. Payment-evidence
+validation means matching of signed normalized evidence to the reviewed
+snapshot, not provider verification, stored financial approval, or migration
+completion. Source mismatches, revoked
 permissions and other validation failures exit nonzero; operational failures
 emit a `blocked` aggregate report. Invalid artifacts exit nonzero before a report.
 
@@ -168,10 +214,10 @@ false. No raw rows, payer emails, references, provider IDs or receipt locations
 appear in reports/diagnostics. Monetary/evidence artifacts remain restricted
 administrator data, not public API responses.
 
-Remaining MIG-004 work includes explicit financial deduplication dispositions,
-reviewed target tuition/currency, obligations/installments/allocations/receipts,
-historical persistence and per-entity source-to-V2 comparisons. This preflight
-alone cannot satisfy enrollment persistence's financial prerequisite.
+Remaining MIG-004 work includes independent verification of original provider
+and manual evidence, broader per-entity source-to-V2 comparisons, and a complete
+financial reconciliation report. This preflight alone cannot satisfy
+enrollment persistence's financial prerequisite.
 
 ## Verification
 

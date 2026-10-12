@@ -92,7 +92,7 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	}
 	r.FinancialSourceSHA256 = fs.Snapshot.SHA256
 	r.FinancialSourceVerified = true
-	excluded, reviewed, err := financialReferenceSelection(source, intent.plan.payments.referenceReview, intent.plan.payments.evidence.Version == 3)
+	excluded, reviewed, err := financialReferenceSelection(source, intent.plan.payments.referenceReview, intent.plan.payments.evidence.Version >= 3)
 	if err != nil {
 		return r, ErrSource
 	}

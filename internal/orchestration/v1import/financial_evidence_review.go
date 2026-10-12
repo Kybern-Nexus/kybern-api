@@ -53,11 +53,11 @@ func VerifyFinancialEvidenceReview(raw, signature []byte, key ed25519.PublicKey,
 	var c FinancialEvidenceReview
 	var document FinancialEvidenceDocument
 	digest := sha256.Sum256(evidence)
-	if !decode(raw, &c) || !decode(evidence, &document) || c.validate(now) != nil || c.EvidenceSHA256 != hex.EncodeToString(digest[:]) || document.Version != c.Version || document.Scope != "normalized_legacy_payment_evidence" || (document.Version < 3 && int64(len(document.Rows)) != c.SourceRows) || (document.Version == 3 && int64(len(document.Rows)) > c.SourceRows) {
+	if !decode(raw, &c) || !decode(evidence, &document) || c.validate(now) != nil || c.EvidenceSHA256 != hex.EncodeToString(digest[:]) || document.Version != c.Version || document.Scope != "normalized_legacy_payment_evidence" || (document.Version < 3 && int64(len(document.Rows)) != c.SourceRows) || (document.Version >= 3 && int64(len(document.Rows)) > c.SourceRows) {
 		return VerifiedFinancialEvidenceReview{}, ErrConfig
 	}
 	var referenceReview VerifiedFinancialReferenceReview
-	if document.Version == 3 {
+	if document.Version >= 3 {
 		signature, err := base64.StdEncoding.DecodeString(document.ReferenceSignature)
 		referenceRaw, rawErr := base64.StdEncoding.DecodeString(document.ReferenceReview)
 		if err != nil || rawErr != nil || len(referenceRaw) == 0 {
@@ -86,6 +86,13 @@ func VerifyFinancialEvidenceReview(raw, signature []byte, key ed25519.PublicKey,
 		if !validRosterEvidence(row.EvidenceRef) {
 			return VerifiedFinancialEvidenceReview{}, ErrConfig
 		}
+		if document.Version < 4 {
+			for _, field := range []string{"evidence_sha256", "evidence_record_ref", "fee_evidence_sha256", "fee_record_ref"} {
+				if _, ok := fields.Rows[i][field]; ok {
+					return VerifiedFinancialEvidenceReview{}, ErrConfig
+				}
+			}
+		}
 		if document.Version == 1 {
 			if _, ok := fields.Rows[i]["fee_minor"]; ok {
 				return VerifiedFinancialEvidenceReview{}, ErrConfig
@@ -94,6 +101,9 @@ func VerifyFinancialEvidenceReview(raw, signature []byte, key ed25519.PublicKey,
 				return VerifiedFinancialEvidenceReview{}, ErrConfig
 			}
 		} else if row.FeeMinor == nil || !validRosterEvidence(row.FeeEvidenceRef) || *row.FeeMinor < 0 || *row.FeeMinor > row.AmountMinor {
+			return VerifiedFinancialEvidenceReview{}, ErrConfig
+		}
+		if document.Version == 4 && (!validEvidenceArtifactBinding(row.EvidenceSHA256, row.EvidenceRecordRef) || !validEvidenceArtifactBinding(row.FeeEvidenceSHA256, row.FeeRecordRef)) {
 			return VerifiedFinancialEvidenceReview{}, ErrConfig
 		}
 		email, e := identity.NormalizeEmail(row.PayerEmailKey)
@@ -112,34 +122,37 @@ func (c FinancialEvidenceReview) validate(now time.Time) error {
 	b.Version = 1 // Evidence versions are not shared import batching versions.
 	d, e := hex.DecodeString(c.EvidenceSHA256)
 	refDigest, refErr := hex.DecodeString(c.ReferenceReviewSHA256)
-	if b.validate(now) != nil || (c.Version < 1 || c.Version > 3) || c.BatchSize != 0 || c.Scope != FinancialEvidenceScope || c.SourceRows < 1 || c.SourceRows > 20000 || c.CutoverAt.After(now) || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || e != nil || len(d) != 32 || hex.EncodeToString(d) != c.EvidenceSHA256 || c.Version == 3 && (refErr != nil || len(refDigest) != 32 || hex.EncodeToString(refDigest) != c.ReferenceReviewSHA256) || c.Version < 3 && c.ReferenceReviewSHA256 != "" {
+	if b.validate(now) != nil || (c.Version < 1 || c.Version > 4) || c.BatchSize != 0 || c.Scope != FinancialEvidenceScope || c.SourceRows < 1 || c.SourceRows > 20000 || c.CutoverAt.After(now) || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || e != nil || len(d) != 32 || hex.EncodeToString(d) != c.EvidenceSHA256 || c.Version >= 3 && (refErr != nil || len(refDigest) != 32 || hex.EncodeToString(refDigest) != c.ReferenceReviewSHA256) || c.Version < 3 && c.ReferenceReviewSHA256 != "" {
 		return ErrConfig
 	}
 	return nil
 }
 
 type FinancialEvidenceReport struct {
-	RunID                        string `json:"run_id"`
-	Status                       string `json:"status"`
-	PaystackPayments             int    `json:"paystack_payments"`
-	ManualPayments               int    `json:"manual_payments"`
-	InstallmentEvidenceRequired  int64  `json:"installment_evidence_required"`
-	PaymentEvidenceValidated     bool   `json:"payment_evidence_validated"`
-	PaymentFeesReviewed          int    `json:"payment_fees_reviewed"`
-	PaymentFeesUnknown           int    `json:"payment_fees_unknown"`
-	DuplicateReferenceGroups     int    `json:"duplicate_reference_groups"`
-	SamePaymentGroups            int    `json:"same_payment_groups"`
-	DistinctPaymentGroups        int    `json:"distinct_payment_groups"`
-	HeldDuplicateGroups          int    `json:"held_duplicate_groups"`
-	AliasRowsExcluded            int    `json:"alias_rows_excluded"`
-	RowsHeldForDuplicateReview   int    `json:"rows_held_for_duplicate_review"`
-	FeeEvidenceValidated         bool   `json:"fee_evidence_validated"`
-	ExternalAuthenticityVerified bool   `json:"external_authenticity_verified"`
-	ReviewedTuitionVerified      bool   `json:"reviewed_tuition_verified"`
-	TargetCompared               bool   `json:"target_compared"`
-	FinanciallyReconciled        bool   `json:"financially_reconciled"`
-	TargetWritten                bool   `json:"target_written"`
-	FullMigrationComplete        bool   `json:"full_migration_complete"`
+	RunID                          string `json:"run_id"`
+	Status                         string `json:"status"`
+	PaystackPayments               int    `json:"paystack_payments"`
+	ManualPayments                 int    `json:"manual_payments"`
+	InstallmentEvidenceRequired    int64  `json:"installment_evidence_required"`
+	PaymentEvidenceValidated       bool   `json:"payment_evidence_validated"`
+	PaymentFeesReviewed            int    `json:"payment_fees_reviewed"`
+	PaymentFeesUnknown             int    `json:"payment_fees_unknown"`
+	SourceEvidenceBindings         int    `json:"source_evidence_bindings"`
+	FeeEvidenceBindings            int    `json:"fee_evidence_bindings"`
+	SelectedEvidenceArtifactsBound bool   `json:"selected_evidence_artifacts_bound"`
+	DuplicateReferenceGroups       int    `json:"duplicate_reference_groups"`
+	SamePaymentGroups              int    `json:"same_payment_groups"`
+	DistinctPaymentGroups          int    `json:"distinct_payment_groups"`
+	HeldDuplicateGroups            int    `json:"held_duplicate_groups"`
+	AliasRowsExcluded              int    `json:"alias_rows_excluded"`
+	RowsHeldForDuplicateReview     int    `json:"rows_held_for_duplicate_review"`
+	FeeEvidenceValidated           bool   `json:"fee_evidence_validated"`
+	ExternalAuthenticityVerified   bool   `json:"external_authenticity_verified"`
+	ReviewedTuitionVerified        bool   `json:"reviewed_tuition_verified"`
+	TargetCompared                 bool   `json:"target_compared"`
+	FinanciallyReconciled          bool   `json:"financially_reconciled"`
+	TargetWritten                  bool   `json:"target_written"`
+	FullMigrationComplete          bool   `json:"full_migration_complete"`
 }
 
 func ValidateFinancialEvidenceReview(ctx context.Context, v VerifiedFinancialEvidenceReview, sourceURL, targetURL string) (FinancialEvidenceReport, error) {
@@ -159,7 +172,7 @@ func ValidateFinancialEvidenceReview(ctx context.Context, v VerifiedFinancialEvi
 	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
-	excluded, reviewed, e := financialReferenceSelection(source, v.referenceReview, v.evidence.Version == 3)
+	excluded, reviewed, e := financialReferenceSelection(source, v.referenceReview, v.evidence.Version >= 3)
 	if e != nil {
 		return r, e
 	}
@@ -169,7 +182,7 @@ func ValidateFinancialEvidenceReview(ctx context.Context, v VerifiedFinancialEvi
 	}
 	r.DuplicateReferenceGroups = len(groups)
 	decisions := map[string]FinancialReferenceGroupDecision{}
-	if v.evidence.Version == 3 {
+	if v.evidence.Version >= 3 {
 		for _, decision := range v.referenceReview.config.Groups {
 			decisions[decision.ReferenceSHA256] = decision
 		}
@@ -190,7 +203,7 @@ func ValidateFinancialEvidenceReview(ctx context.Context, v VerifiedFinancialEvi
 		}
 	}
 	evidenceRows := v.evidence.Rows
-	if v.evidence.Version == 3 {
+	if v.evidence.Version >= 3 {
 		selected := map[string]bool{}
 		for _, row := range evidenceRows {
 			key := row.SourceTable + ":" + row.SourceID
@@ -248,7 +261,17 @@ func ValidateFinancialEvidenceReview(ctx context.Context, v VerifiedFinancialEvi
 	r.PaymentEvidenceValidated = true
 	r.PaymentFeesReviewed, r.PaymentFeesUnknown = counts.FeesReviewed, counts.FeesUnknown
 	r.FeeEvidenceValidated = c.Version >= 2 && counts.FeesUnknown == 0
+	if v.evidence.Version == 4 {
+		r.SourceEvidenceBindings = len(evidenceRows)
+		r.FeeEvidenceBindings = counts.FeesReviewed
+		r.SelectedEvidenceArtifactsBound = true
+	}
 	return r, nil
+}
+
+func validEvidenceArtifactBinding(digest, recordRef string) bool {
+	b, err := hex.DecodeString(digest)
+	return err == nil && len(b) == sha256.Size && hex.EncodeToString(b) == digest && validRosterEvidence(recordRef)
 }
 
 func financialReferenceEvidenceRefsMatch(review VerifiedFinancialReferenceReview, evidence []billing.LegacyPaymentEvidence) bool {
