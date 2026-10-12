@@ -39,6 +39,16 @@ partition the pinned source ledger and agree with the import comparison scope;
 it does not turn held rows into imports or imply their target counterpart
 should exist. This section contains counts only, never source IDs.
 
+The report includes exact integer-kobo amount totals for student and waitlist
+ledgers, the raw source payment total, same-payment alias value removed from the
+economic total, each held/proposed bucket, and the value represented by
+same-run V2 transaction graphs that matched exactly. `source_amounts_accounted`
+means the adjusted source amount partitions exactly into held and proposed
+amounts. `target_amount_coverage_valid` means every proposed amount is covered
+by exact-matching target graphs; it is false if any proposed graph is missing or
+conflicting. These are payment-ledger amount controls only—not an assertion of
+external authenticity or complete reconciliation of all V1 financial entities.
+
 `target_compared` means all proposed financial graphs in this signed run match
 their V2 target state. Held decisions remain visible in `held_students`; they do
 not invalidate comparison of the proposed subset. `rows_not_compared_with_target`

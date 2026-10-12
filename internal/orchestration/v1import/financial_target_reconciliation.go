@@ -3,6 +3,8 @@ package v1import
 import (
 	"context"
 	"crypto/sha256"
+	"math"
+	"strconv"
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
@@ -47,6 +49,19 @@ type FinancialTargetReconciliationReport struct {
 	RowsComparedWithTarget      int    `json:"rows_compared_with_target"`
 	RowsNotComparedWithTarget   int    `json:"rows_not_compared_with_target"`
 	PaymentSourceCoverageValid  bool   `json:"payment_source_coverage_valid"`
+	SourceStudentPaymentsMinor  int64  `json:"source_student_payments_minor"`
+	SourceWaitlistPaymentsMinor int64  `json:"source_waitlist_payments_minor"`
+	SourcePaymentAmountMinor    int64  `json:"source_payment_amount_minor"`
+	SamePaymentAliasAmountMinor int64  `json:"same_payment_alias_amount_minor"`
+	EconomicSourceAmountMinor   int64  `json:"economic_source_amount_minor"`
+	DuplicateHeldAmountMinor    int64  `json:"duplicate_held_amount_minor"`
+	PlanHeldAmountMinor         int64  `json:"plan_held_amount_minor"`
+	StudentWriteHeldAmountMinor int64  `json:"student_write_held_amount_minor"`
+	ProposedImportAmountMinor   int64  `json:"proposed_import_amount_minor"`
+	VerifiedTargetAmountMinor   int64  `json:"verified_target_amount_minor"`
+	NonImportedAmountMinor      int64  `json:"non_imported_amount_minor"`
+	SourceAmountsAccounted      bool   `json:"source_amounts_accounted"`
+	TargetAmountCoverageValid   bool   `json:"target_amount_coverage_valid"`
 	MatchingPaymentGraphs       int    `json:"matching_payment_graphs"`
 	MissingPaymentGraphs        int    `json:"missing_payment_graphs"`
 	ConflictingPaymentGraphs    int    `json:"conflicting_payment_graphs"`
@@ -83,6 +98,9 @@ type FinancialTargetReconciliationReport struct {
 type financialPaymentCoverage struct {
 	total, evidenceReviewed, samePaymentAliases, duplicateHeld int
 	planHeld, writeHeld, proposed                              int
+	studentAmount, waitlistAmount, sourceAmount                int64
+	aliasAmount, economicAmount, duplicateHeldAmount           int64
+	planHeldAmount, writeHeldAmount, proposedAmount            int64
 }
 
 // summarizeFinancialPaymentCoverage accounts for every V1 payment-ledger row
@@ -92,6 +110,23 @@ type financialPaymentCoverage struct {
 // not proof of external evidence authenticity or overall financial balance.
 func summarizeFinancialPaymentCoverage(source billing.LegacyFinancialSource, intent VerifiedFinancialWriteIntent, excluded map[string]bool) (financialPaymentCoverage, error) {
 	c := financialPaymentCoverage{total: len(source.Payments) + len(source.WaitlistPayments), evidenceReviewed: len(intent.plan.payments.evidence.Rows)}
+	amounts := map[string]int64{}
+	readRows := func(table string, rows []billing.LegacyFinancialPayment, total *int64) error {
+		for _, row := range rows {
+			amount, err := strconv.ParseInt(row.Amount, 10, 64)
+			if err != nil || amount <= 0 || strconv.FormatInt(amount, 10) != row.Amount {
+				return ErrSource
+			}
+			if _, err := billing.NewMoney(amount, billing.CurrencyNGN); err != nil || !addFinancialCoverageAmount(total, amount) {
+				return ErrSource
+			}
+			amounts[table+":"+row.ID] = amount
+		}
+		return nil
+	}
+	if readRows("payment_history", source.Payments, &c.studentAmount) != nil || readRows("waitlist_transactions", source.WaitlistPayments, &c.waitlistAmount) != nil || !addFinancialCoverageAmount(&c.sourceAmount, c.studentAmount) || !addFinancialCoverageAmount(&c.sourceAmount, c.waitlistAmount) {
+		return financialPaymentCoverage{}, ErrSource
+	}
 	aliases := map[string]bool{}
 	for _, group := range intent.plan.payments.referenceReview.config.Groups {
 		if group.Disposition != "same_payment" || group.Canonical == nil {
@@ -106,10 +141,20 @@ func summarizeFinancialPaymentCoverage(source billing.LegacyFinancialSource, int
 		}
 	}
 	for key := range excluded {
+		amount, ok := amounts[key]
+		if !ok {
+			return financialPaymentCoverage{}, ErrSource
+		}
 		if aliases[key] {
 			c.samePaymentAliases++
+			if !addFinancialCoverageAmount(&c.aliasAmount, amount) {
+				return financialPaymentCoverage{}, ErrSource
+			}
 		} else {
 			c.duplicateHeld++
+			if !addFinancialCoverageAmount(&c.duplicateHeldAmount, amount) {
+				return financialPaymentCoverage{}, ErrSource
+			}
 		}
 	}
 	writeDisposition := make(map[string]string, len(intent.config.Students))
@@ -126,11 +171,20 @@ func summarizeFinancialPaymentCoverage(source billing.LegacyFinancialSource, int
 		switch allocation.Disposition {
 		case "hold":
 			c.planHeld++
+			if !addFinancialCoverageAmount(&c.planHeldAmount, amounts[key]) {
+				return financialPaymentCoverage{}, ErrSource
+			}
 		case "allocate":
 			if writeDisposition[allocation.SourceStudentID] == "propose_write" {
 				c.proposed++
+				if !addFinancialCoverageAmount(&c.proposedAmount, amounts[key]) {
+					return financialPaymentCoverage{}, ErrSource
+				}
 			} else if writeDisposition[allocation.SourceStudentID] == "hold" {
 				c.writeHeld++
+				if !addFinancialCoverageAmount(&c.writeHeldAmount, amounts[key]) {
+					return financialPaymentCoverage{}, ErrSource
+				}
 			} else {
 				return financialPaymentCoverage{}, ErrSource
 			}
@@ -151,7 +205,25 @@ func summarizeFinancialPaymentCoverage(source billing.LegacyFinancialSource, int
 	if c.evidenceReviewed != len(seen) || c.total != c.samePaymentAliases+c.duplicateHeld+len(seen) {
 		return financialPaymentCoverage{}, ErrSource
 	}
+	c.economicAmount = c.sourceAmount - c.aliasAmount
+	accounted := int64(0)
+	for _, amount := range []int64{c.duplicateHeldAmount, c.planHeldAmount, c.writeHeldAmount, c.proposedAmount} {
+		if !addFinancialCoverageAmount(&accounted, amount) {
+			return financialPaymentCoverage{}, ErrSource
+		}
+	}
+	if c.economicAmount < 0 || accounted != c.economicAmount {
+		return financialPaymentCoverage{}, ErrSource
+	}
 	return c, nil
+}
+
+func addFinancialCoverageAmount(total *int64, amount int64) bool {
+	if total == nil || amount < 0 || *total > math.MaxInt64-amount {
+		return false
+	}
+	*total += amount
+	return true
 }
 
 // ReconcileFinancialTarget revalidates signed source decisions and compares
@@ -192,6 +264,17 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	r.StudentWriteHeldRows = coverage.writeHeld
 	r.RowsProposedForImport = coverage.proposed
 	r.PaymentSourceCoverageValid = coverage.total == coverage.samePaymentAliases+coverage.duplicateHeld+coverage.planHeld+coverage.writeHeld+coverage.proposed && coverage.evidenceReviewed == coverage.planHeld+coverage.writeHeld+coverage.proposed
+	r.SourceStudentPaymentsMinor = coverage.studentAmount
+	r.SourceWaitlistPaymentsMinor = coverage.waitlistAmount
+	r.SourcePaymentAmountMinor = coverage.sourceAmount
+	r.SamePaymentAliasAmountMinor = coverage.aliasAmount
+	r.EconomicSourceAmountMinor = coverage.economicAmount
+	r.DuplicateHeldAmountMinor = coverage.duplicateHeldAmount
+	r.PlanHeldAmountMinor = coverage.planHeldAmount
+	r.StudentWriteHeldAmountMinor = coverage.writeHeldAmount
+	r.ProposedImportAmountMinor = coverage.proposedAmount
+	r.NonImportedAmountMinor = coverage.duplicateHeldAmount + coverage.planHeldAmount + coverage.writeHeldAmount
+	r.SourceAmountsAccounted = coverage.economicAmount == coverage.duplicateHeldAmount+coverage.planHeldAmount+coverage.writeHeldAmount+coverage.proposedAmount
 	if _, err = billing.ValidateLegacyPaymentEvidenceWithReferenceReview(source, intent.plan.payments.evidence.Rows, c.CutoverAt, excluded, reviewed); err != nil {
 		return r, ErrSource
 	}
@@ -343,6 +426,11 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 					r.ConflictingInstallmentsRows += len(g.Financial.Installments.Installments)
 				}
 			} else {
+				for _, collection := range g.Financial.Payment.Collections {
+					if !addFinancialCoverageAmount(&r.VerifiedTargetAmountMinor, collection.Transaction.Amount.MinorUnits) {
+						return ErrSource
+					}
+				}
 				r.MatchingPaymentGraphs++
 				r.MatchingPayments++
 				r.MatchingTransactions += len(g.Financial.Payment.Collections)
@@ -360,6 +448,7 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 		return r, err
 	}
 	r.PaymentSourceCoverageValid = r.PaymentSourceCoverageValid && r.RowsComparedWithTarget == r.RowsProposedForImport
+	r.TargetAmountCoverageValid = r.VerifiedTargetAmountMinor == r.ProposedImportAmountMinor && r.ConflictingPaymentGraphs == 0 && r.MissingPaymentGraphs == 0
 	if r.MatchingPaymentGraphs == r.ProposedPayments && r.MissingPaymentGraphs == 0 && r.ConflictingPaymentGraphs == 0 {
 		r.Status = "billing_target_graphs_match"
 		r.TargetCompared = true

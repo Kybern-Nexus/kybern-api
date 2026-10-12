@@ -326,22 +326,29 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-12): current MIG-004 work starts from merged PR #219 at main head `df71354`. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-12): current MIG-004 work starts from merged PR #220 at main head `cf60785`. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Account for all payment-ledger rows in target reconciliation**.
-The read-only Billing reconciliation now reports aggregate-only source payment
-coverage by reviewed same-payment aliases, duplicate holds, financial-plan
-holds, student-write holds, proposed import rows, compared rows, and rows not
-compared with V2. It validates that the dispositions partition the exact pinned
-V1 payment ledgers and that compared source rows match the imported graph scope.
-This does not certify other source entities, independently authenticate payment
-evidence, or make `financially_reconciled` true. MIG-003/MIG-004 stay In Progress.
-See [operator contract](../migration/financial-target-reconciliation.md) and
-[verification evidence](../migration/evidence/mig-004-financial-payment-coverage.md).
+Current increment: **Reconcile payment-ledger amount coverage**.
+The read-only target reconciliation is being extended with exact integer-kobo
+rollups for student and waitlist payment ledgers, same-payment aliases, held
+decisions, proposed imports, and exact-matching target transactions. This will
+prove internal payment-ledger amounts are fully partitioned and target coverage
+is exact without claiming external evidence authenticity or full reconciliation
+of every V1 financial entity. `financially_reconciled` remains false. MIG-003/
+MIG-004 stay In Progress. See [operator contract](../migration/financial-target-reconciliation.md)
+and [verification evidence](../migration/evidence/mig-004-financial-amount-reconciliation.md).
+
+Previous increment: **Account for all payment-ledger rows in target reconciliation**
+(PR #220, merged as `cf60785`). The report categorizes every source payment row
+as a same-payment alias, duplicate hold, financial-plan hold, student-write
+hold, or proposed import, and confirms proposed-row counts match the compared
+target graph scope. It retains aggregate-only output and false full-reconciliation
+flags. See [operator contract](../migration/financial-target-reconciliation.md)
+and [verification evidence](../migration/evidence/mig-004-financial-payment-coverage.md).
 
 Previous increment: **Bind reviewed source payment artifacts to the pinned snapshot**
 (PR #219, merged as `df71354`). Evidence document version 4 binds original
