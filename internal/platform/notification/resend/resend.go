@@ -296,6 +296,34 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		return notification.ErrInvalidMessage
 	}
 
+	// Product branding follows the same trusted routing decision as the action.
+	academyEmail := strings.HasPrefix(m.Template, "academy.") ||
+		(m.Template == "identity.invitation.v1" && m.Parameters["audience"] == "academy") ||
+		(m.Template != "workforce.invitation.v1" && m.Parameters["audience"] != "admin" && base == academyBase && academyBase != adminBase)
+	brandName, brandKey := "Kybern Nexus", "nexus"
+	if academyEmail {
+		brandName, brandKey = "Kybern Academy", "academy"
+	}
+	brandCopy := func(value string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(value, "Kybern Academy", "Kybern"), "Kybern", brandName)
+	}
+	content.subject = brandCopy(content.subject)
+	content.preheader = brandCopy(content.preheader)
+	content.headline = brandCopy(content.headline)
+	content.bodyText = brandCopy(content.bodyText)
+	logoURL, _ := url.Parse(base)
+	logoURL.Path, logoURL.RawPath = "/brand/"+brandKey+"-email.png", ""
+	logoURL.RawQuery, logoURL.Fragment = "", ""
+	from, err := mail.ParseAddress(s.config.From)
+	if err != nil {
+		return ErrConfiguration
+	}
+	from.Name = brandName
+	brandTagline := "Connected expertise. Practical progress."
+	if academyEmail {
+		brandTagline = "Live learning. Meaningful work."
+	}
+
 	u, _ := url.Parse(base)
 	u.Path = strings.TrimRight(u.Path, "/") + content.path
 	u.RawPath = ""
@@ -386,18 +414,8 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
     <table role="presentation" cellpadding="0" cellspacing="0" style="max-width:540px;margin:0 auto;width:100%;border-collapse:separate;border-spacing:0;overflow:hidden;border-radius:14px;border:1px solid #e8e5de;background-color:#ffffff;">
       <!-- Brand Header -->
       <tr>
-        <td style="background-color:#20231f;padding:20px 24px;">
-          <table role="presentation" cellpadding="0" cellspacing="0">
-            <tr>
-              <td style="background-color:#ffffff;color:#20231f;font-weight:800;font-size:13px;width:28px;height:28px;text-align:center;border-radius:7px;vertical-align:middle;">
-                K
-              </td>
-              <td style="padding-left:10px;vertical-align:middle;">
-                <span style="color:#ffffff;font-weight:800;font-size:15px;letter-spacing:-0.03em;">kybern</span>
-                <span style="color:rgba(255,255,255,0.45);font-weight:600;font-size:9px;text-transform:uppercase;letter-spacing:0.16em;margin-left:4px;">Academy</span>
-              </td>
-            </tr>
-          </table>
+        <td style="background-color:#fffefb;padding:24px 28px;border-bottom:1px solid #e8e5de;">
+          <img src="` + html.EscapeString(logoURL.String()) + `" width="210" height="75" alt="` + html.EscapeString(brandName) + `" style="display:block;width:210px;height:75px;max-width:100%;border:0;">
         </td>
       </tr>
       <!-- Email Body -->
@@ -426,8 +444,9 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
       <!-- Footer Note -->
       <tr>
         <td style="border-top:1px solid #e5e2da;background-color:#ffffff;padding:16px 24px;text-align:center;font-size:10px;line-height:1.5;color:#96958d;">
-          Kybern Academy &bull; Learn with purpose<br>
-          Questions? Reply to this email or contact <a href="mailto:academy@kybern.io" style="color:#987831;text-decoration:none;">academy@kybern.io</a>
+          ` + html.EscapeString(brandName) + ` &bull; ` + html.EscapeString(brandTagline) + `<br>
+          Questions? Reply to this email for help.
+
         </td>
       </tr>
     </table>
@@ -441,7 +460,7 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 		Subject string   `json:"subject"`
 		Text    string   `json:"text"`
 		HTML    string   `json:"html"`
-	}{s.config.From, []string{m.Recipient}, content.subject, plain.String(), markup}
+	}{from.String(), []string{m.Recipient}, content.subject, plain.String(), markup}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return notification.ErrInvalidMessage

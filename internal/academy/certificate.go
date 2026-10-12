@@ -15,6 +15,9 @@ import (
 //go:embed certificateassets/DejaVuSansCondensed.ttf
 var certificateFont []byte
 
+//go:embed certificateassets/academy-logo.png
+var certificateLogo []byte
+
 // Certificate is a read model of an approved graduation, not a new mutable
 // award. Names come from the publication snapshot even after unpublication.
 type Certificate struct {
@@ -106,7 +109,8 @@ func CertificatePDF(value Certificate) ([]byte, error) {
 		pdf.SetXY(28, y)
 		pdf.MultiCell(241, 9, text, "", "C", false)
 	}
-	line("KYBERN ACADEMY", 28, 16)
+	pdf.RegisterImageOptionsReader("academy-logo", fpdf.ImageOptions{ImageType: "PNG"}, bytes.NewReader(certificateLogo))
+	pdf.ImageOptions("academy-logo", 121.5, 21, 54, 19.2857, false, fpdf.ImageOptions{ImageType: "PNG"}, 0, "")
 	line("Certificate of Completion", 47, 29)
 	line("This certifies that", 72, 12)
 	line(value.GraduateName, 87, 28)
