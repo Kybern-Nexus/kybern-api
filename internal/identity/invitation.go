@@ -238,6 +238,7 @@ func NewInvitationService(
 func NewPostgreSQLInvitationService(
 	db SessionDatabase,
 	config InvitationConfig,
+	stores ...InvitationStore,
 ) (*InvitationService, error) {
 	if db == nil {
 		return nil, ErrInvitationUnavailable
@@ -246,8 +247,12 @@ func NewPostgreSQLInvitationService(
 	if err != nil {
 		return nil, err
 	}
+	var store InvitationStore = NewPostgreSQLInvitationStore(db)
+	if len(stores) > 0 {
+		store = stores[0]
+	}
 	return NewInvitationService(
-		NewPostgreSQLInvitationStore(db),
+		store,
 		authorizer,
 		NewPasswordHasher(),
 		randomIdentityIDGenerator{},

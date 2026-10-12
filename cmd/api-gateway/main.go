@@ -87,7 +87,7 @@ func main() {
 		logger.Error("Identity authentication startup failed", "error", err)
 		os.Exit(1)
 	}
-	invitations, err := identity.NewPostgreSQLInvitationService(
+	invitations, err := workforceaccess.NewPostgreSQLPrivilegedInvitations(
 		db,
 		identity.DefaultInvitationConfig(),
 	)
@@ -292,7 +292,12 @@ func main() {
 		logger.Error("Workforce access startup failed", "error", err)
 		os.Exit(1)
 	}
-	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, identityDelivery, telemetryRuntime)
+	workforceDirectory, err := identity.NewWorkforceDirectoryService(db)
+	if err != nil {
+		logger.Error("Workforce directory startup failed")
+		os.Exit(1)
+	}
+	workforceAPI, err := httpapi.NewWorkforceAPI(logger, sessionMiddleware, workforceAccess, identityDelivery, telemetryRuntime, workforceDirectory)
 	if err != nil {
 		logger.Error("Workforce HTTP API startup failed", "error", err)
 		os.Exit(1)

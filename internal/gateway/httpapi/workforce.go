@@ -43,7 +43,12 @@ type WorkforceTelemetry interface {
 	RecordWorkforceOperation(context.Context, string, string, string)
 }
 
+type WorkforceDirectoryReader interface {
+	Lookup(context.Context, []identity.UserID) (map[identity.UserID]identity.WorkforceDirectoryIdentity, error)
+}
+
 type WorkforceAPI struct {
+	directory WorkforceDirectoryReader
 	logger    *slog.Logger
 	sessions  *SessionMiddleware
 	useCases  WorkforceUseCases
@@ -57,12 +62,17 @@ func NewWorkforceAPI(
 	useCases WorkforceUseCases,
 	delivery WorkforceInvitationDelivery,
 	telemetry WorkforceTelemetry,
+	directory ...WorkforceDirectoryReader,
 ) (*WorkforceAPI, error) {
 	if logger == nil || sessions == nil || useCases == nil {
 		return nil, ErrInvalidWorkforceAPI
 	}
+	var reader WorkforceDirectoryReader
+	if len(directory) > 0 {
+		reader = directory[0]
+	}
 	return &WorkforceAPI{
-		logger: logger, sessions: sessions, useCases: useCases,
+		directory: reader, logger: logger, sessions: sessions, useCases: useCases,
 		delivery: delivery, telemetry: telemetry,
 	}, nil
 }
@@ -209,9 +219,22 @@ func (api *WorkforceAPI) listMembers(w http.ResponseWriter, r *http.Request) {
 		api.writeError(w, r, "list_members", err)
 		return
 	}
+	ids := make([]identity.UserID, 0, len(page.Items))
+	for _, item := range page.Items {
+		ids = append(ids, identity.UserID(item.UserID))
+	}
+	details, err := api.directoryEntries(r.Context(), ids)
+	if err != nil {
+		api.writeUnavailable(w, r, "directory_identity", err)
+		return
+	}
 	items := make([]any, 0, len(page.Items))
 	for _, item := range page.Items {
-		items = append(items, workforceMemberResponse(item))
+		response := workforceMemberResponse(item)
+		if entry, ok := details[identity.UserID(item.UserID)]; ok {
+			response["identity"] = entry
+		}
+		items = append(items, response)
 	}
 	api.recordOutcome(r.Context(), "list_members", "success", "completed")
 	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
@@ -230,7 +253,16 @@ func (api *WorkforceAPI) member(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.recordOutcome(r.Context(), "read_member", "success", "completed")
-	WriteSuccess(w, http.StatusOK, workforceMemberResponse(value))
+	details, err := api.directoryEntries(r.Context(), []identity.UserID{identity.UserID(value.UserID)})
+	if err != nil {
+		api.writeUnavailable(w, r, "directory_identity", err)
+		return
+	}
+	response := workforceMemberResponse(value)
+	if entry, ok := details[identity.UserID(value.UserID)]; ok {
+		response["identity"] = entry
+	}
+	WriteSuccess(w, http.StatusOK, response)
 }
 
 type versionRequest struct {
@@ -597,4 +629,11 @@ func workforceApplicationAccessResponse(value identity.StaffApplicationAccessGra
 		response["permissionKey"] = permissionKey
 	}
 	return response
+}
+
+func (api *WorkforceAPI) directoryEntries(ctx context.Context, ids []identity.UserID) (map[identity.UserID]identity.WorkforceDirectoryIdentity, error) {
+	if api.directory == nil {
+		return nil, nil
+	}
+	return api.directory.Lookup(ctx, ids)
 }

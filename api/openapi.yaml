@@ -4371,11 +4371,32 @@ components:
     WorkforceApplicationAccessStatus:
       type: string
       enum: [active, revoked]
+    WorkforceDirectoryIdentity:
+      type: object
+      additionalProperties: false
+      description: Minimal Identity details available only on authorized administrative Workforce reads. Empty names mean the account profile has not been completed. Roles list currently assigned, unrevoked, unexpired application roles; they do not imply staff eligibility.
+      required: [email, firstName, lastName, displayName, roles, accessReady]
+      properties:
+        accessReady: { type: boolean, description: Account is active and required first-login setup is complete. Module-specific authorization still applies. }
+        email: { type: string, format: email }
+        firstName: { type: string }
+        lastName: { type: string }
+        displayName: { type: string }
+        roles:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, name]
+            properties:
+              key: { type: string }
+              name: { type: string }
     WorkforceMember:
       type: object
       additionalProperties: false
       required: [id, identityUserId, relationship, status, statusChangedAt, activatedAt, suspendedAt, endedAt, version, createdAt, updatedAt]
       properties:
+        identity: { $ref: "#/components/schemas/WorkforceDirectoryIdentity" }
         id: { $ref: "#/components/schemas/UUID" }
         identityUserId: { $ref: "#/components/schemas/UUID" }
         relationship: { $ref: "#/components/schemas/WorkforceRelationship" }
@@ -5908,7 +5929,7 @@ components:
       required: [leadInstructorUserId, code, name, description, tuitionAmountMinor]
       properties:
         leadInstructorUserId: { $ref: "#/components/schemas/UUID" }
-        code: { type: string, maxLength: 64 }
+        code: { type: string, maxLength: 64, description: Lowercase letters and digits separated by single hyphens; start with a letter. Example ce-01-26. }
         name: { type: string, minLength: 1, maxLength: 160 }
         description: { type: string, maxLength: 4000 }
         tuitionAmountMinor: { type: integer, format: int64, minimum: 1 }
@@ -7056,6 +7077,9 @@ components:
       additionalProperties: false
       required: [email, target]
       properties:
+        relationship:
+          $ref: "#/components/schemas/WorkforceRelationship"
+          description: Creates a pending staff record automatically. Acceptance activates it. Existing staff keep their current relationship. Omitted values use employee for backward compatibility.
         email:
           type: string
           format: email
