@@ -2338,7 +2338,7 @@ paths:
               $ref: "#/components/schemas/AcceptInvitationRequest"
       responses:
         "200":
-          description: The invited identity and temporary credential are active.
+          description: The invited role is active. New accounts require first-login password replacement; existing accounts retain their credentials.
           content:
             application/json:
               schema:
@@ -7066,12 +7066,21 @@ components:
     AcceptInvitationRequest:
       type: object
       additionalProperties: false
-      required: [token, password]
+      description: Pending users create a password once. Active users authenticate with their current password to add a role without changing credentials. Complete first-login password replacement before accepting another role.
+      required: [token]
+      oneOf:
+        - required: [password]
+        - required: [currentPassword]
       properties:
         token:
           $ref: "#/components/schemas/OpaqueSecret"
         password:
           $ref: "#/components/schemas/Password"
+        currentPassword:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 4096
     RevokeInvitationRequest:
       type: object
       additionalProperties: false
@@ -7149,7 +7158,7 @@ components:
           $ref: "#/components/schemas/User"
         mustChangePassword:
           type: boolean
-          const: true
+          description: True only when accepting the first role creates an initial credential. Existing-account acceptance preserves the permanent credential and returns false.
     AcceptedData:
       type: object
       additionalProperties: false

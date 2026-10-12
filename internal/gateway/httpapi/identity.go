@@ -530,8 +530,9 @@ func (api *IdentityAPI) issueInvitation(w http.ResponseWriter, r *http.Request) 
 }
 
 type acceptInvitationRequest struct {
-	Token    string `json:"token"`
-	Password string `json:"password"`
+	CurrentPassword string `json:"currentPassword"`
+	Token           string `json:"token"`
+	Password        string `json:"password"`
 }
 
 func (api *IdentityAPI) acceptInvitation(w http.ResponseWriter, r *http.Request) {
@@ -540,11 +541,14 @@ func (api *IdentityAPI) acceptInvitation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	password := []byte(request.Password)
+	currentPassword := []byte(request.CurrentPassword)
+	request.CurrentPassword = ""
+	defer clear(currentPassword)
 	token := request.Token
 	request.Password, request.Token = "", ""
 	defer clear(password)
 	user, err := api.invitations.Accept(r.Context(), identity.AcceptInvitationInput{
-		Token: token, Password: password,
+		Token: token, Password: password, CurrentPassword: currentPassword,
 		ExcludedTarget: identity.InvitationTargetWorkforceMember,
 	})
 	token = ""
@@ -555,7 +559,7 @@ func (api *IdentityAPI) acceptInvitation(w http.ResponseWriter, r *http.Request)
 	}
 	api.observeSecurity(r, identity.SecurityOperationInvitationAccept, identity.SecurityReasonInvitationAccepted, nil, "user_id", user.ID)
 	WriteSuccess(w, http.StatusOK, map[string]any{
-		"user": userResponse(user), "mustChangePassword": true,
+		"user": userResponse(user), "mustChangePassword": len(currentPassword) == 0,
 	})
 }
 

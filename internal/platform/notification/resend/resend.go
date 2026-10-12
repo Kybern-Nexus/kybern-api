@@ -215,7 +215,7 @@ func (s *Sender) Send(ctx context.Context, m notification.Message) error {
 			subject:    "Your Kybern invitation",
 			preheader:  "Workspace invitation",
 			headline:   "You have been invited to Kybern",
-			bodyText:   "You have been invited to join Kybern. Click the button below to accept your invitation and configure your account.",
+			bodyText:   "You have been invited to join Kybern. New to Kybern? Create your initial password when you accept. Already have a Kybern account? Choose the existing-account option and confirm your current password to add this role. Your existing password and other roles stay unchanged. Complete any required first-login password change first.",
 			path:       "/accept-invitation",
 			buttonText: "Accept Invitation",
 			footNote:   "This invitation is single-use. Its expiry is shown below.",

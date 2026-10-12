@@ -441,3 +441,11 @@ credentials cannot be changed through this endpoint. There is no automatic
 application-name import or historical-name rewrite. Profile names do not enter
 outbox events or logs. Once populated, migration 50 refuses a destructive down
 without an explicit preservation plan.
+
+## Additional role invitations
+
+Administrator and instructor invitations reuse the normalized-email Identity account. Distinct unexpired role invitations may coexist, including before the first invitation is accepted. Issuance serializes on the normalized email and user row and rejects an existing role assignment or outstanding invitation for the same role. Suspended/deleted accounts are not invitable.
+
+Pending users submit `password` and create their initial credential once. Active users submit `currentPassword`, which is verified against their existing credential; first-login password replacement must already be complete. Acceptance rechecks the credential inside the transaction, consumes the role-bound token once, and assigns only the invited role. It preserves other roles, credentials and account identity. Neither path bypasses inviter permissions or Workforce eligibility for administrative product operations. Workforce staff invitation behavior is unchanged.
+
+Migration 54 retains exclusive recovery secrets while permitting role-scoped invitations. Its rollback refuses to recreate the exclusive index if multiple active invitations remain; finish or explicitly revoke those invitations before rollback.
