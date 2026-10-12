@@ -49,12 +49,22 @@ by exact-matching target graphs; it is false if any proposed graph is missing or
 conflicting. These are payment-ledger amount controls only—not an assertion of
 external authenticity or complete reconciliation of all V1 financial entities.
 
+The report also accounts for every `student_billing` row's reviewed historical
+`total_due` using the signed tuition and student-write dispositions. It reports
+the source obligation total and the tuition-held, write-held, and proposed
+obligation amounts. Proposed obligations must equal the sum of the `amount_due`
+values in exact-matching same-run V2 Billing graphs. The source obligation
+coverage flag requires every billing row to have one tuition decision and the
+amounts to partition exactly. This does not include waitlist/application row
+reconciliation or independently authenticate the evidence supporting historical
+prices.
+
 `target_compared` means all proposed financial graphs in this signed run match
 their V2 target state. Held decisions remain visible in `held_students`; they do
 not invalidate comparison of the proposed subset. `rows_not_compared_with_target`
 is expected to include every held or excluded source payment row. Other source
-entities (including billing totals, applications, and waitlist records) and
-external provider authenticity are not certified. `financially_reconciled`,
+entities (including application and waitlist records) and external provider
+authenticity are not certified. `financially_reconciled`,
 `target_written` and `full_migration_complete` remain false: this is not an
 independent provider-authenticity check, a comparison of every V1 financial row,
 or a completion/cutover authorization. An incomplete/mismatched import journal,
