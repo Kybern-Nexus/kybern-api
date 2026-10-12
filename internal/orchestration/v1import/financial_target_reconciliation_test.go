@@ -48,6 +48,36 @@ func TestSummarizeFinancialPaymentCoverageRejectsUnaccountedRows(t *testing.T) {
 	}
 }
 
+func TestSummarizeFinancialObligationCoveragePartitionsReviewedBillingRows(t *testing.T) {
+	ids := []string{"student-1", "student-2", "student-3"}
+	source := billing.LegacyFinancialSource{Bills: []billing.LegacyFinancialBill{
+		{StudentID: ids[0], TotalDue: "100"}, {StudentID: ids[1], TotalDue: "200"}, {StudentID: ids[2], TotalDue: "300"},
+	}}
+	tuition := []billing.LegacyTuitionDecision{
+		{SourceID: ids[0], Disposition: "candidate"},
+		{SourceID: ids[1], Disposition: "hold"},
+		{SourceID: ids[2], Disposition: "candidate"},
+	}
+	writes := []FinancialWriteDecision{
+		{SourceStudentID: ids[0], Disposition: "propose_write"},
+		{SourceStudentID: ids[2], Disposition: "hold"},
+	}
+	coverage, err := summarizeFinancialObligationCoverage(source, tuition, writes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if coverage.totalRows != 3 || coverage.tuitionRows != 3 || coverage.tuitionHeldRows != 1 || coverage.writeHeldRows != 1 || coverage.proposedRows != 1 || coverage.totalAmount != 600 || coverage.tuitionHeldAmount != 200 || coverage.writeHeldAmount != 300 || coverage.proposedAmount != 100 {
+		t.Fatalf("unexpected obligation coverage: %+v", coverage)
+	}
+}
+
+func TestSummarizeFinancialObligationCoverageRejectsUnaccountedBillingRows(t *testing.T) {
+	source := billing.LegacyFinancialSource{Bills: []billing.LegacyFinancialBill{{StudentID: "student-1", TotalDue: "100"}}}
+	if _, err := summarizeFinancialObligationCoverage(source, nil, nil); err == nil {
+		t.Fatal("expected unreviewed billing row to fail")
+	}
+}
+
 func TestAddFinancialCoverageAmountRejectsOverflow(t *testing.T) {
 	total := int64(math.MaxInt64)
 	if addFinancialCoverageAmount(&total, 1) || total != math.MaxInt64 {

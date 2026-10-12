@@ -332,15 +332,19 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Reconcile payment-ledger amount coverage**.
-The read-only target reconciliation is being extended with exact integer-kobo
-rollups for student and waitlist payment ledgers, same-payment aliases, held
-decisions, proposed imports, and exact-matching target transactions. This will
-prove internal payment-ledger amounts are fully partitioned and target coverage
-is exact without claiming external evidence authenticity or full reconciliation
-of every V1 financial entity. `financially_reconciled` remains false. MIG-003/
-MIG-004 stay In Progress. See [operator contract](../migration/financial-target-reconciliation.md)
-and [verification evidence](../migration/evidence/mig-004-financial-amount-reconciliation.md).
+Current increment: **Reconcile source obligations with V2 Billing amounts**.
+The read-only target reconciliation now partitions every reviewed
+`student_billing.total_due` into tuition-held, student-write-held, and proposed
+amounts and compares proposed obligations to exact-matching same-run V2 Billing
+graphs. It does not certify application/waitlist entities or external evidence
+authenticity; `financially_reconciled` remains false. MIG-003/MIG-004 stay In
+Progress. See [operator contract](../migration/financial-target-reconciliation.md)
+and [verification evidence](../migration/evidence/mig-004-obligation-coverage.md).
+
+Previous increment: **Reconcile payment-ledger amount coverage** (PR #221,
+merged as `5448754`). It added overflow-checked integer-kobo rollups for student
+and waitlist payment ledgers, alias-adjusted economic totals, held/proposed
+buckets, and exact-matching target transactions. See [verification evidence](../migration/evidence/mig-004-financial-amount-reconciliation.md).
 
 Previous increment: **Account for all payment-ledger rows in target reconciliation**
 (PR #220, merged as `cf60785`). The report categorizes every source payment row
