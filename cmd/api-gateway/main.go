@@ -87,7 +87,7 @@ func main() {
 		logger.Error("Identity authentication startup failed", "error", err)
 		os.Exit(1)
 	}
-	invitations, err := identity.NewPostgreSQLInvitationService(
+	invitations, err := workforceaccess.NewPostgreSQLPrivilegedInvitations(
 		db,
 		identity.DefaultInvitationConfig(),
 	)

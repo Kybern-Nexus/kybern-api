@@ -17,6 +17,7 @@ import (
 	gatewayauth "github.com/Kybern-Nexus/kybern-api/internal/gateway/auth"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/notification"
+	"github.com/Kybern-Nexus/kybern-api/internal/workforce"
 )
 
 const maximumIdentityRequestBytes = 16 * 1024
@@ -482,8 +483,9 @@ func (api *IdentityAPI) confirmEmailVerification(w http.ResponseWriter, r *http.
 }
 
 type issueInvitationRequest struct {
-	Email  string                    `json:"email"`
-	Target identity.InvitationTarget `json:"target"`
+	Relationship workforce.RelationshipKind `json:"relationship"`
+	Email        string                     `json:"email"`
+	Target       identity.InvitationTarget  `json:"target"`
 }
 
 func (api *IdentityAPI) issueInvitation(w http.ResponseWriter, r *http.Request) {
@@ -504,9 +506,24 @@ func (api *IdentityAPI) issueInvitation(w http.ResponseWriter, r *http.Request) 
 		api.observeSecurity(r, identity.SecurityOperationInvitationIssue, identity.SecurityReasonInvitationIssued, ErrIdentityDeliveryOffline, "actor_id", principal.UserID)
 		return
 	}
-	created, err := api.invitations.Issue(r.Context(), identity.IssueInvitationInput{
-		InvitedBy: identity.UserID(principal.UserID), Email: request.Email, Target: request.Target,
-	})
+	input := identity.IssueInvitationInput{InvitedBy: identity.UserID(principal.UserID), Email: request.Email, Target: request.Target}
+	if request.Relationship == "" {
+		request.Relationship = workforce.RelationshipEmployee
+	}
+	if !request.Relationship.Valid() {
+		WriteError(w, http.StatusBadRequest, APIError{Code: "VALIDATION_FAILED", Message: "Choose employee or contractor for the staff relationship."})
+		return
+	}
+	var created identity.CreatedInvitation
+	var err error
+	if staff, ok := api.invitations.(interface {
+		IssueWithRelationship(context.Context, identity.IssueInvitationInput, workforce.RelationshipKind) (identity.CreatedInvitation, error)
+	}); ok {
+		created, err = staff.IssueWithRelationship(r.Context(), input, request.Relationship)
+	} else {
+		created, err = api.invitations.Issue(r.Context(), input)
+	}
+
 	if err != nil {
 		api.observeSecurity(r, identity.SecurityOperationInvitationIssue, identity.SecurityReasonInvitationIssued, err, "actor_id", principal.UserID)
 		api.writeError(w, r, "issue_invitation", err)

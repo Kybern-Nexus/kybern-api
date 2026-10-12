@@ -9,6 +9,7 @@ import (
 // WorkforceDirectoryIdentity is the minimal Identity projection for the
 // authorized staff directory. It contains no credentials or session data.
 type WorkforceDirectoryIdentity struct {
+	AccessReady bool                     `json:"accessReady"`
 	Email       string                   `json:"email"`
 	FirstName   string                   `json:"firstName"`
 	LastName    string                   `json:"lastName"`
@@ -50,7 +51,7 @@ func (s *WorkforceDirectoryService) Lookup(ctx context.Context, ids []UserID) (m
 		}
 		values[i] = string(id)
 	}
-	rows, err := s.db.Query(ctx, `SELECT u.id::text,u.email,COALESCE(p.first_name,''),COALESCE(p.last_name,''),COALESCE(p.display_name,'')
+	rows, err := s.db.Query(ctx, `SELECT u.id::text,u.email,COALESCE(p.first_name,''),COALESCE(p.last_name,''),COALESCE(p.display_name,''), (u.status='active' AND NOT EXISTS(SELECT 1 FROM auth.credentials c WHERE c.user_id=u.id AND c.status='active' AND c.kind='password' AND c.must_change_at_next_login))
 	 FROM auth.users u LEFT JOIN auth.account_profiles p ON p.user_id=u.id WHERE u.id=ANY($1::uuid[])`, values)
 	if err != nil {
 		return nil, err
@@ -59,7 +60,7 @@ func (s *WorkforceDirectoryService) Lookup(ctx context.Context, ids []UserID) (m
 	for rows.Next() {
 		var id UserID
 		var entry WorkforceDirectoryIdentity
-		if err := rows.Scan(&id, &entry.Email, &entry.FirstName, &entry.LastName, &entry.DisplayName); err != nil {
+		if err := rows.Scan(&id, &entry.Email, &entry.FirstName, &entry.LastName, &entry.DisplayName, &entry.AccessReady); err != nil {
 			return nil, err
 		}
 		entry.Roles = make([]WorkforceDirectoryRole, 0)
