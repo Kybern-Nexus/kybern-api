@@ -326,23 +326,28 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-12): current MIG-004 work starts from merged PR #218 at main head `33332de`. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-12): current MIG-004 work starts from merged PR #219 at main head `df71354`. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Bind reviewed source payment artifacts to the pinned snapshot**.
-Evidence document version 4 adds exact SHA-256 digests and restricted record
-locators for the original payment and fee evidence artifacts on every selected
-row. The signed review binds those values to the same pinned V1 financial
-snapshot and duplicate-reference decision; financial plan version 5 is required
-to consume the new evidence. This is integrity/provenance binding only: no
-provider export is fetched or parsed, no Paystack API is called, and
-`external_authenticity_verified` remains false. Unselected duplicate groups
-remain held, and unrelated source discrepancies and paid-application ambiguity
-remain blocking. MIG-003/MIG-004 stay In Progress. See
-[operator contract](../migration/financial-evidence-review.md#version-4-original-evidence-artifact-bindings),
+Current increment: **Account for all payment-ledger rows in target reconciliation**.
+The read-only Billing reconciliation now reports aggregate-only source payment
+coverage by reviewed same-payment aliases, duplicate holds, financial-plan
+holds, student-write holds, proposed import rows, compared rows, and rows not
+compared with V2. It validates that the dispositions partition the exact pinned
+V1 payment ledgers and that compared source rows match the imported graph scope.
+This does not certify other source entities, independently authenticate payment
+evidence, or make `financially_reconciled` true. MIG-003/MIG-004 stay In Progress.
+See [operator contract](../migration/financial-target-reconciliation.md) and
+[verification evidence](../migration/evidence/mig-004-financial-payment-coverage.md).
+
+Previous increment: **Bind reviewed source payment artifacts to the pinned snapshot**
+(PR #219, merged as `df71354`). Evidence document version 4 binds original
+payment and fee artifact digests/locators; plan version 5 consumes it. No provider
+export is fetched, no Paystack API is called, and external authenticity remains
+unverified. See [operator contract](../migration/financial-evidence-review.md#version-4-original-evidence-artifact-bindings),
 [duplicate-reference composition](../migration/financial-reference-composition.md),
 and [verification evidence](../migration/evidence/mig-004-financial-artifact-binding.md).
 

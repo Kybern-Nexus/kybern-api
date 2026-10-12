@@ -37,6 +37,16 @@ type FinancialTargetReconciliationReport struct {
 	EnrollmentSourceSHA256      string `json:"enrollment_source_sha256,omitempty"`
 	ProposedPayments            int    `json:"proposed_payments"`
 	HeldStudents                int    `json:"held_students"`
+	SourcePaymentRows           int    `json:"source_payment_rows"`
+	EvidenceReviewedRows        int    `json:"evidence_reviewed_rows"`
+	SamePaymentAliasRows        int    `json:"same_payment_alias_rows"`
+	DuplicateRowsHeld           int    `json:"duplicate_rows_held"`
+	PlanAllocationHeldRows      int    `json:"plan_allocation_held_rows"`
+	StudentWriteHeldRows        int    `json:"student_write_held_rows"`
+	RowsProposedForImport       int    `json:"rows_proposed_for_import"`
+	RowsComparedWithTarget      int    `json:"rows_compared_with_target"`
+	RowsNotComparedWithTarget   int    `json:"rows_not_compared_with_target"`
+	PaymentSourceCoverageValid  bool   `json:"payment_source_coverage_valid"`
 	MatchingPaymentGraphs       int    `json:"matching_payment_graphs"`
 	MissingPaymentGraphs        int    `json:"missing_payment_graphs"`
 	ConflictingPaymentGraphs    int    `json:"conflicting_payment_graphs"`
@@ -70,6 +80,80 @@ type FinancialTargetReconciliationReport struct {
 	FullMigrationComplete       bool   `json:"full_migration_complete"`
 }
 
+type financialPaymentCoverage struct {
+	total, evidenceReviewed, samePaymentAliases, duplicateHeld int
+	planHeld, writeHeld, proposed                              int
+}
+
+// summarizeFinancialPaymentCoverage accounts for every V1 payment-ledger row
+// without exposing row identifiers. A row is either a reviewed same-payment
+// alias, held by duplicate review, held by the financial plan, held by the
+// student write decision, or proposed for import. This is coverage accounting,
+// not proof of external evidence authenticity or overall financial balance.
+func summarizeFinancialPaymentCoverage(source billing.LegacyFinancialSource, intent VerifiedFinancialWriteIntent, excluded map[string]bool) (financialPaymentCoverage, error) {
+	c := financialPaymentCoverage{total: len(source.Payments) + len(source.WaitlistPayments), evidenceReviewed: len(intent.plan.payments.evidence.Rows)}
+	aliases := map[string]bool{}
+	for _, group := range intent.plan.payments.referenceReview.config.Groups {
+		if group.Disposition != "same_payment" || group.Canonical == nil {
+			continue
+		}
+		canonical := group.Canonical.SourceTable + ":" + group.Canonical.SourceID
+		for _, member := range group.Members {
+			key := member.SourceTable + ":" + member.SourceID
+			if key != canonical && excluded[key] {
+				aliases[key] = true
+			}
+		}
+	}
+	for key := range excluded {
+		if aliases[key] {
+			c.samePaymentAliases++
+		} else {
+			c.duplicateHeld++
+		}
+	}
+	writeDisposition := make(map[string]string, len(intent.config.Students))
+	for _, decision := range intent.config.Students {
+		writeDisposition[decision.SourceStudentID] = decision.Disposition
+	}
+	seen := map[string]bool{}
+	for _, allocation := range intent.plan.config.Allocations {
+		key := allocation.SourceTable + ":" + allocation.SourceID
+		if seen[key] || excluded[key] {
+			return financialPaymentCoverage{}, ErrSource
+		}
+		seen[key] = true
+		switch allocation.Disposition {
+		case "hold":
+			c.planHeld++
+		case "allocate":
+			if writeDisposition[allocation.SourceStudentID] == "propose_write" {
+				c.proposed++
+			} else if writeDisposition[allocation.SourceStudentID] == "hold" {
+				c.writeHeld++
+			} else {
+				return financialPaymentCoverage{}, ErrSource
+			}
+		default:
+			return financialPaymentCoverage{}, ErrSource
+		}
+	}
+	for _, row := range source.Payments {
+		if key := "payment_history:" + row.ID; !excluded[key] && !seen[key] {
+			return financialPaymentCoverage{}, ErrSource
+		}
+	}
+	for _, row := range source.WaitlistPayments {
+		if key := "waitlist_transactions:" + row.ID; !excluded[key] && !seen[key] {
+			return financialPaymentCoverage{}, ErrSource
+		}
+	}
+	if c.evidenceReviewed != len(seen) || c.total != c.samePaymentAliases+c.duplicateHeld+len(seen) {
+		return financialPaymentCoverage{}, ErrSource
+	}
+	return c, nil
+}
+
 // ReconcileFinancialTarget revalidates signed source decisions and compares
 // them to an already completed, same-run Billing import. Both databases are
 // read only. No missing or divergent records are repaired or adopted.
@@ -96,6 +180,18 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	if err != nil {
 		return r, ErrSource
 	}
+	coverage, err := summarizeFinancialPaymentCoverage(source, intent, excluded)
+	if err != nil {
+		return r, ErrSource
+	}
+	r.SourcePaymentRows = coverage.total
+	r.EvidenceReviewedRows = coverage.evidenceReviewed
+	r.SamePaymentAliasRows = coverage.samePaymentAliases
+	r.DuplicateRowsHeld = coverage.duplicateHeld
+	r.PlanAllocationHeldRows = coverage.planHeld
+	r.StudentWriteHeldRows = coverage.writeHeld
+	r.RowsProposedForImport = coverage.proposed
+	r.PaymentSourceCoverageValid = coverage.total == coverage.samePaymentAliases+coverage.duplicateHeld+coverage.planHeld+coverage.writeHeld+coverage.proposed && coverage.evidenceReviewed == coverage.planHeld+coverage.writeHeld+coverage.proposed
 	if _, err = billing.ValidateLegacyPaymentEvidenceWithReferenceReview(source, intent.plan.payments.evidence.Rows, c.CutoverAt, excluded, reviewed); err != nil {
 		return r, ErrSource
 	}
@@ -225,6 +321,7 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 				r.InstallmentPlansCompared++
 				r.InstallmentsCompared += len(g.Financial.Installments.Installments)
 			}
+			r.RowsComparedWithTarget += len(g.Financial.Payment.Collections)
 			if !present {
 				r.MissingPaymentGraphs++
 				r.MissingPayments++
@@ -262,12 +359,14 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	if err != nil {
 		return r, err
 	}
+	r.PaymentSourceCoverageValid = r.PaymentSourceCoverageValid && r.RowsComparedWithTarget == r.RowsProposedForImport
 	if r.MatchingPaymentGraphs == r.ProposedPayments && r.MissingPaymentGraphs == 0 && r.ConflictingPaymentGraphs == 0 {
 		r.Status = "billing_target_graphs_match"
 		r.TargetCompared = true
 	} else {
 		r.Status = "billing_target_discrepancies"
 	}
+	r.RowsNotComparedWithTarget = r.SourcePaymentRows - r.RowsComparedWithTarget
 	// This report covers only signed, proposed Academy/Billing graphs. External
 	// provider authenticity and all other source entities remain unverified.
 	return r, nil

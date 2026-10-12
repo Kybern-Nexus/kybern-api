@@ -30,9 +30,21 @@ checksums and the immutable run ID for evidence binding. Reissued receipt timest
 immutable import-run creation time. The command never repairs data, writes
 receipts, retries an import, grants access, or produces events.
 
+The report also accounts for all source payment-ledger rows using aggregate
+dispositions: reviewed same-payment aliases, duplicate rows held, plan-held
+allocations, student-write-held rows and rows proposed for import. It reports
+how many proposed rows were compared with the target and how many source rows
+were not compared. The coverage-valid flag means only that these row counts
+partition the pinned source ledger and agree with the import comparison scope;
+it does not turn held rows into imports or imply their target counterpart
+should exist. This section contains counts only, never source IDs.
+
 `target_compared` means all proposed financial graphs in this signed run match
 their V2 target state. Held decisions remain visible in `held_students`; they do
-not invalidate comparison of the proposed subset. `financially_reconciled`,
+not invalidate comparison of the proposed subset. `rows_not_compared_with_target`
+is expected to include every held or excluded source payment row. Other source
+entities (including billing totals, applications, and waitlist records) and
+external provider authenticity are not certified. `financially_reconciled`,
 `target_written` and `full_migration_complete` remain false: this is not an
 independent provider-authenticity check, a comparison of every V1 financial row,
 or a completion/cutover authorization. An incomplete/mismatched import journal,
