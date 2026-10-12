@@ -39,7 +39,7 @@ from the newest open cohort. CMP, V1 and the normal signup API are unchanged.
 ## Review and operator workflow
 
 Use a trusted frozen V1 snapshot and an isolated `kybern_test_*` target at clean
-schema **53**. Never point this writer at `kybern_v2` or a production database.
+schema **54**. Never point this writer at `kybern_v2` or a production database.
 Migration52 adds `academy.legacy_application.apply`; migration53 adds
 `identity.legacy_applicant.apply`, both without assigning them to any role. An
 authorized operator must grant the relevant permission explicitly; a signature
@@ -120,3 +120,5 @@ reservations, enrollments, payments, receipts or installment plans are created.
 No HTTP endpoints changed, so there is no new OpenAPI contract or browser flow.
 Verification uses the compiled operator executable against real isolated
 PostgreSQL, not a mock HTTP endpoint.
+
+The current rehearsal target is schema 54, including role-scoped invitations. Review bundles pinned to schema 53 must be renewed for the schema 54 target; this does not authorize any migration automatically.

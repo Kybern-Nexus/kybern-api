@@ -106,9 +106,10 @@ type InvitationTokenGenerator interface {
 }
 
 type PendingInvitation struct {
-	Secret    OneTimeSecret
-	Role      Role
-	InvitedBy UserID
+	ExistingCredential *Credential
+	Secret             OneTimeSecret
+	Role               Role
+	InvitedBy          UserID
 }
 
 type CreatedInvitation struct {
@@ -154,7 +155,7 @@ type InvitationStore interface {
 
 // StaffInvitationStore adds retry-safe behavior only for the non-privileged
 // Workforce invitation target. Existing administrator and instructor
-// invitation semantics remain one-shot and conflict on duplicate email.
+// invitations share identities but reject duplicate outstanding role invites.
 type StaffInvitationStore interface {
 	CreateOrReplaceStaffInvitation(
 		ctx context.Context,
@@ -175,8 +176,9 @@ type IssueInvitationInput struct {
 }
 
 type AcceptInvitationInput struct {
-	Token    string
-	Password []byte
+	CurrentPassword []byte
+	Token           string
+	Password        []byte
 	// Target optionally constrains which invitation class may be consumed.
 	// Public generic acceptance leaves it empty; Workforce orchestration sets
 	// InvitationTargetWorkforceMember to prevent cross-flow token confusion.
@@ -345,7 +347,7 @@ func (service *InvitationService) Issue(
 		created, err = service.store.CreateInvitation(ctx, user, secret, invitation)
 	}
 	if err != nil {
-		if errors.Is(err, ErrEmailAlreadyExists) ||
+		if errors.Is(err, ErrInvitationConflict) || errors.Is(err, ErrEmailAlreadyExists) ||
 			errors.Is(err, ErrOneTimeSecretAlreadyExists) ||
 			errors.Is(err, ErrOneTimeSecretDigestAlreadyExists) {
 			return CreatedInvitation{}, ErrInvitationConflict
@@ -430,34 +432,52 @@ func (service *InvitationService) Accept(
 	if excludedRole != "" && pending.Role.Key == excludedRole {
 		return User{}, ErrInvalidInvitation
 	}
-	if err := service.passwordPolicy.Validate(input.Password); err != nil {
-		return User{}, err
-	}
-	if err := service.acquirePasswordSlot(ctx); err != nil {
-		return User{}, err
-	}
-	hash, err := service.passwords.Hash(input.Password)
-	service.releasePasswordSlot()
-	if err != nil {
-		return User{}, fmt.Errorf(
-			"%w: hash invitation password: %w",
-			ErrInvitationUnavailable,
-			err,
-		)
-	}
-	credentialID, err := service.newID("invited credential")
-	if err != nil {
-		return User{}, err
+	var credential Credential
+	if pending.ExistingCredential != nil {
+		if len(input.Password) != 0 || len(input.CurrentPassword) == 0 || len(input.CurrentPassword) > 4096 || pending.ExistingCredential.MustChangeAtNextLogin {
+			return User{}, ErrInvalidInvitation
+		}
+		if err := service.acquirePasswordSlot(ctx); err != nil {
+			return User{}, err
+		}
+		verification, verifyErr := service.passwords.Verify(input.CurrentPassword, pending.ExistingCredential.PasswordAlgorithm, pending.ExistingCredential.PasswordHash)
+		service.releasePasswordSlot()
+		if verifyErr != nil {
+			return User{}, fmt.Errorf("%w: verify invitation account: %w", ErrInvitationUnavailable, verifyErr)
+		}
+		if !verification.Verified {
+			return User{}, ErrInvalidInvitation
+		}
+		credential = *pending.ExistingCredential
+	} else {
+		if len(input.CurrentPassword) != 0 {
+			return User{}, ErrInvalidInvitation
+		}
+		if err := service.passwordPolicy.Validate(input.Password); err != nil {
+			return User{}, err
+		}
+		if err := service.acquirePasswordSlot(ctx); err != nil {
+			return User{}, err
+		}
+		hash, hashErr := service.passwords.Hash(input.Password)
+		service.releasePasswordSlot()
+		if hashErr != nil {
+			return User{}, fmt.Errorf("%w: hash invitation password: %w", ErrInvitationUnavailable, hashErr)
+		}
+		credentialID, idErr := service.newID("invited credential")
+		if idErr != nil {
+			return User{}, idErr
+		}
+		credential, err = NewPasswordCredential(NewPasswordCredentialParams{
+			ID: CredentialID(credentialID), UserID: pending.Secret.UserID,
+			Algorithm: PasswordAlgorithmArgon2id, EncodedHash: hash.Encoded(),
+			MustChangeAtNextLogin: true, CreatedAt: now,
+		})
+		if err != nil {
+			return User{}, err
+		}
 	}
 	assignmentID, err := service.newID("invited role assignment")
-	if err != nil {
-		return User{}, err
-	}
-	credential, err := NewPasswordCredential(NewPasswordCredentialParams{
-		ID: CredentialID(credentialID), UserID: pending.Secret.UserID,
-		Algorithm: PasswordAlgorithmArgon2id, EncodedHash: hash.Encoded(),
-		MustChangeAtNextLogin: true, CreatedAt: now,
-	})
 	if err != nil {
 		return User{}, err
 	}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -110,8 +111,17 @@ func TestSendActionTemplates(t *testing.T) {
 				if json.NewDecoder(r.Body).Decode(&p) != nil {
 					t.Error("invalid provider JSON")
 				}
-				if len(p.To) != 1 || p.To[0] != m.Recipient || p.From != testConfig().From || p.Subject == "" {
+				from, fromErr := mail.ParseAddress(p.From)
+				configuredFrom, _ := mail.ParseAddress(testConfig().From)
+				brandName, brandKey := "Kybern Nexus", "nexus"
+				if strings.HasPrefix(kind, "academy.") {
+					brandName, brandKey = "Kybern Academy", "academy"
+				}
+				if len(p.To) != 1 || p.To[0] != m.Recipient || fromErr != nil || from.Address != configuredFrom.Address || from.Name != brandName || p.Subject == "" {
 					t.Error("invalid envelope")
+				}
+				if !strings.Contains(p.HTML, "https://app.example.test/brand/"+brandKey+"-email.png") || !strings.Contains(p.HTML, `alt="`+brandName+`"`) {
+					t.Error("missing product branding")
 				}
 				var link string
 				for _, line := range strings.Split(p.Text, "\n") {

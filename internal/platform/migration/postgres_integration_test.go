@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,7 +42,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 53})
+	}), migration.State{Version: 54})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -50,6 +51,24 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	t.Cleanup(func() {
 		_ = database.Close(context.Background())
 	})
+	// Check the new invitation index round-trip before the existing migration
+	// history checks, which intentionally start at version 53.
+	assertInvitationIndex := func(roleScoped bool) {
+		t.Helper()
+		var definition string
+		if err := database.QueryRow(ctx, `SELECT indexdef FROM pg_indexes WHERE schemaname='auth' AND indexname='uq_one_time_secrets_active_user_purpose'`).Scan(&definition); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(definition, "invitation") != roleScoped {
+			t.Fatalf("invitation index role scoping = %t, want %t", !roleScoped, roleScoped)
+		}
+	}
+	assertInvitationIndex(true)
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionDown, Steps: 1}), migration.State{Version: 53})
+	assertInvitationIndex(false)
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionUp, Steps: 1}), migration.State{Version: 54})
+	assertInvitationIndex(true)
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionDown, Steps: 1}), migration.State{Version: 53})
 	assertPendingApplicationPermission(t, ctx, database, true)
 	assertApplicantIdentityPermission(t, ctx, database, true)
 	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM auth.roles r,auth.permissions p WHERE r.role_key='academy.student' AND p.permission_key='identity.legacy_applicant.apply'`); err != nil {
@@ -170,10 +189,10 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 53})
+	}), migration.State{Version: 54})
 	// Rollback must remove explicit operator assignments as well as the key.
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 9,
+		Direction: migration.DirectionDown, Steps: 10,
 	}), migration.State{Version: 44})
 	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM (SELECT id FROM auth.roles ORDER BY id LIMIT 1) r,auth.permissions p WHERE p.permission_key='academy.legacy_enrollment.apply'`); err != nil {
 		t.Fatal(err)
@@ -409,7 +428,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 53})
+	}), migration.State{Version: 54})
 	// Validate the new operational grants before exercising the historical
 	// baseline assertions, which deliberately require unassigned permissions.
 	for _, key := range []string{"academy.instructor.administer", "academy.reporting.read", "content.manage", "workforce.member.read"} {
@@ -420,7 +439,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	}
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 9,
+		Direction: migration.DirectionDown, Steps: 10,
 	}), migration.State{Version: 44})
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)

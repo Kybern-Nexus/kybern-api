@@ -73,11 +73,34 @@ func (store *PostgreSQLInvitationStore) CreateInvitation(
 
 	var result CreatedInvitation
 	err := store.db.WithinTransaction(ctx, func(tx database.Transaction) error {
-		var createErr error
-		result.User, createErr = NewUserRepository(tx).Create(ctx, user)
-		if createErr != nil {
-			return createErr
+		if _, lockErr := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, user.NormalizedEmail); lockErr != nil {
+			return lockErr
 		}
+		stored, findErr := scanUser(tx.QueryRow(ctx, `SELECT `+userProjection+` FROM auth.users WHERE normalized_email=$1 FOR UPDATE`, user.NormalizedEmail))
+		if errors.Is(findErr, pgx.ErrNoRows) {
+			stored, findErr = NewUserRepository(tx).Create(ctx, user)
+		}
+		if findErr != nil {
+			return findErr
+		}
+		if stored.Status != UserStatusPending && stored.Status != UserStatusActive {
+			return ErrInvitationConflict
+		}
+		var conflict bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM auth.role_assignments WHERE user_id=$1::uuid AND role_id=$2::uuid AND revoked_at IS NULL
+			UNION ALL
+			SELECT 1 FROM auth.invitations i JOIN auth.one_time_secrets ots ON ots.id=i.one_time_secret_id
+			WHERE ots.user_id=$1::uuid AND i.role_id=$2::uuid AND ots.status='active' AND ots.expires_at>$3
+		)`, stored.ID, invitation.RoleID, invitation.CreatedAt).Scan(&conflict); err != nil {
+			return err
+		}
+		if conflict {
+			return ErrInvitationConflict
+		}
+		result.User = stored
+		secret.UserID = stored.ID
+		var createErr error
 		result.Secret, createErr = NewOneTimeSecretRepository(tx).Create(ctx, secret)
 		if createErr != nil {
 			return createErr
@@ -107,7 +130,7 @@ func (store *PostgreSQLInvitationStore) CreateInvitation(
 			Outcome:      SecurityOutcomeSuccess,
 			Reason:       SecurityReasonInvitationIssued,
 			ActorID:      &invitation.InvitedBy,
-			UserID:       &user.ID,
+			UserID:       &result.User.ID,
 			InvitationID: &invitation.OneTimeSecretID,
 			RoleID:       &invitation.RoleID,
 			OccurredAt:   invitation.CreatedAt,
@@ -137,13 +160,14 @@ func (store *PostgreSQLInvitationStore) FindPendingInvitation(
 	digestBytes := digest.Bytes()
 	defer clear(digestBytes)
 	var secretID, userID, roleID, roleKey, invitedBy string
+	var userStatus UserStatus
 	err := store.db.QueryRow(ctx, `
 		SELECT
 		    ots.id::text,
 		    ots.user_id::text,
 		    i.role_id::text,
 		    r.role_key,
-		    i.invited_by::text
+		    i.invited_by::text, u.status
 		FROM auth.one_time_secrets AS ots
 		JOIN auth.invitations AS i
 		  ON i.one_time_secret_id = ots.id
@@ -155,10 +179,10 @@ func (store *PostgreSQLInvitationStore) FindPendingInvitation(
 		  AND ots.status = 'active'
 		  AND ots.created_at <= $2
 		  AND ots.expires_at > $2
-		  AND u.status = 'pending'
+		  AND (u.status = 'pending' OR (u.status='active' AND r.role_key IN ('platform.admin', 'academy.instructor')))
 		  AND r.role_key IN ('platform.admin', 'academy.instructor', 'workforce.member')`,
 		digestBytes, at,
-	).Scan(&secretID, &userID, &roleID, &roleKey, &invitedBy)
+	).Scan(&secretID, &userID, &roleID, &roleKey, &invitedBy, &userStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PendingInvitation{}, ErrOneTimeSecretNotUsable
 	}
@@ -181,9 +205,18 @@ func (store *PostgreSQLInvitationStore) FindPendingInvitation(
 		role.Key != roleKey || !isCanonicalUUID(invitedBy) {
 		return PendingInvitation{}, ErrRepositoryFailure
 	}
-	return PendingInvitation{
-		Secret: secret, Role: role, InvitedBy: UserID(invitedBy),
-	}, nil
+	pending := PendingInvitation{Secret: secret, Role: role, InvitedBy: UserID(invitedBy)}
+	if userStatus == UserStatusActive {
+		credential, err := NewCredentialRepository(store.db).FindActivePasswordByUserID(ctx, secret.UserID)
+		if errors.Is(err, ErrCredentialNotFound) {
+			return PendingInvitation{}, ErrOneTimeSecretNotUsable
+		}
+		if err != nil {
+			return PendingInvitation{}, err
+		}
+		pending.ExistingCredential = &credential
+	}
+	return pending, nil
 }
 
 func (store *PostgreSQLInvitationStore) CreateOrReplaceStaffInvitation(
@@ -402,8 +435,7 @@ func (store *PostgreSQLInvitationStore) AcceptInvitation(
 		assignment.UserID != pending.Secret.UserID ||
 		assignment.RoleID != pending.Role.ID || assignment.GrantedBy == nil ||
 		*assignment.GrantedBy != pending.InvitedBy ||
-		!credential.MustChangeAtNextLogin ||
-		!credential.CreatedAt.Equal(acceptedAt) ||
+		(pending.ExistingCredential == nil && (!credential.MustChangeAtNextLogin || !credential.CreatedAt.Equal(acceptedAt))) ||
 		!assignment.GrantedAt.Equal(acceptedAt) {
 		return User{}, invalidField("invitation_acceptance", "contains inconsistent state")
 	}
@@ -442,26 +474,43 @@ func (store *PostgreSQLInvitationStore) AcceptInvitation(
 		}
 
 		var updateErr error
-		user, updateErr = scanUser(tx.QueryRow(ctx, `
-			UPDATE auth.users
-			SET status = 'active',
-			    status_changed_at = $2,
-			    email_verified_at = COALESCE(email_verified_at, $2),
-			    updated_at = $2
-			WHERE id = $1::uuid
-			  AND status = 'pending'
-			  AND updated_at <= $2
-			RETURNING `+userProjection,
-			pending.Secret.UserID, acceptedAt,
-		))
-		if errors.Is(updateErr, pgx.ErrNoRows) {
-			return ErrConcurrentRepositoryUpdate
-		}
-		if updateErr != nil {
-			return mapUserWriteError("activate invited identity user", updateErr)
-		}
-		if _, updateErr = NewCredentialRepository(tx).Create(ctx, credential); updateErr != nil {
-			return updateErr
+		if pending.ExistingCredential != nil {
+			user, updateErr = scanUser(tx.QueryRow(ctx, `SELECT `+userProjection+` FROM auth.users WHERE id=$1::uuid AND status='active' FOR UPDATE`, pending.Secret.UserID))
+			if errors.Is(updateErr, pgx.ErrNoRows) {
+				return ErrConcurrentRepositoryUpdate
+			}
+			if updateErr != nil {
+				return updateErr
+			}
+			current, err := NewCredentialRepository(tx).FindActivePasswordByUserID(ctx, user.ID)
+			if err != nil {
+				return err
+			}
+			if current.ID != credential.ID || current.PasswordHash.Encoded() != credential.PasswordHash.Encoded() || current.MustChangeAtNextLogin {
+				return ErrConcurrentRepositoryUpdate
+			}
+		} else {
+			user, updateErr = scanUser(tx.QueryRow(ctx, `
+				UPDATE auth.users
+				SET status = 'active',
+				    status_changed_at = $2,
+				    email_verified_at = COALESCE(email_verified_at, $2),
+				    updated_at = $2
+				WHERE id = $1::uuid
+				  AND status = 'pending'
+				  AND updated_at <= $2
+				RETURNING `+userProjection,
+				pending.Secret.UserID, acceptedAt,
+			))
+			if errors.Is(updateErr, pgx.ErrNoRows) {
+				return ErrConcurrentRepositoryUpdate
+			}
+			if updateErr != nil {
+				return mapUserWriteError("activate invited identity user", updateErr)
+			}
+			if _, updateErr = NewCredentialRepository(tx).Create(ctx, credential); updateErr != nil {
+				return updateErr
+			}
 		}
 		if _, updateErr = NewAuthorizationRepository(tx).AssignRole(
 			ctx, assignment,
@@ -495,6 +544,9 @@ func (store *PostgreSQLInvitationStore) AcceptInvitation(
 			},
 		); updateErr != nil {
 			return updateErr
+		}
+		if pending.ExistingCredential != nil {
+			return nil
 		}
 		return enqueueIdentityEvent(
 			ctx,

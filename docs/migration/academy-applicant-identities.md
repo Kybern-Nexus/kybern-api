@@ -10,7 +10,7 @@ create sessions, deliver messages, or grant Academy access.
 ## Review contract
 
 Use the exact source snapshot inspected for the pending-application review and
-an isolated rehearsal target at clean schema **53**. Every row in the bounded
+an isolated rehearsal target at clean schema **54**. Every row in the bounded
 waitlist/application inventory must appear exactly once in the signed groups,
 including rows explicitly held and rows with pre-existing imported identities.
 The signature binds the source count and SHA256, target, source-manifest pin,
@@ -28,7 +28,7 @@ review cannot safely resolve the person. Hold reasons are `existing_identity`,
 `paid_or_ambiguous`, `invalid_source`, or `review_required`.
 
 The review is a JSON `ApplicantIdentityReview` with the normal signed `Config`
-fields, `target_schema_version: 53`, `reviewed_at`, and `groups`, for example:
+fields, `target_schema_version: 54`, `reviewed_at`, and `groups`, for example:
 
 ```json
 {
@@ -76,3 +76,5 @@ This stage never verifies email ownership or proves the address is currently
 deliverable. Normal application resumption and future verification/password
 setup still use the live Identity/email flow. It makes no production-cutover,
 full-reconciliation, or MIG-003 completion claim.
+
+The current rehearsal target is schema 54, including role-scoped invitations. Review bundles pinned to schema 53 must be renewed for the schema 54 target; this does not authorize any migration automatically.

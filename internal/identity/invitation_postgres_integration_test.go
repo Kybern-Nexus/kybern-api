@@ -58,6 +58,17 @@ func TestPrivilegedInvitationLifecycleAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("issue instructor invitation: %v", err)
 	}
 	assertInvitationStoredSafely(t, ctx, pool, created)
+	pendingAdmin, err := invitationService.Issue(ctx, identity.IssueInvitationInput{InvitedBy: inviter.ID, Email: created.User.Email, Target: identity.InvitationTargetAdministrator})
+	if err != nil || pendingAdmin.User.ID != created.User.ID {
+		t.Fatalf("second pending role must reuse identity: %v", err)
+	}
+	_, err = invitationService.Issue(ctx, identity.IssueInvitationInput{InvitedBy: inviter.ID, Email: created.User.Email, Target: identity.InvitationTargetAdministrator})
+	if !errors.Is(err, identity.ErrInvitationConflict) {
+		t.Fatalf("duplicate pending role invitation: %v", err)
+	}
+	if err := invitationService.Revoke(ctx, identity.RevokeInvitationInput{RevokedBy: inviter.ID, InvitationID: pendingAdmin.Secret.ID, Reason: "test_cancelled"}); err != nil {
+		t.Fatal(err)
+	}
 
 	initialPassword := []byte("temporary-copper-harbor-91")
 	accepted := acceptInvitationConcurrently(
@@ -188,6 +199,61 @@ func TestPrivilegedInvitationLifecycleAgainstPostgreSQL(t *testing.T) {
 	})
 	if !errors.Is(err, identity.ErrInvitationForbidden) {
 		t.Errorf("unauthorized administrator invitation error = %v", err)
+	}
+	beforeCredential, err := identity.NewCredentialRepository(pool).FindActivePasswordByUserID(ctx, accepted.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	additional, err := invitationService.Issue(ctx, identity.IssueInvitationInput{InvitedBy: inviter.ID, Email: accepted.Email, Target: identity.InvitationTargetAdministrator})
+	if err != nil {
+		t.Fatalf("invite existing instructor as administrator: %v", err)
+	}
+	if additional.User.ID != accepted.ID {
+		t.Fatal("additional role created another identity")
+	}
+	_, err = invitationService.Accept(ctx, identity.AcceptInvitationInput{Token: additional.Token.Encoded(), Password: []byte("malicious-password-reset-73")})
+	if !errors.Is(err, identity.ErrInvalidInvitation) {
+		t.Fatalf("new password must not overwrite existing credential: %v", err)
+	}
+	_, err = invitationService.Accept(ctx, identity.AcceptInvitationInput{Token: additional.Token.Encoded(), CurrentPassword: []byte("incorrect-current-password-73")})
+	if !errors.Is(err, identity.ErrInvalidInvitation) {
+		t.Fatalf("wrong existing password accepted: %v", err)
+	}
+	second, err := invitationService.Accept(ctx, identity.AcceptInvitationInput{Token: additional.Token.Encoded(), CurrentPassword: replacementPassword})
+	if err != nil || second.ID != accepted.ID {
+		t.Fatalf("accept second role: %v", err)
+	}
+	afterCredential, err := identity.NewCredentialRepository(pool).FindActivePasswordByUserID(ctx, accepted.ID)
+	if err != nil || afterCredential.ID != beforeCredential.ID || afterCredential.PasswordHash.Encoded() != beforeCredential.PasswordHash.Encoded() || afterCredential.MustChangeAtNextLogin {
+		t.Fatal("second role changed account credentials")
+	}
+	var roles int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM auth.role_assignments WHERE user_id=$1::uuid AND revoked_at IS NULL`, accepted.ID).Scan(&roles); err != nil || roles != 2 {
+		t.Fatalf("expected two roles: %d, %v", roles, err)
+	}
+	_, err = invitationService.Accept(ctx, identity.AcceptInvitationInput{Token: additional.Token.Encoded(), CurrentPassword: replacementPassword})
+	if !errors.Is(err, identity.ErrInvalidInvitation) {
+		t.Fatalf("replayed second role invite: %v", err)
+	}
+	firstPending, err := invitationService.Issue(ctx, identity.IssueInvitationInput{InvitedBy: inviter.ID, Email: "dual-pending@example.test", Target: identity.InvitationTargetInstructor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondPending, err := invitationService.Issue(ctx, identity.IssueInvitationInput{InvitedBy: inviter.ID, Email: firstPending.User.Email, Target: identity.InvitationTargetAdministrator})
+	if err != nil || secondPending.User.ID != firstPending.User.ID {
+		t.Fatalf("pending role identity: %v", err)
+	}
+	_, err = invitationService.Accept(ctx, identity.AcceptInvitationInput{Token: firstPending.Token.Encoded(), Password: initialPassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = authentication.ChangeFirstLoginPassword(ctx, identity.FirstLoginPasswordChangeInput{UserID: firstPending.User.ID, CurrentPassword: initialPassword, NewPassword: replacementPassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = invitationService.Accept(ctx, identity.AcceptInvitationInput{Token: secondPending.Token.Encoded(), CurrentPassword: replacementPassword})
+	if err != nil {
+		t.Fatalf("second pending invitation survives activation: %v", err)
 	}
 	assertInvitationSecurityEvents(t, ctx, pool)
 }
