@@ -7079,8 +7079,7 @@ components:
       properties:
         relationship:
           $ref: "#/components/schemas/WorkforceRelationship"
-          default: employee
-          description: Creates a pending staff record automatically. Acceptance activates it. Existing staff keep their current relationship.
+          description: Creates a pending staff record automatically. Acceptance activates it. Existing staff keep their current relationship. Omitted values use employee for backward compatibility.
         email:
           type: string
           format: email
