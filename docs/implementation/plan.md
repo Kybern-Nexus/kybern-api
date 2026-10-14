@@ -332,15 +332,25 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Reconcile payment-ledger amount coverage**.
-The read-only target reconciliation is being extended with exact integer-kobo
-rollups for student and waitlist payment ledgers, same-payment aliases, held
-decisions, proposed imports, and exact-matching target transactions. This will
-prove internal payment-ledger amounts are fully partitioned and target coverage
-is exact without claiming external evidence authenticity or full reconciliation
-of every V1 financial entity. `financially_reconciled` remains false. MIG-003/
-MIG-004 stay In Progress. See [operator contract](../migration/financial-target-reconciliation.md)
-and [verification evidence](../migration/evidence/mig-004-financial-amount-reconciliation.md).
+Current increment: **Expose application and waitlist financial source coverage**.
+The target reconciliation reports paid versus pending application counts and
+validates their payment-reference/payer links, plus waitlist totals, deposit
+flags, and waitlist payment-row counts. These are source-side financial checks;
+the separate pending-application import journal/mappings still need target
+comparison. External evidence authenticity and `financially_reconciled` remain
+unverified. MIG-003/MIG-004 stay In Progress. See [operator contract](../migration/financial-target-reconciliation.md)
+and [verification evidence](../migration/evidence/mig-004-application-waitlist-coverage.md).
+
+Previous increment: **Reconcile source obligations with V2 Billing amounts**
+(PR #223, merged as `4a0cdc8`). Every reviewed `student_billing.total_due` is
+partitioned into tuition-held, student-write-held, and proposed amounts, with
+proposed obligations compared to exact-matching same-run V2 Billing graphs. See
+[verification evidence](../migration/evidence/mig-004-obligation-coverage.md).
+
+Previous increment: **Reconcile payment-ledger amount coverage** (PR #221,
+merged as `5448754`). It added overflow-checked integer-kobo rollups for student
+and waitlist payment ledgers, alias-adjusted economic totals, held/proposed
+buckets, and exact-matching target transactions. See [verification evidence](../migration/evidence/mig-004-financial-amount-reconciliation.md).
 
 Previous increment: **Account for all payment-ledger rows in target reconciliation**
 (PR #220, merged as `cf60785`). The report categorizes every source payment row

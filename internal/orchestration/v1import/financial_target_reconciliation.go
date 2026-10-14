@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
@@ -18,81 +19,100 @@ import (
 // with the immutable Billing graphs written by its completed import run. Counts
 // are aggregate-only; this scoped report is not full financial reconciliation.
 type FinancialTargetReconciliationReport struct {
-	RunID                       string `json:"run_id"`
-	Status                      string `json:"status"`
-	ImportRunVerified           bool   `json:"import_run_verified"`
-	TargetPermissionsVerified   bool   `json:"target_permissions_verified"`
-	TargetPermissionsChecked    int    `json:"target_permissions_checked"`
-	ImportRunFound              bool   `json:"import_run_found"`
-	ImportScopeMatches          bool   `json:"import_scope_matches"`
-	ImportDigestMatches         bool   `json:"import_digest_matches"`
-	ImportRowsMatch             bool   `json:"import_rows_match"`
-	ImportBatchSizeMatches      bool   `json:"import_batch_size_matches"`
-	ImportCompleted             bool   `json:"import_completed"`
-	SourceSnapshotVerified      bool   `json:"source_snapshot_verified"`
-	FinancialSourceVerified     bool   `json:"financial_source_verified"`
-	EnrollmentSourceVerified    bool   `json:"enrollment_source_verified"`
-	FinancialDatabaseMatches    bool   `json:"financial_database_matches"`
-	FinancialRowCountMatches    bool   `json:"financial_row_count_matches"`
-	FinancialDigestMatches      bool   `json:"financial_digest_matches"`
-	FinancialSourceSHA256       string `json:"financial_source_sha256,omitempty"`
-	EnrollmentSourceSHA256      string `json:"enrollment_source_sha256,omitempty"`
-	ProposedPayments            int    `json:"proposed_payments"`
-	HeldStudents                int    `json:"held_students"`
-	SourcePaymentRows           int    `json:"source_payment_rows"`
-	EvidenceReviewedRows        int    `json:"evidence_reviewed_rows"`
-	SamePaymentAliasRows        int    `json:"same_payment_alias_rows"`
-	DuplicateRowsHeld           int    `json:"duplicate_rows_held"`
-	PlanAllocationHeldRows      int    `json:"plan_allocation_held_rows"`
-	StudentWriteHeldRows        int    `json:"student_write_held_rows"`
-	RowsProposedForImport       int    `json:"rows_proposed_for_import"`
-	RowsComparedWithTarget      int    `json:"rows_compared_with_target"`
-	RowsNotComparedWithTarget   int    `json:"rows_not_compared_with_target"`
-	PaymentSourceCoverageValid  bool   `json:"payment_source_coverage_valid"`
-	SourceStudentPaymentsMinor  int64  `json:"source_student_payments_minor"`
-	SourceWaitlistPaymentsMinor int64  `json:"source_waitlist_payments_minor"`
-	SourcePaymentAmountMinor    int64  `json:"source_payment_amount_minor"`
-	SamePaymentAliasAmountMinor int64  `json:"same_payment_alias_amount_minor"`
-	EconomicSourceAmountMinor   int64  `json:"economic_source_amount_minor"`
-	DuplicateHeldAmountMinor    int64  `json:"duplicate_held_amount_minor"`
-	PlanHeldAmountMinor         int64  `json:"plan_held_amount_minor"`
-	StudentWriteHeldAmountMinor int64  `json:"student_write_held_amount_minor"`
-	ProposedImportAmountMinor   int64  `json:"proposed_import_amount_minor"`
-	VerifiedTargetAmountMinor   int64  `json:"verified_target_amount_minor"`
-	NonImportedAmountMinor      int64  `json:"non_imported_amount_minor"`
-	SourceAmountsAccounted      bool   `json:"source_amounts_accounted"`
-	TargetAmountCoverageValid   bool   `json:"target_amount_coverage_valid"`
-	MatchingPaymentGraphs       int    `json:"matching_payment_graphs"`
-	MissingPaymentGraphs        int    `json:"missing_payment_graphs"`
-	ConflictingPaymentGraphs    int    `json:"conflicting_payment_graphs"`
-	PaymentsCompared            int    `json:"payments_compared"`
-	MatchingPayments            int    `json:"matching_payments"`
-	MissingPayments             int    `json:"missing_payments"`
-	ConflictingPayments         int    `json:"conflicting_payments"`
-	TransactionsCompared        int    `json:"transactions_compared"`
-	MatchingTransactions        int    `json:"matching_transactions"`
-	MissingTransactions         int    `json:"missing_transactions"`
-	ConflictingTransactions     int    `json:"conflicting_transactions"`
-	AllocationsCompared         int    `json:"allocations_compared"`
-	MatchingAllocations         int    `json:"matching_allocations"`
-	MissingAllocations          int    `json:"missing_allocations"`
-	ConflictingAllocations      int    `json:"conflicting_allocations"`
-	ReceiptsCompared            int    `json:"receipts_compared"`
-	MatchingReceipts            int    `json:"matching_receipts"`
-	MissingReceipts             int    `json:"missing_receipts"`
-	ConflictingReceipts         int    `json:"conflicting_receipts"`
-	InstallmentPlansCompared    int    `json:"installment_plans_compared"`
-	MatchingInstallmentPlans    int    `json:"matching_installment_plans"`
-	MissingInstallmentPlans     int    `json:"missing_installment_plans"`
-	ConflictingInstallmentPlans int    `json:"conflicting_installment_plans"`
-	InstallmentsCompared        int    `json:"installments_compared"`
-	MatchingInstallments        int    `json:"matching_installments"`
-	MissingInstallments         int    `json:"missing_installments"`
-	ConflictingInstallmentsRows int    `json:"conflicting_installment_rows"`
-	TargetCompared              bool   `json:"target_compared"`
-	FinanciallyReconciled       bool   `json:"financially_reconciled"`
-	TargetWritten               bool   `json:"target_written"`
-	FullMigrationComplete       bool   `json:"full_migration_complete"`
+	RunID                               string `json:"run_id"`
+	Status                              string `json:"status"`
+	ImportRunVerified                   bool   `json:"import_run_verified"`
+	TargetPermissionsVerified           bool   `json:"target_permissions_verified"`
+	TargetPermissionsChecked            int    `json:"target_permissions_checked"`
+	ImportRunFound                      bool   `json:"import_run_found"`
+	ImportScopeMatches                  bool   `json:"import_scope_matches"`
+	ImportDigestMatches                 bool   `json:"import_digest_matches"`
+	ImportRowsMatch                     bool   `json:"import_rows_match"`
+	ImportBatchSizeMatches              bool   `json:"import_batch_size_matches"`
+	ImportCompleted                     bool   `json:"import_completed"`
+	SourceSnapshotVerified              bool   `json:"source_snapshot_verified"`
+	FinancialSourceVerified             bool   `json:"financial_source_verified"`
+	EnrollmentSourceVerified            bool   `json:"enrollment_source_verified"`
+	FinancialDatabaseMatches            bool   `json:"financial_database_matches"`
+	FinancialRowCountMatches            bool   `json:"financial_row_count_matches"`
+	FinancialDigestMatches              bool   `json:"financial_digest_matches"`
+	FinancialSourceSHA256               string `json:"financial_source_sha256,omitempty"`
+	EnrollmentSourceSHA256              string `json:"enrollment_source_sha256,omitempty"`
+	ProposedPayments                    int    `json:"proposed_payments"`
+	HeldStudents                        int    `json:"held_students"`
+	SourcePaymentRows                   int    `json:"source_payment_rows"`
+	EvidenceReviewedRows                int    `json:"evidence_reviewed_rows"`
+	SamePaymentAliasRows                int    `json:"same_payment_alias_rows"`
+	DuplicateRowsHeld                   int    `json:"duplicate_rows_held"`
+	PlanAllocationHeldRows              int    `json:"plan_allocation_held_rows"`
+	StudentWriteHeldRows                int    `json:"student_write_held_rows"`
+	RowsProposedForImport               int    `json:"rows_proposed_for_import"`
+	RowsComparedWithTarget              int    `json:"rows_compared_with_target"`
+	RowsNotComparedWithTarget           int    `json:"rows_not_compared_with_target"`
+	PaymentSourceCoverageValid          bool   `json:"payment_source_coverage_valid"`
+	SourceBillingRows                   int    `json:"source_billing_rows"`
+	TuitionReviewRows                   int    `json:"tuition_review_rows"`
+	TuitionHeldRows                     int    `json:"tuition_held_rows"`
+	WriteHeldObligationRows             int    `json:"write_held_obligation_rows"`
+	ProposedObligationRows              int    `json:"proposed_obligation_rows"`
+	SourceObligationAmountMinor         int64  `json:"source_obligation_amount_minor"`
+	TuitionHeldAmountMinor              int64  `json:"tuition_held_amount_minor"`
+	WriteHeldObligationAmountMinor      int64  `json:"write_held_obligation_amount_minor"`
+	ProposedObligationAmountMinor       int64  `json:"proposed_obligation_amount_minor"`
+	VerifiedTargetObligationAmountMinor int64  `json:"verified_target_obligation_amount_minor"`
+	BillingSourceCoverageValid          bool   `json:"billing_source_coverage_valid"`
+	TargetObligationCoverageValid       bool   `json:"target_obligation_coverage_valid"`
+	SourceApplicationRows               int    `json:"source_application_rows"`
+	PaidApplicationRows                 int    `json:"paid_application_rows"`
+	PendingApplicationRows              int    `json:"pending_application_rows"`
+	ApplicationFinancialSourceValid     bool   `json:"application_financial_source_valid"`
+	SourceWaitlistRows                  int    `json:"source_waitlist_rows"`
+	SourceWaitlistPaymentRows           int    `json:"source_waitlist_payment_rows"`
+	WaitlistFinancialSourceValid        bool   `json:"waitlist_financial_source_valid"`
+	SourceStudentPaymentsMinor          int64  `json:"source_student_payments_minor"`
+	SourceWaitlistPaymentsMinor         int64  `json:"source_waitlist_payments_minor"`
+	SourcePaymentAmountMinor            int64  `json:"source_payment_amount_minor"`
+	SamePaymentAliasAmountMinor         int64  `json:"same_payment_alias_amount_minor"`
+	EconomicSourceAmountMinor           int64  `json:"economic_source_amount_minor"`
+	DuplicateHeldAmountMinor            int64  `json:"duplicate_held_amount_minor"`
+	PlanHeldAmountMinor                 int64  `json:"plan_held_amount_minor"`
+	StudentWriteHeldAmountMinor         int64  `json:"student_write_held_amount_minor"`
+	ProposedImportAmountMinor           int64  `json:"proposed_import_amount_minor"`
+	VerifiedTargetAmountMinor           int64  `json:"verified_target_amount_minor"`
+	NonImportedAmountMinor              int64  `json:"non_imported_amount_minor"`
+	SourceAmountsAccounted              bool   `json:"source_amounts_accounted"`
+	TargetAmountCoverageValid           bool   `json:"target_amount_coverage_valid"`
+	MatchingPaymentGraphs               int    `json:"matching_payment_graphs"`
+	MissingPaymentGraphs                int    `json:"missing_payment_graphs"`
+	ConflictingPaymentGraphs            int    `json:"conflicting_payment_graphs"`
+	PaymentsCompared                    int    `json:"payments_compared"`
+	MatchingPayments                    int    `json:"matching_payments"`
+	MissingPayments                     int    `json:"missing_payments"`
+	ConflictingPayments                 int    `json:"conflicting_payments"`
+	TransactionsCompared                int    `json:"transactions_compared"`
+	MatchingTransactions                int    `json:"matching_transactions"`
+	MissingTransactions                 int    `json:"missing_transactions"`
+	ConflictingTransactions             int    `json:"conflicting_transactions"`
+	AllocationsCompared                 int    `json:"allocations_compared"`
+	MatchingAllocations                 int    `json:"matching_allocations"`
+	MissingAllocations                  int    `json:"missing_allocations"`
+	ConflictingAllocations              int    `json:"conflicting_allocations"`
+	ReceiptsCompared                    int    `json:"receipts_compared"`
+	MatchingReceipts                    int    `json:"matching_receipts"`
+	MissingReceipts                     int    `json:"missing_receipts"`
+	ConflictingReceipts                 int    `json:"conflicting_receipts"`
+	InstallmentPlansCompared            int    `json:"installment_plans_compared"`
+	MatchingInstallmentPlans            int    `json:"matching_installment_plans"`
+	MissingInstallmentPlans             int    `json:"missing_installment_plans"`
+	ConflictingInstallmentPlans         int    `json:"conflicting_installment_plans"`
+	InstallmentsCompared                int    `json:"installments_compared"`
+	MatchingInstallments                int    `json:"matching_installments"`
+	MissingInstallments                 int    `json:"missing_installments"`
+	ConflictingInstallmentsRows         int    `json:"conflicting_installment_rows"`
+	TargetCompared                      bool   `json:"target_compared"`
+	FinanciallyReconciled               bool   `json:"financially_reconciled"`
+	TargetWritten                       bool   `json:"target_written"`
+	FullMigrationComplete               bool   `json:"full_migration_complete"`
 }
 
 type financialPaymentCoverage struct {
@@ -101,6 +121,111 @@ type financialPaymentCoverage struct {
 	studentAmount, waitlistAmount, sourceAmount                int64
 	aliasAmount, economicAmount, duplicateHeldAmount           int64
 	planHeldAmount, writeHeldAmount, proposedAmount            int64
+}
+
+type financialObligationCoverage struct {
+	totalRows, tuitionRows, tuitionHeldRows, writeHeldRows, proposedRows int
+	totalAmount, tuitionHeldAmount, writeHeldAmount, proposedAmount      int64
+}
+
+type financialApplicantCoverage struct {
+	applicationRows, paidApplications, pendingApplications int
+	waitlistRows, waitlistPaymentRows                      int
+	applicationsValid, waitlistValid                       bool
+}
+
+// summarizeFinancialApplicantCoverage reports source-side financial status for
+// application and waitlist rows. It validates payment-reference/email linkage,
+// waitlist totals, and deposit flags; it does not claim target application
+// mappings, which are written by a separate signed import run.
+func summarizeFinancialApplicantCoverage(source billing.LegacyFinancialSource, cutover time.Time, excluded, reviewed map[string]bool) financialApplicantCoverage {
+	checks := billing.ReconcileLegacyFinancialSourceWithReviewedReferences(billing.ExcludeLegacyFinancialPaymentRows(source, excluded), cutover, reviewed)
+	c := financialApplicantCoverage{
+		applicationRows: len(source.Applications), paidApplications: checks.PaidApplications,
+		pendingApplications: checks.PendingApplications, waitlistRows: len(source.Waitlist),
+		waitlistPaymentRows: len(source.WaitlistPayments),
+		applicationsValid:   checks.PaidApplications+checks.PendingApplications == len(source.Applications),
+		waitlistValid:       true,
+	}
+	for reason, count := range checks.Reasons {
+		if count == 0 {
+			continue
+		}
+		if strings.HasPrefix(reason, "application_") || strings.HasPrefix(reason, "paid_application_") || strings.HasPrefix(reason, "pending_application_") {
+			c.applicationsValid = false
+		}
+		if strings.HasPrefix(reason, "waitlist_") {
+			c.waitlistValid = false
+		}
+	}
+	return c
+}
+
+// summarizeFinancialObligationCoverage partitions every student_billing row
+// using the signed tuition and student-write decisions. Source total_due is the
+// reviewed historical obligation; this does not infer or silently reprice it.
+func summarizeFinancialObligationCoverage(source billing.LegacyFinancialSource, tuition []billing.LegacyTuitionDecision, writes []FinancialWriteDecision) (financialObligationCoverage, error) {
+	c := financialObligationCoverage{totalRows: len(source.Bills), tuitionRows: len(tuition)}
+	bills := make(map[string]billing.LegacyFinancialBill, len(source.Bills))
+	for _, bill := range source.Bills {
+		if bill.StudentID == "" || bills[bill.StudentID].StudentID != "" {
+			return financialObligationCoverage{}, ErrSource
+		}
+		bills[bill.StudentID] = bill
+	}
+	writeDisposition := make(map[string]string, len(writes))
+	for _, decision := range writes {
+		writeDisposition[decision.SourceStudentID] = decision.Disposition
+	}
+	seen := make(map[string]bool, len(tuition))
+	for _, decision := range tuition {
+		bill, ok := bills[decision.SourceID]
+		if !ok || seen[decision.SourceID] {
+			return financialObligationCoverage{}, ErrSource
+		}
+		seen[decision.SourceID] = true
+		amount, err := strconv.ParseInt(bill.TotalDue, 10, 64)
+		if err != nil || amount <= 0 || strconv.FormatInt(amount, 10) != bill.TotalDue || !addFinancialCoverageAmount(&c.totalAmount, amount) {
+			return financialObligationCoverage{}, ErrSource
+		}
+		switch decision.Disposition {
+		case "hold":
+			c.tuitionHeldRows++
+			if !addFinancialCoverageAmount(&c.tuitionHeldAmount, amount) {
+				return financialObligationCoverage{}, ErrSource
+			}
+		case "candidate":
+			switch writeDisposition[decision.SourceID] {
+			case "hold":
+				c.writeHeldRows++
+				if !addFinancialCoverageAmount(&c.writeHeldAmount, amount) {
+					return financialObligationCoverage{}, ErrSource
+				}
+			case "propose_write":
+				c.proposedRows++
+				if !addFinancialCoverageAmount(&c.proposedAmount, amount) {
+					return financialObligationCoverage{}, ErrSource
+				}
+			default:
+				return financialObligationCoverage{}, ErrSource
+			}
+		default:
+			return financialObligationCoverage{}, ErrSource
+		}
+	}
+	if len(seen) != len(bills) || c.totalRows != c.tuitionRows || c.totalRows != c.tuitionHeldRows+c.writeHeldRows+c.proposedRows {
+		return financialObligationCoverage{}, ErrSource
+	}
+	accounted := int64(0)
+	for _, amount := range []int64{c.tuitionHeldAmount, c.writeHeldAmount, c.proposedAmount} {
+		if !addFinancialCoverageAmount(&accounted, amount) {
+			return financialObligationCoverage{}, ErrSource
+		}
+	}
+	if accounted != c.totalAmount {
+		return financialObligationCoverage{}, ErrSource
+	}
+	return c, nil
 }
 
 // summarizeFinancialPaymentCoverage accounts for every V1 payment-ledger row
@@ -252,6 +377,14 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	if err != nil {
 		return r, ErrSource
 	}
+	applicants := summarizeFinancialApplicantCoverage(source, c.CutoverAt, excluded, reviewed)
+	r.SourceApplicationRows = applicants.applicationRows
+	r.PaidApplicationRows = applicants.paidApplications
+	r.PendingApplicationRows = applicants.pendingApplications
+	r.ApplicationFinancialSourceValid = applicants.applicationsValid
+	r.SourceWaitlistRows = applicants.waitlistRows
+	r.SourceWaitlistPaymentRows = applicants.waitlistPaymentRows
+	r.WaitlistFinancialSourceValid = applicants.waitlistValid
 	coverage, err := summarizeFinancialPaymentCoverage(source, intent, excluded)
 	if err != nil {
 		return r, ErrSource
@@ -275,6 +408,20 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	r.ProposedImportAmountMinor = coverage.proposedAmount
 	r.NonImportedAmountMinor = coverage.duplicateHeldAmount + coverage.planHeldAmount + coverage.writeHeldAmount
 	r.SourceAmountsAccounted = coverage.economicAmount == coverage.duplicateHeldAmount+coverage.planHeldAmount+coverage.writeHeldAmount+coverage.proposedAmount
+	obligations, err := summarizeFinancialObligationCoverage(source, intent.plan.tuition.config.Students, intent.config.Students)
+	if err != nil {
+		return r, ErrSource
+	}
+	r.SourceBillingRows = obligations.totalRows
+	r.TuitionReviewRows = obligations.tuitionRows
+	r.TuitionHeldRows = obligations.tuitionHeldRows
+	r.WriteHeldObligationRows = obligations.writeHeldRows
+	r.ProposedObligationRows = obligations.proposedRows
+	r.SourceObligationAmountMinor = obligations.totalAmount
+	r.TuitionHeldAmountMinor = obligations.tuitionHeldAmount
+	r.WriteHeldObligationAmountMinor = obligations.writeHeldAmount
+	r.ProposedObligationAmountMinor = obligations.proposedAmount
+	r.BillingSourceCoverageValid = obligations.totalRows == obligations.tuitionRows && obligations.totalRows == obligations.tuitionHeldRows+obligations.writeHeldRows+obligations.proposedRows && obligations.totalAmount == obligations.tuitionHeldAmount+obligations.writeHeldAmount+obligations.proposedAmount
 	if _, err = billing.ValidateLegacyPaymentEvidenceWithReferenceReview(source, intent.plan.payments.evidence.Rows, c.CutoverAt, excluded, reviewed); err != nil {
 		return r, ErrSource
 	}
@@ -426,6 +573,9 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 					r.ConflictingInstallmentsRows += len(g.Financial.Installments.Installments)
 				}
 			} else {
+				if !addFinancialCoverageAmount(&r.VerifiedTargetObligationAmountMinor, g.Financial.Payment.Payment.AmountDue.MinorUnits) {
+					return ErrSource
+				}
 				for _, collection := range g.Financial.Payment.Collections {
 					if !addFinancialCoverageAmount(&r.VerifiedTargetAmountMinor, collection.Transaction.Amount.MinorUnits) {
 						return ErrSource
@@ -449,6 +599,7 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	}
 	r.PaymentSourceCoverageValid = r.PaymentSourceCoverageValid && r.RowsComparedWithTarget == r.RowsProposedForImport
 	r.TargetAmountCoverageValid = r.VerifiedTargetAmountMinor == r.ProposedImportAmountMinor && r.ConflictingPaymentGraphs == 0 && r.MissingPaymentGraphs == 0
+	r.TargetObligationCoverageValid = r.BillingSourceCoverageValid && r.VerifiedTargetObligationAmountMinor == r.ProposedObligationAmountMinor && r.ConflictingPaymentGraphs == 0 && r.MissingPaymentGraphs == 0
 	if r.MatchingPaymentGraphs == r.ProposedPayments && r.MissingPaymentGraphs == 0 && r.ConflictingPaymentGraphs == 0 {
 		r.Status = "billing_target_graphs_match"
 		r.TargetCompared = true
