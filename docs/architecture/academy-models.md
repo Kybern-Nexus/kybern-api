@@ -66,6 +66,13 @@ A `Course` belongs to exactly one cohort. It starts in `draft`, may become
 `published`, and may then become terminal `archived`. A published course can
 accept applications only while its parent cohort is also accepting them.
 
+Administrators may create and publish courses while the parent cohort is `draft`
+or `accepting_applications`. Course creation and publication are locked once
+applications close or the cohort enters any later lifecycle state. Both the
+application service and the transaction recheck this rule. Publishing still
+requires an approved curriculum, and public catalogue visibility still requires
+positive tuition and the cohort's current application window.
+
 Every new course requires an active `lead` instructor assignment. The assignment
 records the stable instructor user ID, stable assigning-admin user ID, role,
 assignment time, and optional revocation actor, reason, and time. `assistant`

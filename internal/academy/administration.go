@@ -278,9 +278,9 @@ func (service *AdministrationService) CreateCourse(
 	if err != nil {
 		return Course{}, CourseInstructorAssignment{}, service.storeFailure("find cohort", err)
 	}
-	if cohort.Status != CohortStatusDraft {
+	if !cohortAllowsCourseChanges(cohort.Status) {
 		return Course{}, CourseInstructorAssignment{}, fmt.Errorf(
-			"%w: courses can be added only while the cohort is draft",
+			"%w: courses can be added only while the cohort is draft or accepting applications",
 			ErrAdministrationConflict,
 		)
 	}
@@ -641,9 +641,9 @@ func (service *AdministrationService) PublishCourse(
 	if err != nil {
 		return Course{}, service.storeFailure("find course cohort", err)
 	}
-	if cohort.Status != CohortStatusDraft {
+	if !cohortAllowsCourseChanges(cohort.Status) {
 		return Course{}, fmt.Errorf(
-			"%w: courses can be published only while the cohort is draft",
+			"%w: courses can be published only while the cohort is draft or accepting applications",
 			ErrAdministrationConflict,
 		)
 	}
@@ -885,4 +885,9 @@ type utcAdministrationClock struct{}
 
 func (utcAdministrationClock) Now() time.Time {
 	return time.Now().UTC()
+}
+
+// Course setup remains open during admissions; later lifecycle states are locked.
+func cohortAllowsCourseChanges(status CohortStatus) bool {
+	return status == CohortStatusDraft || status == CohortStatusAcceptingApplications
 }

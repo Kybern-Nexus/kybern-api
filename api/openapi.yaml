@@ -289,6 +289,7 @@ paths:
       tags: [Academy Administration]
       operationId: createCourse
       summary: Create a draft course with its required lead and server-owned tuition
+      description: Requires academy.course.administer. The cohort must be draft or accepting applications. Later cohort lifecycle states reject new courses.
       security:
         - sessionCookie: []
       parameters:
@@ -705,6 +706,7 @@ paths:
       tags: [Academy Administration]
       operationId: publishCourse
       summary: Publish a course with an approved curriculum
+      description: Requires academy.course.administer and an approved curriculum. The cohort must be draft or accepting applications. Public visibility additionally requires an open application window and positive tuition.
       security:
         - sessionCookie: []
       requestBody:

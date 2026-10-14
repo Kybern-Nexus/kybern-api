@@ -398,9 +398,9 @@ func (store *PostgreSQLAdministrationStore) CreateCourse(
 		if lockErr != nil {
 			return lockErr
 		}
-		if cohortStatus != CohortStatusDraft {
+		if !cohortAllowsCourseChanges(cohortStatus) {
 			return fmt.Errorf(
-				"%w: courses can be created only while the cohort is draft",
+				"%w: courses can be created only while the cohort is draft or accepting applications",
 				ErrAdministrationConflict,
 			)
 		}
@@ -517,9 +517,9 @@ func (store *PostgreSQLAdministrationStore) UpdateCourse(
 		if lockErr != nil {
 			return lockErr
 		}
-		if course.Status == CourseStatusPublished && cohortStatus != CohortStatusDraft {
+		if course.Status == CourseStatusPublished && !cohortAllowsCourseChanges(cohortStatus) {
 			return fmt.Errorf(
-				"%w: courses can be published only while the cohort is draft",
+				"%w: courses can be published only while the cohort is draft or accepting applications",
 				ErrAdministrationConflict,
 			)
 		}
