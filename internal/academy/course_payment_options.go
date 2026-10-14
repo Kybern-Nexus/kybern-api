@@ -92,7 +92,7 @@ func (store *PostgreSQLAdministrationStore) ChangeCoursePaymentOptions(ctx conte
 		// Submission locks this course too. Protect pending selections until the
 		// applicant finishes or abandons that application, even if its hold expires.
 		var pending bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM academy.applications WHERE course_id=$1::uuid AND payment_plan='installments' AND status='payment_pending')`, course.ID).Scan(&pending); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM academy.applications WHERE course_id=$1::uuid AND payment_plan='installments' AND status IN ('payment_pending','expired'))`, course.ID).Scan(&pending); err != nil {
 			return err
 		}
 		if pending {
