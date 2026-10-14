@@ -178,6 +178,12 @@ type ReportingUseCases interface {
 }
 
 type AcademyAPI struct {
+	paymentRecovery interface {
+		CheckEnrollment(context.Context, billing.UserID, billing.SubjectID) (string, error)
+	}
+	applicantEntry interface {
+		HasPassword(context.Context, identity.UserID) (bool, error)
+	}
 	browserCSRFFetcher interface {
 		BrowserCSRF(context.Context, string) (identity.CSRFSecret, error)
 	}
@@ -441,6 +447,8 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "GET /v1/admin/academy/reports/enrollments/{enrollmentID}", http.HandlerFunc(api.academyEnrollmentReport), false)
 	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
+	api.applicationRoute(mux, "GET /v1/academy/applications/payment-return", http.HandlerFunc(api.applicationPaymentReturn), false)
+	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/payment-check", http.HandlerFunc(api.checkApplicationPayment), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/submit", http.HandlerFunc(api.submitApplication), true)
@@ -1333,7 +1341,20 @@ func (api *AcademyAPI) applicationProgress(w http.ResponseWriter, r *http.Reques
 		api.writeError(w, r, "application_progress", err)
 		return
 	}
-	WriteSuccess(w, http.StatusOK, progressResponse(result))
+	response := progressResponse(result)
+	if api.applicantEntry != nil && result.NextAction == academy.ApplicationNextActionEnrolled {
+		hasPassword, err := api.applicantEntry.HasPassword(r.Context(), identity.UserID(actor))
+		if err != nil {
+			api.writeError(w, r, "applicant_account_entry", identity.ErrApplicantAccessUnavailable)
+			return
+		}
+		if hasPassword {
+			response["accountNextStep"] = "sign_in"
+		} else {
+			response["accountNextStep"] = "password_setup"
+		}
+	}
+	WriteSuccess(w, http.StatusOK, response)
 }
 
 type profileRequest struct {

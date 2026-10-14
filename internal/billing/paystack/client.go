@@ -143,10 +143,22 @@ func (client *Client) Initialize(
 	if err != nil {
 		return billing.ProviderInitialization{}, billing.ErrPaymentProviderProtocol
 	}
+	callbackURL := client.callbackURL
+	if callbackURL != "" && request.Purpose == billing.PaymentPurposeAcademyEnrollment {
+		callback, err := url.Parse(callbackURL)
+		if err != nil {
+			return billing.ProviderInitialization{}, billing.ErrPaymentProviderProtocol
+		}
+		query := callback.Query()
+		query.Set("applicationId", string(request.SubjectID))
+		callback.RawQuery = query.Encode()
+		callbackURL = callback.String()
+	}
+
 	payload := initializeRequest{
 		Email: request.CustomerEmail, Amount: strconv.FormatInt(request.Amount.MinorUnits, 10),
 		Currency: request.Amount.Currency.String(), Reference: request.Reference,
-		CallbackURL: client.callbackURL, Channels: client.channels, Metadata: string(metadata),
+		CallbackURL: callbackURL, Channels: client.channels, Metadata: string(metadata),
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {

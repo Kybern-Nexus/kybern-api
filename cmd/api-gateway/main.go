@@ -189,12 +189,19 @@ func main() {
 		os.Exit(1)
 	}
 	var checkoutAPI *enrollmentcheckout.Service
+	var paymentRecovery *billing.PaymentRecoveryService
 	if paystackSecret != "" {
 		provider, providerErr := paystack.NewClient(paystackSecret, paystackConfig, nil)
 		if providerErr != nil {
 			logger.Error("Paystack client startup failed", "error", providerErr)
 			os.Exit(1)
 		}
+		paymentRecovery, err = billing.NewPaymentRecoveryService(db, provider)
+		if err != nil {
+			logger.Error("Payment recovery startup failed", "error", err)
+			os.Exit(1)
+		}
+
 		verifier, err := paystack.NewWebhookVerifier(paystackSecret)
 		if err != nil {
 			logger.Error("Paystack webhook verifier startup failed", "error", err)
@@ -472,6 +479,7 @@ func main() {
 		logger.Error("Applicant access startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyAPI.ConfigurePaymentRecovery(paymentRecovery, identity.NewApplicantAccountEntry(db))
 	academyAPI.ConfigureBrowserCSRFRecovery(authentication)
 	if err := academyAPI.ConfigureApplicantAccess(browserPolicy, applicantAccess, applicantAccessDelivery); err != nil {
 		logger.Error("Applicant access HTTP startup failed", "error", err)

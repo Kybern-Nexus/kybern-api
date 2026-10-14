@@ -759,3 +759,11 @@ admission configuration before being opened.
 Course administrators can configure or disable installment terms through PUT /v1/admin/academy/courses/{courseID}/payment-options before teaching begins. Tuition is unchanged. Optimistic timestamps and cohort/course locks serialize changes with application submission. Payment-pending installment applications block changes, including expired holds, until resolved; Billing-owned schedules for enrolled learners are never rewritten. Count includes the initial checkout payment. Remaining due dates follow intervalDays from the later of cohort start or initial payment confirmation.
 
 Learning goals are optional application profile input and are not part of completeness checks. Provided values retain the 2,000-character limit.
+
+### Payment return and missed webhook recovery
+
+GET application payment-return resolves only the caller-owned transaction reference to an application and course; no reference is proof of payment. POST owned application payment-check verifies server-selected Paystack references over the authenticated provider API and enters the same immutable receipt/allocation/outbox processing as a signed success webhook. It creates no charge and preserves amount, currency, provider ID and provider paid-at checks. Processing transactions cannot lead to another checkout. Enrollment activation still requires a valid reservation at provider payment time; late or conflicting admissions need review rather than bypassing capacity.
+
+Enrolled application progress includes accountNextStep from an Identity-owned password-presence projection: password_setup for a first password, sign_in for an existing active credential. No password/hash or third-party account lookup is exposed. The staging recovery utility additionally requires a test-mode key, staging database, exact account/application ownership and explicit --confirm.
+
+The staging diagnostic on 2026-10-14 recovered an existing successful test transaction whose paid_at fell within its original reservation. No duplicate charge or application was created. The ordinary enrollment activation/notification flow completed. Provider API verification uses the same User-Agent and authenticated HTTP transport as initialization.

@@ -1705,6 +1705,53 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/payment-return:
+    get:
+      tags: [Applications]
+      operationId: resolveApplicationPaymentReturn
+      summary: Resolve a callback reference to the authenticated applicant's own course and application
+      description: The reference is only a locator, never proof of payment. Missing and another account's references return the same not-found response. No financial state is changed.
+      security: [{ sessionCookie: [] }, { applicantCookie: [] }]
+      parameters:
+        - name: reference
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        "200":
+          description: Owned callback context independent of browser storage.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationPaymentReturnSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/applications/{applicationID}/payment-check:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+      - $ref: "#/components/parameters/CSRFToken"
+    post:
+      tags: [Applications]
+      operationId: checkApplicationPayment
+      summary: Verify existing owned Paystack transactions without creating a new charge
+      description: Requires the applicant's Identity or verified applicant session. The server selects only existing references for this owned application and checks Paystack over authenticated HTTPS. Successful results enter the idempotent receipt, allocation and enrollment outbox flow used by webhooks. Callback query parameters are never payment proof. No payment, reservation or charge is created by this action. Admission eligibility and paid-at reservation checks remain enforced during enrollment activation.
+      security: [{ sessionCookie: [] }, { applicantCookie: [] }]
+      responses:
+        "200":
+          description: Authoritative check result; learner access may still be provisioning.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationPaymentCheckSuccess" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/applications/{applicationID}/submit:
     parameters:
       - $ref: "#/components/parameters/ApplicationID"
@@ -6020,6 +6067,31 @@ components:
         activeDisciplinaryActions: { type: integer, format: int64, minimum: 0 }
         capstoneStatus: { type: [string, "null"], enum: [draft, submitted, changes_requested, approved, null] }
         graduated: { type: boolean }
+    ApplicationPaymentReturnSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [applicationId, courseId]
+          properties:
+            applicationId: { $ref: "#/components/schemas/UUID" }
+            courseId: { $ref: "#/components/schemas/UUID" }
+    ApplicationPaymentCheckSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [status, applicationId, courseId]
+          properties:
+            status: { type: string, enum: [not_started, not_confirmed, payment_processing, payment_received] }
+            applicationId: { $ref: "#/components/schemas/UUID" }
+            courseId: { $ref: "#/components/schemas/UUID" }
     ApplicationProgress:
       type: object
       additionalProperties: false
@@ -6033,6 +6105,7 @@ components:
           type: array
           uniqueItems: true
           items: { type: string, enum: [first_name, last_name, phone, current_role, learning_goal, experience_level, has_laptop] }
+        accountNextStep: { type: string, enum: [password_setup, sign_in], description: Present only for an enrolled caller-owned account; computed by Identity from active password presence. No credential material is returned. }
         nextAction: { type: string, enum: [complete_application, continue_to_payment, restart_application, payment_required, renew_payment_window, access_provisioning, enrolled, withdrawn] }
     CreateCohortRequest:
       type: object
