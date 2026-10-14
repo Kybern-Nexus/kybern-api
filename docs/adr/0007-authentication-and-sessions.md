@@ -265,3 +265,7 @@ are not retried as successful mutations. Active frontends recheck authentication
 on window focus and discard account-scoped query data on sign-out.
 
 Email-verified applicant sessions also support private, trusted-origin CSRF recovery. The application recovery endpoint follows the same Identity-first cookie precedence as application mutations; applicant-only recovery is used for ending an applicant session. Clients resolve that audience in memory for each application mutation so reloads and mixed applicant/account sessions do not select the wrong nonce.
+
+### Superseding the shared browser session
+
+Admin and Academy use independent opaque HttpOnly cookies, named from SESSION_COOKIE_NAME with _admin and _academy suffixes. The Gateway uses exact trusted Origin mappings from ADMIN_SESSION_ORIGINS and ACADEMY_SESSION_ORIGINS (defaulting to the corresponding configured email app base URLs). Ambiguous mappings fail startup; unmapped/missing Origins cannot select a session. App cookies never fall back to the legacy shared cookie. Authentication, CSRF recovery, rotation, rejected-session clearing and logout select the same app cookie. Applicant sessions are Academy-only. Origin chooses a browser credential, not authorization. Password replacement/reset still revoke all account sessions as security operations, while ordinary logout ends only the selected session. After rollout users sign in once per app; legacy cookies can expire naturally.

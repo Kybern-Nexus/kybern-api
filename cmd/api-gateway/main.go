@@ -48,11 +48,13 @@ func main() {
 	slog.SetDefault(logger)
 	platformredis.UseLogger(logger)
 	browserPolicy, err := httpapi.NewBrowserPolicy(httpapi.BrowserPolicyConfig{
-		Environment:    cfg.Environment,
-		SessionCookie:  cfg.SessionCookieName,
-		SecureCookie:   cfg.SessionCookieSecure,
-		SameSite:       cfg.SessionCookieSameSite,
-		TrustedOrigins: cfg.TrustedFrontendOrigins,
+		Environment:       cfg.Environment,
+		SessionCookie:     cfg.SessionCookieName,
+		SecureCookie:      cfg.SessionCookieSecure,
+		SameSite:          cfg.SessionCookieSameSite,
+		TrustedOrigins:    cfg.TrustedFrontendOrigins,
+		AppOrigins:        browserSessionAppOrigins(cfg.Environment),
+		RequireAppSession: true,
 	})
 	if err != nil {
 		logger.Error("browser security policy configuration failed", "error", err)
@@ -603,4 +605,33 @@ func (port gatewayConsultingAuthorizer) HasPermission(ctx context.Context, userI
 
 func (port gatewayBillingAuthorizer) HasPermission(ctx context.Context, userID billing.UserID, permission string) (bool, error) {
 	return port.authorization.HasPermission(ctx, identity.UserID(userID), permission)
+}
+
+// App origins select separate opaque cookies; they never grant product permissions.
+func browserSessionAppOrigins(environment string) map[string]string {
+	origins := make(map[string]string)
+	for _, app := range []string{"academy", "admin"} {
+		configured := os.Getenv(strings.ToUpper(app) + "_SESSION_ORIGINS")
+		if configured == "" {
+			configured = os.Getenv("IDENTITY_EMAIL_" + strings.ToUpper(app) + "_BASE_URL")
+		}
+		if configured == "" && (environment == "development" || environment == "test") {
+			if app == "academy" {
+				configured = "http://localhost:3000"
+			} else {
+				configured = "http://localhost:3001"
+			}
+		}
+		for _, origin := range strings.Split(configured, ",") {
+			origin = strings.TrimSpace(origin)
+			if origin != "" {
+				if existing, exists := origins[origin]; exists && existing != app {
+					origins[origin] = "ambiguous"
+				} else {
+					origins[origin] = app
+				}
+			}
+		}
+	}
+	return origins
 }

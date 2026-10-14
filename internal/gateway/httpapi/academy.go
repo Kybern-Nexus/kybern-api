@@ -697,7 +697,7 @@ func (api *AcademyAPI) confirmApplicationAccess(w http.ResponseWriter, r *http.R
 		api.writeError(w, r, "confirm_applicant_access", err)
 		return
 	}
-	if err := api.policy.WriteApplicantSessionCookie(w, created.Secret, created.CreatedAt, created.ExpiresAt); err != nil {
+	if err := api.policy.WriteApplicantSessionCookie(w, created.Secret, created.CreatedAt, created.ExpiresAt, r); err != nil {
 		api.writeError(w, r, "write_applicant_cookie", err)
 		return
 	}
@@ -723,7 +723,7 @@ func (api *AcademyAPI) logoutApplicationAccess(w http.ResponseWriter, r *http.Re
 		api.writeError(w, r, "revoke_applicant_session", err)
 		return
 	}
-	if err := api.policy.ClearApplicantSessionCookie(w); err != nil {
+	if err := api.policy.ClearApplicantSessionCookie(w, r); err != nil {
 		api.writeError(w, r, "clear_applicant_cookie", err)
 		return
 	}

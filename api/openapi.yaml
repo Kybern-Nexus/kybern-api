@@ -3910,10 +3910,15 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: kybern_local_session
+      name: kybern_local_session_academy
       description: >-
-        Opaque HttpOnly session cookie. Deployments may configure a different
-        cookie name; browser clients receive it through Set-Cookie.
+        Opaque HttpOnly app session cookie. The Gateway selects separate Academy
+        and Admin cookies from the exact configured trusted request Origin.
+        Local names end in _academy or _admin; production uses the __Host-
+        prefix. Browser clients receive their own app cookie through Set-Cookie.
+        Login, refresh, recovery and logout affect only that app. The former
+        shared cookie is not accepted by app clients. Origin selects a cookie,
+        never a role or permission. Student and instructor share Academy sign-in.
     applicantCookie:
       type: apiKey
       in: cookie

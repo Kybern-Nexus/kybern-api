@@ -198,7 +198,7 @@ func (middleware *SessionMiddleware) reject(
 	clearCookie bool,
 ) {
 	if clearCookie {
-		if err := middleware.policy.ClearSessionCookie(w); err != nil {
+		if err := middleware.policy.ClearSessionCookie(w, r); err != nil {
 			middleware.logger.Error(
 				"clear rejected session cookie failed",
 				append(requestLogAttributes(r), "error", err)...,

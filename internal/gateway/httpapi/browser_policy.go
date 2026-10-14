@@ -33,18 +33,22 @@ var (
 )
 
 type BrowserPolicyConfig struct {
-	Environment    string
-	SessionCookie  string
-	SecureCookie   bool
-	SameSite       string
-	TrustedOrigins []string
+	Environment       string
+	SessionCookie     string
+	SecureCookie      bool
+	SameSite          string
+	TrustedOrigins    []string
+	AppOrigins        map[string]string
+	RequireAppSession bool
 }
 
 type BrowserPolicy struct {
-	sessionCookie  string
-	secureCookie   bool
-	sameSite       http.SameSite
-	trustedOrigins map[string]struct{}
+	sessionCookie     string
+	secureCookie      bool
+	sameSite          http.SameSite
+	trustedOrigins    map[string]struct{}
+	appOrigins        map[string]string
+	requireAppSession bool
 }
 
 func NewBrowserPolicy(config BrowserPolicyConfig) (*BrowserPolicy, error) {
@@ -103,11 +107,30 @@ func NewBrowserPolicy(config BrowserPolicyConfig) (*BrowserPolicy, error) {
 		trustedOrigins[origin] = struct{}{}
 	}
 
+	appOrigins := make(map[string]string)
+	for configured, app := range config.AppOrigins {
+		origin, err := normalizeOrigin(configured)
+		if err != nil || (app != "admin" && app != "academy") {
+			return nil, browserPolicyField("app_origins", "must map exact origins to admin or academy")
+		}
+		if existing, exists := appOrigins[origin]; exists && existing != app {
+			return nil, browserPolicyField("app_origins", "an origin cannot belong to both apps")
+		}
+		if _, trusted := trustedOrigins[origin]; trusted {
+			appOrigins[origin] = app
+		}
+	}
+	if config.RequireAppSession && len(appOrigins) == 0 {
+		return nil, browserPolicyField("app_origins", "requires a trusted app origin")
+	}
+
 	return &BrowserPolicy{
-		sessionCookie:  config.SessionCookie,
-		secureCookie:   config.SecureCookie,
-		sameSite:       sameSite,
-		trustedOrigins: trustedOrigins,
+		sessionCookie:     config.SessionCookie,
+		secureCookie:      config.SecureCookie,
+		sameSite:          sameSite,
+		trustedOrigins:    trustedOrigins,
+		appOrigins:        appOrigins,
+		requireAppSession: config.RequireAppSession,
 	}, nil
 }
 
@@ -116,6 +139,7 @@ func (policy *BrowserPolicy) WriteSessionCookie(
 	secret string,
 	issuedAt time.Time,
 	absoluteExpiresAt time.Time,
+	requests ...*http.Request,
 ) error {
 	if err := policy.available(); err != nil {
 		return err
@@ -134,9 +158,14 @@ func (policy *BrowserPolicy) WriteSessionCookie(
 		return browserPolicyField("session_cookie_expiry", "is outside the supported range")
 	}
 
+	name, err := policy.sessionCookieForRequest(firstRequest(requests))
+	if err != nil {
+		return err
+	}
+
 	w.Header().Set("Cache-Control", "no-store")
 	http.SetCookie(w, &http.Cookie{
-		Name:     policy.sessionCookie,
+		Name:     name,
 		Value:    secret,
 		Path:     "/",
 		Expires:  absoluteExpiresAt.UTC(),
@@ -148,13 +177,18 @@ func (policy *BrowserPolicy) WriteSessionCookie(
 	return nil
 }
 
-func (policy *BrowserPolicy) ClearSessionCookie(w http.ResponseWriter) error {
+func (policy *BrowserPolicy) ClearSessionCookie(w http.ResponseWriter, requests ...*http.Request) error {
 	if err := policy.available(); err != nil {
 		return err
 	}
+	name, err := policy.sessionCookieForRequest(firstRequest(requests))
+	if err != nil {
+		return err
+	}
+
 	w.Header().Set("Cache-Control", "no-store")
 	http.SetCookie(w, &http.Cookie{
-		Name:     policy.sessionCookie,
+		Name:     name,
 		Value:    "",
 		Path:     "/",
 		Expires:  time.Unix(1, 0).UTC(),
@@ -175,10 +209,14 @@ func (policy *BrowserPolicy) ReadSessionSecret(
 	if r == nil {
 		return "", ErrMissingSessionCookie
 	}
+	name, err := policy.sessionCookieForRequest(r)
+	if err != nil {
+		return "", err
+	}
 	var value string
 	matches := 0
 	for _, cookie := range r.Cookies() {
-		if cookie.Name != policy.sessionCookie {
+		if cookie.Name != name {
 			continue
 		}
 		matches++
@@ -193,10 +231,14 @@ func (policy *BrowserPolicy) ReadSessionSecret(
 	return value, nil
 }
 
-func (policy *BrowserPolicy) WriteApplicantSessionCookie(w http.ResponseWriter, secret string, issuedAt, expiresAt time.Time) error {
+func (policy *BrowserPolicy) WriteApplicantSessionCookie(w http.ResponseWriter, secret string, issuedAt, expiresAt time.Time, requests ...*http.Request) error {
 	if err := policy.available(); err != nil {
 		return err
 	}
+	if err := policy.requireAcademyRequest(firstRequest(requests)); err != nil {
+		return err
+	}
+
 	if !validBrowserSecret(secret) || issuedAt.IsZero() || !expiresAt.After(issuedAt) {
 		return ErrInvalidSessionCookie
 	}
@@ -215,6 +257,9 @@ func (policy *BrowserPolicy) ReadApplicantSessionSecret(r *http.Request) (string
 	if r == nil {
 		return "", ErrMissingSessionCookie
 	}
+	if err := policy.requireAcademyRequest(r); err != nil {
+		return "", err
+	}
 	name, value, matches := policy.applicantCookieName(), "", 0
 	for _, cookie := range r.Cookies() {
 		if cookie.Name == name {
@@ -231,10 +276,14 @@ func (policy *BrowserPolicy) ReadApplicantSessionSecret(r *http.Request) (string
 	return value, nil
 }
 
-func (policy *BrowserPolicy) ClearApplicantSessionCookie(w http.ResponseWriter) error {
+func (policy *BrowserPolicy) ClearApplicantSessionCookie(w http.ResponseWriter, requests ...*http.Request) error {
 	if err := policy.available(); err != nil {
 		return err
 	}
+	if err := policy.requireAcademyRequest(firstRequest(requests)); err != nil {
+		return err
+	}
+
 	http.SetCookie(w, &http.Cookie{Name: policy.applicantCookieName(), Value: "", Path: "/", Expires: time.Unix(1, 0).UTC(), MaxAge: -1, Secure: policy.secureCookie, HttpOnly: true, SameSite: policy.sameSite})
 	return nil
 }
@@ -553,6 +602,54 @@ func (policy *BrowserPolicy) ValidateTokenRecoveryOrigin(r *http.Request) error 
 	}
 	origin := r.Header.Get("Origin")
 	if !policy.trustsRequestOrigin(r, origin) {
+		return ErrUntrustedBrowserOrigin
+	}
+	return nil
+}
+
+func firstRequest(requests []*http.Request) *http.Request {
+	if len(requests) == 0 {
+		return nil
+	}
+	return requests[0]
+}
+func (policy *BrowserPolicy) requestApp(r *http.Request) (string, error) {
+	if !policy.requireAppSession {
+		return "", nil
+	}
+	if r == nil {
+		return "", ErrUntrustedBrowserOrigin
+	}
+	origin, present := browserRequestOrigin(r)
+	if !present {
+		return "", ErrUntrustedBrowserOrigin
+	}
+	normalized, err := normalizeOrigin(origin)
+	if err != nil {
+		return "", ErrUntrustedBrowserOrigin
+	}
+	app, exists := policy.appOrigins[normalized]
+	if !exists {
+		return "", ErrUntrustedBrowserOrigin
+	}
+	return app, nil
+}
+func (policy *BrowserPolicy) sessionCookieForRequest(r *http.Request) (string, error) {
+	app, err := policy.requestApp(r)
+	if err != nil {
+		return "", err
+	}
+	if app == "" {
+		return policy.sessionCookie, nil
+	}
+	return policy.sessionCookie + "_" + app, nil
+}
+func (policy *BrowserPolicy) requireAcademyRequest(r *http.Request) error {
+	app, err := policy.requestApp(r)
+	if err != nil {
+		return err
+	}
+	if app != "" && app != "academy" {
 		return ErrUntrustedBrowserOrigin
 	}
 	return nil
