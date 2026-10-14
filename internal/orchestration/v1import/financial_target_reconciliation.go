@@ -30,6 +30,9 @@ type FinancialTargetReconciliationReport struct {
 	ImportRowsMatch                     bool   `json:"import_rows_match"`
 	ImportBatchSizeMatches              bool   `json:"import_batch_size_matches"`
 	ImportCompleted                     bool   `json:"import_completed"`
+	ExpectedRunMappingRows              int    `json:"expected_run_mapping_rows"`
+	ActualRunMappingRows                int64  `json:"actual_run_mapping_rows"`
+	RunMappingsMatch                    bool   `json:"run_mappings_match"`
 	SourceSnapshotVerified              bool   `json:"source_snapshot_verified"`
 	FinancialSourceVerified             bool   `json:"financial_source_verified"`
 	EnrollmentSourceVerified            bool   `json:"enrollment_source_verified"`
@@ -505,6 +508,16 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 		r.ImportRunVerified = true
 		registry := migration.NewLegacyIDRepository(tx)
 		collectionSources := academyCollectionSources(c, intent.plan)
+		for _, graph := range graphs {
+			r.ExpectedRunMappingRows += len(academyApplyMappings(c, collectionSources, graph))
+		}
+		if tx.QueryRow(ctx, `SELECT count(*) FROM shared.legacy_id_mappings WHERE created_by_run_id=$1::uuid`, c.RunID).Scan(&r.ActualRunMappingRows) != nil {
+			return ErrUnavailable
+		}
+		r.RunMappingsMatch = r.ActualRunMappingRows == int64(r.ExpectedRunMappingRows)
+		if !r.RunMappingsMatch {
+			return ErrTarget
+		}
 		financial, err := MaterializeFinancialPayments(intent, source, issuedAt.UTC())
 		if err != nil {
 			return ErrConfig

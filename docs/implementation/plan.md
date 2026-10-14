@@ -332,14 +332,20 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Reconcile signed pending applications against target**.
-The read-only command binds the pinned source snapshot to the completed pending
-application journal, checks exact application/profile mappings (including no
-extra mappings from the run), and compares every imported target graph. Held
-decisions remain excluded. Full financial reconciliation and independent
-external evidence authenticity remain unverified. MIG-003/MIG-004 stay In
-Progress. See [operator contract](../migration/financial-target-reconciliation.md)
-and [verification evidence](../migration/evidence/mig-004-pending-application-target-reconciliation.md).
+Current increment: **Reject extraneous mappings in financial target runs**.
+The read-only financial target report now counts all identifier mappings
+created by its completed run and requires the count to match mappings derived
+from the signed projections, in addition to matching each expected graph. This
+prevents extra unreviewed source mappings from being hidden by otherwise
+matching Billing graphs. MIG-004 remains In Progress; full financial coverage
+and external evidence authenticity remain unverified. See [operator contract](../migration/financial-target-reconciliation.md)
+and [verification evidence](../migration/evidence/mig-004-financial-run-mapping-coverage.md).
+
+Previous increment: **Reconcile signed pending applications against target**
+(PR #227, CI green; awaiting review/merge). It adds a read-only audit binding
+the signed source snapshot to the completed pending-application journal, exact
+application/profile mappings and target graphs, including rejection of extra
+mappings from that run. Held decisions remain excluded. See [verification evidence](../migration/evidence/mig-004-pending-application-target-reconciliation.md).
 
 Previous increment: **Expose application and waitlist financial source coverage**
 (PR #225, merged). The financial target report now reports paid versus pending
