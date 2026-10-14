@@ -23,15 +23,13 @@ func (store *PostgreSQLAdministrationStore) ListPublicCohorts(ctx context.Contex
 	var total int
 	if err := store.db.QueryRow(ctx, `
 		SELECT COUNT(*) FROM academy.cohorts
-		WHERE status = 'accepting_applications'
-		  AND applications_open_at <= $1 AND applications_close_at > $1`, at).Scan(&total); err != nil {
+		WHERE status <> 'cancelled' AND EXISTS (SELECT 1 FROM academy.courses c WHERE c.cohort_id = cohorts.id AND c.status = 'published' AND c.tuition_amount_minor > 0)`).Scan(&total); err != nil {
 		return PublicCatalogPage[Cohort]{}, mapAcademyReadError("count public academy cohorts", err)
 	}
 	rows, err := store.db.Query(ctx, `
 		SELECT `+cohortProjection+` FROM academy.cohorts
-		WHERE status = 'accepting_applications'
-		  AND applications_open_at <= $1 AND applications_close_at > $1
-		ORDER BY starts_at, id LIMIT $2 OFFSET $3`, at, limit, offset)
+		WHERE status <> 'cancelled' AND EXISTS (SELECT 1 FROM academy.courses c WHERE c.cohort_id = cohorts.id AND c.status = 'published' AND c.tuition_amount_minor > 0)
+		ORDER BY starts_at DESC, id LIMIT $1 OFFSET $2`, limit, offset)
 	if err != nil {
 		return PublicCatalogPage[Cohort]{}, mapAcademyReadError("list public academy cohorts", err)
 	}
@@ -68,10 +66,8 @@ func (store *PostgreSQLAdministrationStore) ListPublicCourses(ctx context.Contex
 		  AND EXISTS (
 		      SELECT 1 FROM academy.cohorts cohort
 		      WHERE cohort.id = courses.cohort_id
-		        AND cohort.status = 'accepting_applications'
-		        AND cohort.applications_open_at <= $2
-		        AND cohort.applications_close_at > $2
-		  )`, cohortID, at).Scan(&total); err != nil {
+		        AND cohort.status <> 'cancelled'
+		  )`, cohortID).Scan(&total); err != nil {
 		return PublicCatalogPage[Course]{}, mapAcademyReadError("count public academy courses", err)
 	}
 	rows, err := store.db.Query(ctx, `
@@ -81,11 +77,9 @@ func (store *PostgreSQLAdministrationStore) ListPublicCourses(ctx context.Contex
 		  AND EXISTS (
 		      SELECT 1 FROM academy.cohorts cohort
 		      WHERE cohort.id = courses.cohort_id
-		        AND cohort.status = 'accepting_applications'
-		        AND cohort.applications_open_at <= $2
-		        AND cohort.applications_close_at > $2
+		        AND cohort.status <> 'cancelled'
 		  )
-		ORDER BY name, id LIMIT $3 OFFSET $4`, cohortID, at, limit, offset)
+		ORDER BY name, id LIMIT $2 OFFSET $3`, cohortID, limit, offset)
 	if err != nil {
 		return PublicCatalogPage[Course]{}, mapAcademyReadError("list public academy courses", err)
 	}

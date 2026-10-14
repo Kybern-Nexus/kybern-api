@@ -226,3 +226,25 @@ func (cohort Cohort) AcceptsApplicationsAt(at time.Time) bool {
 	}
 	return !at.Before(cohort.ApplicationsOpenAt) && at.Before(cohort.ApplicationsCloseAt)
 }
+
+// OpenForCourseAdmissions activates the intake gate without opening sibling courses.
+func (cohort *Cohort) OpenForCourseAdmissions(at time.Time) error {
+	if at.IsZero() || at.Before(cohort.UpdatedAt) || !at.Before(cohort.ApplicationsCloseAt) || !at.Before(cohort.StartsAt) {
+		return invalidField("applications_open", "intake admissions have ended")
+	}
+	if cohort.Status == CohortStatusAcceptingApplications {
+		return nil
+	}
+	if cohort.Status != CohortStatusDraft && cohort.Status != CohortStatusApplicationsClosed {
+		return invalidTransition("cohort", cohort.Status, CohortStatusAcceptingApplications)
+	}
+	candidate := *cohort
+	candidate.Status = CohortStatusAcceptingApplications
+	candidate.StatusChangedAt = at
+	candidate.UpdatedAt = at
+	if err := candidate.Validate(); err != nil {
+		return err
+	}
+	*cohort = candidate
+	return nil
+}

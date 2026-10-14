@@ -63,12 +63,15 @@ terminal. ENR-003 must refuse to open a cohort that has no published course.
 ## Courses and instructor assignments
 
 A `Course` belongs to exactly one cohort. It starts in `draft`, may become
-`published`, and may then become terminal `archived`. A published course can
-accept applications only while its parent cohort is also accepting them.
+`published`, and may then become terminal `archived`. Publication and admissions are separate. A new course starts in draft with
+admissions closed. Publishing an approved curriculum makes the programme public;
+opening applications is an explicit per-course operation. The intake window and
+shared cohort capacity continue to apply. Closing registration preserves the
+publication, curriculum, held payment journeys and enrolled learner access.
 
 Administrators may create and publish courses while the parent cohort is `draft`
-or `accepting_applications`. Course creation and publication are locked once
-applications close or the cohort enters any later lifecycle state. Both the
+or `accepting_applications` or `applications_closed`. Course setup is locked
+when the cohort enters teaching or a terminal lifecycle state. Both the
 application service and the transaction recheck this rule. Publishing still
 requires an approved curriculum, and public catalogue visibility still requires
 positive tuition and the cohort's current application window.
@@ -730,3 +733,23 @@ journal provenance before exposure. Installments remain unsupported here.
 Empty schema down/up is reversible; populated provenance must not be discarded.
 Rollback after imports requires the reviewed pre-import target snapshot. See
 [the detailed contract](../migration/academy-enrollment-persistence.md).
+
+
+### Course admission controls (schema 55)
+
+PUT `/v1/admin/academy/courses/{courseID}/admissions` requires course administration
+and optimistic `expectedUpdatedAt`. Opening a course in a draft/closed intake
+also requires cohort administration and activates its intake gate atomically;
+sibling course flags are unchanged. Cohort-wide opening explicitly enables all
+published courses; cohort-wide closure/start/termination closes all course
+flags. Public catalogues retain published, positively priced courses for
+non-cancelled intakes after registration closes. Apply buttons reflect the
+individual flag and current intake window. Server checks cover draft creation,
+new seat reservations and reservation renewal; existing held payments may finish.
+
+Migration 55 preserves configured admissions for existing published courses in
+accepting intakes; new course publication leaves admissions closed. Downgrade
+refuses to silently reopen a published course with admissions closed. V1 import
+approval requires exact target schema 55: schema-54 review approvals must be
+regenerated, not bypassed. Newly imported programmes require deliberate course
+admission configuration before being opened.

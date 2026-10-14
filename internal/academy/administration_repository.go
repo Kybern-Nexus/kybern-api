@@ -85,7 +85,8 @@ const courseProjection = `
     published_at,
     archived_at,
     created_at,
-    updated_at`
+    updated_at,
+    applications_open`
 
 const instructorAssignmentProjection = `
     id::text,
@@ -331,6 +332,16 @@ func (store *PostgreSQLAdministrationStore) UpdateCohort(
 		if updateErr != nil {
 			return updateErr
 		}
+		if cohort.Status == CohortStatusAcceptingApplications {
+			if _, err := tx.Exec(ctx, `UPDATE academy.courses SET applications_open = true, updated_at = $2 WHERE cohort_id = $1::uuid AND status = 'published' AND tuition_amount_minor > 0 AND NOT applications_open`, cohort.ID, cohort.UpdatedAt); err != nil {
+				return err
+			}
+		}
+		if cohort.Status != CohortStatusAcceptingApplications {
+			if _, err := tx.Exec(ctx, `UPDATE academy.courses SET applications_open = false, updated_at = $2 WHERE cohort_id = $1::uuid AND applications_open`, cohort.ID, cohort.UpdatedAt); err != nil {
+				return err
+			}
+		}
 		return enqueueAcademyAdministrationEvent(ctx, tx, administrationEvent{
 			Type: AcademyCohortStatusChangedEventType, Subject: string(stored.ID),
 			OccurredAt: stored.StatusChangedAt,
@@ -400,7 +411,7 @@ func (store *PostgreSQLAdministrationStore) CreateCourse(
 		}
 		if !cohortAllowsCourseChanges(cohortStatus) {
 			return fmt.Errorf(
-				"%w: courses can be created only while the cohort is draft or accepting applications",
+				"%w: courses can be created only before the cohort starts teaching",
 				ErrAdministrationConflict,
 			)
 		}
@@ -519,7 +530,7 @@ func (store *PostgreSQLAdministrationStore) UpdateCourse(
 		}
 		if course.Status == CourseStatusPublished && !cohortAllowsCourseChanges(cohortStatus) {
 			return fmt.Errorf(
-				"%w: courses can be published only while the cohort is draft or accepting applications",
+				"%w: courses can be published only before the cohort starts teaching",
 				ErrAdministrationConflict,
 			)
 		}
@@ -1265,7 +1276,7 @@ func updateCourse(
 		UPDATE academy.courses
 		SET status = $2, status_changed_at = $3,
 		    published_curriculum_version_id = $4::uuid,
-		    published_at = $5, archived_at = $6, updated_at = $7
+		    published_at = $5, archived_at = $6, updated_at = $7, applications_open = $13
 		WHERE id = $1::uuid
 		  AND cohort_id = $8::uuid
 		  AND lead_instructor_assignment_id = $9::uuid
@@ -1277,7 +1288,7 @@ func updateCourse(
 		course.PublishedCurriculumVersionID, course.PublishedAt,
 		course.ArchivedAt, course.UpdatedAt, course.CohortID,
 		course.LeadInstructorAssignmentID, course.Code, course.CreatedAt,
-		expectedUpdatedAt,
+		expectedUpdatedAt, course.ApplicationsOpen,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Course{}, ErrConcurrentAdministrationUpdate
@@ -1449,7 +1460,7 @@ func scanCourse(row pgx.Row) (Course, error) {
 		&course.Description, &course.TuitionAmountMinor, &course.InstallmentTerms.Enabled,
 		&initialAmount, &count, &interval, &grace, &status, &course.StatusChangedAt,
 		&publishedCurriculumID, &course.PublishedAt, &course.ArchivedAt,
-		&course.CreatedAt, &course.UpdatedAt,
+		&course.CreatedAt, &course.UpdatedAt, &course.ApplicationsOpen,
 	); err != nil {
 		return Course{}, err
 	}

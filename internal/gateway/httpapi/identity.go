@@ -90,6 +90,7 @@ type IdentitySecurityTelemetry interface {
 }
 
 type IdentityAPI struct {
+	workspaces        WorkspaceAccessReader
 	profiles          AccountProfileUseCases
 	logger            *slog.Logger
 	policy            *BrowserPolicy
@@ -151,6 +152,10 @@ func (api *IdentityAPI) Register(mux *http.ServeMux) error {
 		mux.Handle("GET /v1/auth/profile", private(api.sessions.Require(http.HandlerFunc(api.getAccountProfile))))
 		mux.Handle("PUT /v1/auth/profile", private(api.sessions.RequireMutation(http.HandlerFunc(api.replaceAccountProfile))))
 		mux.HandleFunc("/v1/auth/profile", methodNotAllowed(http.MethodGet, http.MethodPut))
+	}
+	api.route(mux, "GET /v1/auth/csrf", http.MethodGet, api.sessions.RequireSessionLifecycle(http.HandlerFunc(api.recoverBrowserCSRF)))
+	if api.workspaces != nil {
+		api.route(mux, "GET /v1/auth/workspaces", http.MethodGet, api.sessions.RequireSessionLifecycle(http.HandlerFunc(api.getWorkspaceAccess)))
 	}
 	api.route(mux, "GET /v1/auth/me", http.MethodGet, api.sessions.RequireSessionLifecycle(http.HandlerFunc(api.currentUser)))
 	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireSessionLifecycleMutation(http.HandlerFunc(api.changeFirstLoginPassword)))

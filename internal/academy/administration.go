@@ -280,7 +280,7 @@ func (service *AdministrationService) CreateCourse(
 	}
 	if !cohortAllowsCourseChanges(cohort.Status) {
 		return Course{}, CourseInstructorAssignment{}, fmt.Errorf(
-			"%w: courses can be added only while the cohort is draft or accepting applications",
+			"%w: courses can be added only before the cohort starts teaching",
 			ErrAdministrationConflict,
 		)
 	}
@@ -643,7 +643,7 @@ func (service *AdministrationService) PublishCourse(
 	}
 	if !cohortAllowsCourseChanges(cohort.Status) {
 		return Course{}, fmt.Errorf(
-			"%w: courses can be published only while the cohort is draft or accepting applications",
+			"%w: courses can be published only before the cohort starts teaching",
 			ErrAdministrationConflict,
 		)
 	}
@@ -889,5 +889,5 @@ func (utcAdministrationClock) Now() time.Time {
 
 // Course setup remains open during admissions; later lifecycle states are locked.
 func cohortAllowsCourseChanges(status CohortStatus) bool {
-	return status == CohortStatusDraft || status == CohortStatusAcceptingApplications
+	return status == CohortStatusDraft || status == CohortStatusAcceptingApplications || status == CohortStatusApplicationsClosed
 }

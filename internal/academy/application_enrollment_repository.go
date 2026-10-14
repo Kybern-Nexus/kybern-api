@@ -231,7 +231,7 @@ func (store *PostgreSQLApplicationEnrollmentStore) CreateApplicationDraft(
 		var lockedCourseID string
 		lockErr = tx.QueryRow(ctx, `
 			SELECT id::text FROM academy.courses
-			WHERE id = $1::uuid AND cohort_id = $2::uuid AND updated_at = $3 AND status = 'published'
+			WHERE id = $1::uuid AND cohort_id = $2::uuid AND updated_at = $3 AND status = 'published' AND applications_open
 			FOR SHARE`, draft.Application.CourseID, draft.Application.CohortID, expectedCourseUpdatedAt,
 		).Scan(&lockedCourseID)
 		if errors.Is(lockErr, pgx.ErrNoRows) {
@@ -349,7 +349,7 @@ func (store *PostgreSQLApplicationEnrollmentStore) SubmitApplicationForPayment(
 			WHERE id = $1::uuid
 			  AND cohort_id = $2::uuid
 			  AND updated_at = $3
-			  AND status = 'published'
+			  AND status = 'published' AND applications_open
 			FOR SHARE`,
 			application.CourseID, application.CohortID, expectedCourseUpdatedAt,
 		).Scan(&lockedCourseID)
@@ -735,7 +735,7 @@ func (store *PostgreSQLApplicationEnrollmentStore) RenewApplication(
 		var coursePublished bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (
 			SELECT 1 FROM academy.courses
-			WHERE id = $1::uuid AND cohort_id = $2::uuid AND status = 'published'
+			WHERE id = $1::uuid AND cohort_id = $2::uuid AND status = 'published' AND applications_open
 		)`, application.CourseID, application.CohortID).Scan(&coursePublished); err != nil {
 			return err
 		}

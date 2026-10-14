@@ -178,6 +178,9 @@ type ReportingUseCases interface {
 }
 
 type AcademyAPI struct {
+	browserCSRFFetcher interface {
+		BrowserCSRF(context.Context, string) (identity.CSRFSecret, error)
+	}
 	instructors     *instructoradmin.Service
 	qaFixtures      AcademyQAFixtureUseCases
 	workspace       AcademyWorkspaceUseCases
@@ -332,6 +335,7 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	api.route(mux, "POST /v1/academy/courses/{courseID}/curricula", http.MethodPost, http.HandlerFunc(api.createCurriculum), true)
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/submit", http.MethodPost, http.HandlerFunc(api.submitCurriculum), true)
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/reviews", http.MethodPost, http.HandlerFunc(api.reviewCurriculum), true)
+	api.route(mux, "PUT /v1/admin/academy/courses/{courseID}/admissions", http.MethodPut, http.HandlerFunc(api.changeCourseAdmissions), true)
 	api.route(mux, "POST /v1/academy/courses/{courseID}/publish", http.MethodPost, http.HandlerFunc(api.publishCourse), true)
 	if api.curriculum != nil {
 		api.curriculumRoute(mux, "GET /v1/academy/curricula/{versionID}/reviews", http.HandlerFunc(api.listCurriculumReviews), false)
@@ -448,6 +452,8 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.applicationRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/billing", http.HandlerFunc(api.getEnrollmentBilling), false)
 	}
 	if api.access != nil && api.policy != nil {
+		api.applicantAccessRoute(mux, "GET /v1/academy/application-access/csrf", api.recoverApplicationCSRF)
+		mux.HandleFunc("/v1/academy/application-access/csrf", methodNotAllowed(http.MethodGet))
 		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/request", api.requestApplicationAccess)
 		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/confirm", api.confirmApplicationAccess)
 		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/logout", api.logoutApplicationAccess)
@@ -2452,7 +2458,7 @@ func courseResponse(value academy.Course) map[string]any {
 	if value.InstallmentTerms.Enabled {
 		terms = map[string]any{"initialAmountMinor": value.InstallmentTerms.InitialAmountMinor, "count": value.InstallmentTerms.Count, "intervalDays": value.InstallmentTerms.IntervalDays, "graceDays": value.InstallmentTerms.GraceDays}
 	}
-	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "leadInstructorAssignmentId": value.LeadInstructorAssignmentID, "code": value.Code, "name": value.Name, "description": value.Description, "tuitionAmountMinor": value.TuitionAmountMinor, "currency": billing.CurrencyNGN, "installmentTerms": terms, "status": value.Status, "publishedCurriculumVersionId": value.PublishedCurriculumVersionID, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "leadInstructorAssignmentId": value.LeadInstructorAssignmentID, "code": value.Code, "name": value.Name, "description": value.Description, "tuitionAmountMinor": value.TuitionAmountMinor, "currency": billing.CurrencyNGN, "installmentTerms": terms, "status": value.Status, "applicationsOpen": value.ApplicationsOpen, "publishedCurriculumVersionId": value.PublishedCurriculumVersionID, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
 }
 
 func enrollmentBillingResponse(value enrollmentbilling.Summary) map[string]any {

@@ -541,3 +541,19 @@ func writeBrowserPolicyDenied(w http.ResponseWriter, code string) {
 func browserPolicyField(field string, reason string) error {
 	return fmt.Errorf("%w: %s %s", ErrInvalidBrowserPolicy, field, reason)
 }
+
+// ValidateTokenRecoveryOrigin is stricter than CORS: even safe token reads need
+// an explicit trusted Origin. Navigation and untrusted sibling origins fail closed.
+func (policy *BrowserPolicy) ValidateTokenRecoveryOrigin(r *http.Request) error {
+	if err := policy.available(); err != nil {
+		return err
+	}
+	if r == nil || r.Header.Get("Sec-Fetch-Site") == "cross-site" || len(r.Header.Values("Origin")) != 1 {
+		return ErrUntrustedBrowserOrigin
+	}
+	origin := r.Header.Get("Origin")
+	if !policy.trustsRequestOrigin(r, origin) {
+		return ErrUntrustedBrowserOrigin
+	}
+	return nil
+}

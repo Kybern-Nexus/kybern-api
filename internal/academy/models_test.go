@@ -40,7 +40,7 @@ func TestCourseConstructionAndLifecycle(t *testing.T) {
 	if err := course.Publish(curriculum, publishedAt); err != nil {
 		t.Fatalf("Publish() error = %v", err)
 	}
-	if course.Status != CourseStatusPublished || !course.AcceptsApplications() ||
+	if course.Status != CourseStatusPublished || course.AcceptsApplications() ||
 		course.PublishedAt == nil || !course.PublishedAt.Equal(publishedAt) ||
 		course.PublishedCurriculumVersionID == nil || *course.PublishedCurriculumVersionID != curriculum.ID {
 		t.Errorf("published course = %+v", course)
@@ -471,6 +471,7 @@ func newPublishedTestCourse(t *testing.T) Course {
 	assignment := newTestInstructorAssignment(t, course.ID, testInstructorAssignment)
 	curriculum := newApprovedCurriculum(t, course, assignment, course.CreatedAt)
 	requireNoError(t, course.Publish(curriculum, curriculum.UpdatedAt.Add(time.Minute)))
+	course.ApplicationsOpen = true // This shared fixture represents an admission-ready course.
 	return course
 }
 

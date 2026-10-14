@@ -234,3 +234,34 @@ refresh and logout. Mutation exemptions retain origin/CSRF checks. Public
 routes remain independent of cookie state. Replacing the password still revokes
 all existing sessions and requires sign-in again. Frontends derive this gate
 from the server response; browser preferences do not grant product access.
+
+
+### Workspace access and CSRF recovery (2026-10-14)
+
+Identity sessions remain shared across the first-party workspaces. Authentication
+alone does not admit a user to a workspace shell. GET `/v1/auth/workspaces`
+composes Identity roles, Workforce activity and Academy enrollment eligibility:
+learner access needs an enrollment, while instructor/admin access needs the
+explicit corresponding role and an active staff relationship. Product APIs
+retain their existing exact-resource permission checks. Multi-role users choose
+from their permitted workspaces; current-browser sign-out revokes the shared
+session, not the user's other devices.
+
+GET `/v1/auth/csrf` requires a valid session and an explicit trusted browser
+Origin, rejects cross-site fetches, and returns a private, no-store CSRF token.
+Identity derives that token with HMAC-SHA256 keyed by the opaque session secret
+and the fixed domain `kybern:browser-csrf-recovery:v1`. It is not a session
+credential and cannot recover the cookie. Identity accepts this session-bound
+token alongside the existing random login token. Both still require the normal
+trusted-origin and custom-header checks. Revoked/expired/rotated sessions reject
+both tokens. Recovery does not rotate a cookie, mutate permissions, or expose a
+durable digest; it therefore avoids refresh/replay races between workspaces.
+
+Frontend CSRF values stay in memory. Reloads and newly opened apps recover a
+value from the authenticated endpoint. A rejected-CSRF mutation may retry once
+only after token recovery, because the Gateway rejected it before dispatching
+the operation. Authentication failures and arbitrary server/network failures
+are not retried as successful mutations. Active frontends recheck authentication
+on window focus and discard account-scoped query data on sign-out.
+
+Email-verified applicant sessions also support private, trusted-origin CSRF recovery. The application recovery endpoint follows the same Identity-first cookie precedence as application mutations; applicant-only recovery is used for ending an applicant session. Clients resolve that audience in memory for each application mutation so reloads and mixed applicant/account sessions do not select the wrong nonce.

@@ -27,6 +27,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/identitynotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/instructoradmin"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workspaceaccess"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
@@ -147,6 +148,7 @@ func main() {
 		logger.Error("Identity HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
+	identityAPI.ConfigureWorkspaceAccess(workspaceaccess.New(db))
 	profileService, err := identity.NewAccountProfileService(db)
 	if err != nil {
 		logger.Error("Account profile startup failed", "error", err)
@@ -468,6 +470,7 @@ func main() {
 		logger.Error("Applicant access startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyAPI.ConfigureBrowserCSRFRecovery(authentication)
 	if err := academyAPI.ConfigureApplicantAccess(browserPolicy, applicantAccess, applicantAccessDelivery); err != nil {
 		logger.Error("Applicant access HTTP startup failed", "error", err)
 		os.Exit(1)

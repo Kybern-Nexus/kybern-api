@@ -28,7 +28,7 @@ tags:
   - name: Billing Webhooks
     description: Signed provider callbacks handled outside browser authentication.
   - name: Academy Catalog
-    description: Public cohorts and priced courses currently accepting applications.
+    description: Published programmes and intake schedules, including closed applications.
   - name: Academy Administration
     description: Permission-checked cohort, course, instructor, and curriculum operations.
   - name: Academy Sessions
@@ -220,7 +220,7 @@ paths:
     get:
       tags: [Academy Catalog]
       operationId: listOpenCohorts
-      summary: List cohorts currently accepting applications
+      summary: List public cohorts with published courses
       parameters:
         - $ref: "#/components/parameters/PageLimit"
         - $ref: "#/components/parameters/PageOffset"
@@ -271,7 +271,7 @@ paths:
     get:
       tags: [Academy Catalog]
       operationId: listOpenCohortCourses
-      summary: List published, positively priced courses in an open cohort
+      summary: List published, positively priced courses with their admission settings
       parameters:
         - $ref: "#/components/parameters/PageLimit"
         - $ref: "#/components/parameters/PageOffset"
@@ -289,7 +289,7 @@ paths:
       tags: [Academy Administration]
       operationId: createCourse
       summary: Create a draft course with its required lead and server-owned tuition
-      description: Requires academy.course.administer. The cohort must be draft or accepting applications. Later cohort lifecycle states reject new courses.
+      description: Requires academy.course.administer. The cohort must be draft, accepting_applications or applications_closed. Active and terminal cohorts reject new courses.
       security:
         - sessionCookie: []
       parameters:
@@ -717,6 +717,32 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/courses/{courseID}/admissions:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+      - $ref: "#/components/parameters/CSRFToken"
+    put:
+      tags: [Academy Administration]
+      operationId: changeCourseAdmissions
+      summary: Open or close applications for an individual published course
+      description: Requires academy.course.administer and expectedUpdatedAt. Opening requires positive tuition, a published course, and an intake that has not ended or started teaching. If the cohort is draft or applications_closed, opening its intake gate additionally requires academy.cohort.administer and does not open sibling courses. Dates and shared capacity remain enforced. Closing blocks new drafts, new seat reservations and reservation renewals; existing held payment journeys and learner access remain intact. A whole-cohort closure closes all course admission flags. Changes and outbox events commit atomically.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeCourseAdmissionsRequest" }
+      responses:
+        "200": { description: Current course with its updated admission setting., content: { application/json: { schema: { $ref: "#/components/schemas/CourseSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/courses/{courseID}/publish:
     parameters:
       - $ref: "#/components/parameters/CourseID"
@@ -725,7 +751,7 @@ paths:
       tags: [Academy Administration]
       operationId: publishCourse
       summary: Publish a course with an approved curriculum
-      description: Requires academy.course.administer and an approved curriculum. The cohort must be draft or accepting applications. Public visibility additionally requires an open application window and positive tuition.
+      description: Requires academy.course.administer and an approved curriculum. The cohort must be draft, accepting_applications or applications_closed. Publication requires positive tuition; new publication leaves course admissions closed until opened explicitly.
       security:
         - sessionCookie: []
       requestBody:
@@ -1490,6 +1516,24 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/application-access/csrf:
+    get:
+      tags: [Academy Applications]
+      operationId: recoverApplicationCSRF
+      summary: Recover CSRF for the current application journey
+      description: Requires a trusted Origin and a valid Identity or email-verified applicant cookie. Auto uses the same Identity-first precedence as application mutations. Applicant audience is only for applicant-session logout. It changes no session, actor or permission. No-store. Tokens are domain-separated and cannot recover cookies.
+      parameters:
+        - name: audience
+          in: query
+          required: false
+          schema: { type: string, enum: [auto, applicant] }
+      responses:
+        "200": { description: Session-bound token for this browser-owned journey., content: { application/json: { schema: { $ref: "#/components/schemas/BrowserCSRFSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/IdentityUnavailable" }
   /v1/academy/application-access/request:
     post:
       tags: [Applications]
@@ -2092,6 +2136,33 @@ paths:
         "503": { $ref: "#/components/responses/IdentityUnavailable" }
         "403": { description: Account or browser mutation policy denied., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
         "409": { description: Expected profile version differs from the saved version., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  /v1/auth/csrf:
+    get:
+      tags: [Authentication]
+      operationId: recoverBrowserCSRF
+      summary: Recover a session-bound CSRF token without rotating the session
+      description: Requires the current session and an explicit trusted browser Origin. Returns a domain-separated session-bound token. Does not grant access, rotate cookies, or revoke concurrent sessions. Existing login CSRF tokens remain accepted. Response is private and no-store.
+      security:
+        - sessionCookie: []
+      responses:
+        "200": { description: A token for the current valid session., content: { application/json: { schema: { $ref: "#/components/schemas/BrowserCSRFSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/IdentityUnavailable" }
+  /v1/auth/workspaces:
+    get:
+      tags: [Authentication]
+      operationId: getWorkspaceAccess
+      summary: Read the current account's permitted workspace shells
+      description: Learner access requires an enrollment record; instructor and admin access require their explicit active role and an active Workforce relationship. Accounts requiring password replacement return no workspace access. This projection does not replace product-level authorization or reveal another user's data. Private and no-store.
+      security:
+        - sessionCookie: []
+      responses:
+        "200": { description: Workspace access for the current account., content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceAccessSuccess" } } } }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/IdentityUnavailable" }
   /v1/auth/me:
     get:
       tags: [Authentication]
@@ -5113,6 +5184,7 @@ components:
             - $ref: "#/components/schemas/InstallmentTerms"
             - type: "null"
         status: { type: string, enum: [draft, published, archived] }
+        applicationsOpen: { type: boolean, description: Course admission switch; actual enrollment also requires an eligible cohort window and capacity. New courses start closed. }
         publishedCurriculumVersionId: { $ref: "#/components/schemas/UUID" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -6161,6 +6233,13 @@ components:
       properties:
         decision: { type: string, enum: [approved, changes_requested] }
         feedback: { type: string, maxLength: 500 }
+    ChangeCourseAdmissionsRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, applicationsOpen]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        applicationsOpen: { type: boolean }
     PublishCourseRequest:
       type: object
       additionalProperties: false
@@ -7166,6 +7245,31 @@ components:
         sessionExpiresAt:
           type: string
           format: date-time
+    WorkspaceAccess:
+      type: object
+      additionalProperties: false
+      required: [learner, instructor, admin]
+      properties:
+        learner: { type: boolean }
+        instructor: { type: boolean }
+        admin: { type: boolean }
+    WorkspaceAccessSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/WorkspaceAccess" }
+    BrowserCSRFSuccess:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [csrfToken]
+          properties:
+            csrfToken: { type: string, minLength: 43, maxLength: 43 }
     CurrentUserData:
       type: object
       additionalProperties: false
