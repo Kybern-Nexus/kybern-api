@@ -27,8 +27,14 @@ func legacyFinancialFixture(cutover time.Time) LegacyFinancialSource {
 func TestLegacyFinancialSourceReconciliation(t *testing.T) {
 	cutover := time.Now().UTC().Add(-time.Hour)
 	r := ReconcileLegacyFinancialSource(legacyFinancialFixture(cutover), cutover)
-	if !r.SourceChecksPassed || !r.TotalsComplete || r.PaymentAmountMinor != 100 || r.WaitlistAmountMinor != 40 || r.PaidApplications != 1 {
+	if !r.SourceChecksPassed || !r.TotalsComplete || r.PaymentAmountMinor != 100 || r.WaitlistAmountMinor != 40 || r.PaidApplications != 1 || r.PendingApplications != 0 {
 		t.Fatalf("bad result %+v", r)
+	}
+	pending := legacyFinancialFixture(cutover)
+	pending.Applications[0].Status = "Pending"
+	pending.Applications[0].Reference = "unpaid-application"
+	if report := ReconcileLegacyFinancialSource(pending, cutover); !report.SourceChecksPassed || report.PaidApplications != 0 || report.PendingApplications != 1 {
+		t.Fatalf("pending application status was not counted: %+v", report)
 	}
 	for name, test := range map[string]struct {
 		change func(*LegacyFinancialSource)

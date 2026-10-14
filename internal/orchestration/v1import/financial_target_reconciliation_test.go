@@ -3,6 +3,7 @@ package v1import
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 )
@@ -75,6 +76,37 @@ func TestSummarizeFinancialObligationCoverageRejectsUnaccountedBillingRows(t *te
 	source := billing.LegacyFinancialSource{Bills: []billing.LegacyFinancialBill{{StudentID: "student-1", TotalDue: "100"}}}
 	if _, err := summarizeFinancialObligationCoverage(source, nil, nil); err == nil {
 		t.Fatal("expected unreviewed billing row to fail")
+	}
+}
+
+func TestSummarizeFinancialApplicantCoverageSeparatesPaidPendingAndWaitlistState(t *testing.T) {
+	cutover := time.Now().UTC().Add(-time.Hour)
+	settledAt := cutover.Add(-time.Hour).Format(time.RFC3339Nano)
+	studentID := "00000000-0000-4000-8000-000000000001"
+	waitlistID := "00000000-0000-4000-8000-000000000002"
+	source := billing.LegacyFinancialSource{
+		Students:         []billing.LegacyFinancialStudent{{ID: studentID, EmailKey: "student@example.test"}},
+		Bills:            []billing.LegacyFinancialBill{{StudentID: studentID, TotalDue: "20000", TotalPaid: "10000", Status: "good_standing"}},
+		Payments:         []billing.LegacyFinancialPayment{{ID: "1", PartyID: studentID, Amount: "10000", Reference: "student-ref-123", Gateway: "paystack", CreatedAt: settledAt}},
+		Waitlist:         []billing.LegacyFinancialWaitlist{{ID: waitlistID, EmailKey: "student@example.test", TotalPaid: "4000", DepositPaid: "true"}},
+		WaitlistPayments: []billing.LegacyFinancialPayment{{ID: "00000000-0000-4000-8000-000000000003", PartyID: waitlistID, Amount: "4000", Reference: "waitlist-ref-123", CreatedAt: settledAt}},
+		Applications: []billing.LegacyFinancialApplication{
+			{ID: "00000000-0000-4000-8000-000000000004", EmailKey: "student@example.test", Reference: "student-ref-123", Status: "Paid", CreatedAt: settledAt},
+			{ID: "00000000-0000-4000-8000-000000000005", EmailKey: "other@example.test", Reference: "pending-ref-123", Status: "Pending", CreatedAt: settledAt},
+		},
+	}
+	coverage := summarizeFinancialApplicantCoverage(source, cutover, nil, nil)
+	if coverage.applicationRows != 2 || coverage.paidApplications != 1 || coverage.pendingApplications != 1 || coverage.waitlistRows != 1 || coverage.waitlistPaymentRows != 1 || !coverage.applicationsValid || !coverage.waitlistValid {
+		t.Fatalf("unexpected applicant source coverage: %+v", coverage)
+	}
+	source.Applications[0].EmailKey = "mismatch@example.test"
+	if changed := summarizeFinancialApplicantCoverage(source, cutover, nil, nil); changed.applicationsValid {
+		t.Fatalf("mismatched paid-application payer was accepted: %+v", changed)
+	}
+	source.Applications[0].EmailKey = "student@example.test"
+	source.Waitlist[0].TotalPaid = "3999"
+	if changed := summarizeFinancialApplicantCoverage(source, cutover, nil, nil); changed.waitlistValid {
+		t.Fatalf("mismatched waitlist total was accepted: %+v", changed)
 	}
 }
 

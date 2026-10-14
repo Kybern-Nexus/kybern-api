@@ -39,6 +39,7 @@ type LegacySourceReconciliation struct {
 	WaitlistPayments    int              `json:"waitlist_transaction_rows"`
 	Applications        int              `json:"applications"`
 	PaidApplications    int              `json:"paid_applications"`
+	PendingApplications int              `json:"pending_applications"`
 	PaymentAmountMinor  int64            `json:"payment_amount_minor"`
 	WaitlistAmountMinor int64            `json:"waitlist_amount_minor"`
 	ManualPayments      int              `json:"manual_payment_rows"`
@@ -260,6 +261,7 @@ func ReconcileLegacyFinancialSourceWithReviewedReferences(source LegacyFinancial
 				r.Reasons["application_payment_party_mismatch"]++
 			}
 		case "Pending":
+			r.PendingApplications++
 			if exists {
 				r.Reasons["pending_application_has_payment"]++
 			}
