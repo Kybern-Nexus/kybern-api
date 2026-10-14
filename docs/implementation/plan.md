@@ -332,14 +332,20 @@ Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Expose application and waitlist financial source coverage**.
-The target reconciliation reports paid versus pending application counts and
-validates their payment-reference/payer links, plus waitlist totals, deposit
-flags, and waitlist payment-row counts. These are source-side financial checks;
-the separate pending-application import journal/mappings still need target
-comparison. External evidence authenticity and `financially_reconciled` remain
-unverified. MIG-003/MIG-004 stay In Progress. See [operator contract](../migration/financial-target-reconciliation.md)
-and [verification evidence](../migration/evidence/mig-004-application-waitlist-coverage.md).
+Current increment: **Reconcile signed pending applications against target**.
+The read-only command binds the pinned source snapshot to the completed pending
+application journal, checks exact application/profile mappings (including no
+extra mappings from the run), and compares every imported target graph. Held
+decisions remain excluded. Full financial reconciliation and independent
+external evidence authenticity remain unverified. MIG-003/MIG-004 stay In
+Progress. See [operator contract](../migration/financial-target-reconciliation.md)
+and [verification evidence](../migration/evidence/mig-004-pending-application-target-reconciliation.md).
+
+Previous increment: **Expose application and waitlist financial source coverage**
+(PR #225, merged). The financial target report now reports paid versus pending
+application counts and validates payment-reference/payer links, plus waitlist
+totals, deposit flags, and waitlist payment-row counts. These are source-side
+financial checks only. See [verification evidence](../migration/evidence/mig-004-application-waitlist-coverage.md).
 
 Previous increment: **Reconcile source obligations with V2 Billing amounts**
 (PR #223, merged as `4a0cdc8`). Every reviewed `student_billing.total_due` is

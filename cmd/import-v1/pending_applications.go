@@ -46,6 +46,17 @@ func runPendingApplications(ctx context.Context, args []string, env func(string)
 		fmt.Fprintln(diagnostics, e)
 		return 1
 	}
+	if args[0] == "reconcile-pending-applications" {
+		r, err := v1import.ReconcilePendingApplications(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+		if json.NewEncoder(out).Encode(r) != nil {
+			return 1
+		}
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		return 0
+	}
 	r, e := v1import.RunPendingApplications(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"), args[0] == "apply-pending-applications")
 	if e != nil {
 		fmt.Fprintln(diagnostics, e)
