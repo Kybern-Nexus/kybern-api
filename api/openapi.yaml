@@ -673,10 +673,29 @@ paths:
   /v1/academy/curricula/{versionID}/reviews:
     parameters:
       - $ref: "#/components/parameters/CurriculumVersionID"
-      - $ref: "#/components/parameters/CSRFToken"
+    get:
+      tags: [Academy Administration]
+      operationId: listCurriculumVersionReviews
+      summary: Read private review feedback for an exact curriculum version
+      description: Requires curriculum management permission and an active assignment for the exact course, or curriculum review permission for a non-draft version. Learners and public callers cannot access reviews. Newest decisions first. Responses are no-store.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/PageOffset"
+      responses:
+        "200": { description: Review history for this version., content: { application/json: { schema: { $ref: "#/components/schemas/CurriculumReviewListSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
     post:
       tags: [Academy Administration]
       operationId: reviewCurriculumVersion
+      parameters:
+        - $ref: "#/components/parameters/CSRFToken"
       summary: Approve a curriculum or request changes
       security:
         - sessionCookie: []
@@ -6814,6 +6833,13 @@ components:
           properties:
             course: { $ref: "#/components/schemas/Course" }
             leadInstructorAssignment: { $ref: "#/components/schemas/InstructorAssignment" }
+    CurriculumReviewListSuccess:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/CurriculumReview" } }
+        meta: { $ref: "#/components/schemas/PageMeta" }
     CurriculumReviewSuccess:
       type: object
       additionalProperties: false

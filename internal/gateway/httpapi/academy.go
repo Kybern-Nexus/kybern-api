@@ -58,6 +58,10 @@ type CurriculumContentUseCases interface {
 	GetPublishedCourseContent(context.Context, academy.UserID, academy.CourseID) (academy.CurriculumContentResult, error)
 }
 
+type CurriculumReviewReadUseCases interface {
+	ListVersionReviews(context.Context, academy.UserID, academy.CurriculumVersionID, int, int) (academy.CurriculumReviewPage, error)
+}
+
 type ClassSessionUseCases interface {
 	Create(context.Context, academy.CreateClassSessionInput) (academy.ClassSessionResult, error)
 	Get(context.Context, academy.UserID, academy.ClassSessionID) (academy.ClassSessionResult, error)
@@ -330,6 +334,7 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/reviews", http.MethodPost, http.HandlerFunc(api.reviewCurriculum), true)
 	api.route(mux, "POST /v1/academy/courses/{courseID}/publish", http.MethodPost, http.HandlerFunc(api.publishCourse), true)
 	if api.curriculum != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/curricula/{versionID}/reviews", http.HandlerFunc(api.listCurriculumReviews), false)
 		api.curriculumRoute(mux, "GET /v1/academy/curricula/{versionID}/content", http.HandlerFunc(api.getCurriculumContent), false)
 		api.curriculumRoute(mux, "PUT /v1/academy/curricula/{versionID}/content", http.HandlerFunc(api.replaceCurriculumContent), true)
 		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/curriculum", http.HandlerFunc(api.getPublishedCurriculum), false)
@@ -456,7 +461,6 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		"/v1/academy/cohorts/{cohortID}/open-applications",
 		"/v1/academy/courses/{courseID}/curricula",
 		"/v1/academy/curricula/{versionID}/submit",
-		"/v1/academy/curricula/{versionID}/reviews",
 		"/v1/academy/courses/{courseID}/publish",
 		"/v1/academy/applications/start",
 		"/v1/academy/applications/{applicationID}/submit",
@@ -470,6 +474,7 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	} {
 		mux.HandleFunc(path, methodNotAllowed(http.MethodPost))
 	}
+	mux.HandleFunc("/v1/academy/curricula/{versionID}/reviews", methodNotAllowed(http.MethodGet, http.MethodPost))
 	mux.HandleFunc("/v1/academy/applications/progress", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("/v1/academy/applications/{applicationID}/draft", methodNotAllowed(http.MethodPut))
 	mux.HandleFunc("/v1/academy/enrollments/me", methodNotAllowed(http.MethodGet))
@@ -1209,6 +1214,32 @@ func (api *AcademyAPI) listSessionAttendance(w http.ResponseWriter, r *http.Requ
 type reviewCurriculumRequest struct {
 	Decision string `json:"decision"`
 	Feedback string `json:"feedback,omitempty"`
+}
+
+func (api *AcademyAPI) listCurriculumReviews(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	reader, ok := api.curriculum.(CurriculumReviewReadUseCases)
+	if !ok {
+		api.writeError(w, r, "list_curriculum_reviews", academy.ErrCurriculumContentUnavailable)
+		return
+	}
+	page, err := reader.ListVersionReviews(r.Context(), actor, academy.CurriculumVersionID(r.PathValue("versionID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_curriculum_reviews", err)
+		return
+	}
+	items := make([]map[string]any, 0, len(page.Items))
+	for _, review := range page.Items {
+		items = append(items, reviewResponse(review))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
 }
 
 func (api *AcademyAPI) reviewCurriculum(w http.ResponseWriter, r *http.Request) {

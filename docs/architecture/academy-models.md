@@ -91,6 +91,14 @@ that course. Publication cannot be backdated before approval.
 
 ## Curriculum versions, cloning, and review
 
+Private GET `/v1/academy/curricula/{versionID}/reviews` returns paginated,
+immutable decisions and feedback for an exact version, newest first. It uses the
+private curriculum-content read policy: a curriculum manager needs an active
+assignment for that exact course; curriculum reviewers may read non-draft
+versions. Learners and public callers cannot read review history. The response
+is `no-store` and reviews remain available after edits and resubmissions.
+
+
 `CurriculumVersion` is the immutable-publication and review envelope for an
 ordered content snapshot. It belongs to one course, has a positive version
 number, records its instructor author, and optionally points to the approved
