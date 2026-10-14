@@ -20,6 +20,12 @@ the pinned V1 financial/enrollment snapshots. It requires the exact completed
 import journal and matching legacy-ID mappings; a matching row without that
 provenance is not adopted.
 
+It also compares the exact count of all legacy-ID mappings created by this
+financial import run with the mappings derived from every signed projection.
+An additional mapping from an unreviewed source row fails closed even if every
+expected payment graph still matches. The report includes expected and observed
+aggregate mapping counts; it never adopts, deletes, or repairs mappings.
+
 Source and target are read-only repeatable-read transactions. The report gives
 aggregate matching, missing and conflicting graph/entity counts for payments,
 transactions, allocations, receipts, installment plans and installments. A
