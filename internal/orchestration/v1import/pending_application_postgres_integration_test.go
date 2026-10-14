@@ -65,10 +65,13 @@ func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, bin
 		{SourceTable: "cohort_applications", SourceID: expired, Disposition: "import", SourceCohortID: "1", CohortID: d.CohortID, CourseID: d.CourseID, UserID: users[1]},
 		{SourceTable: "cohort_applications", SourceID: held, Disposition: "hold", HoldReason: "paid_or_ambiguous"},
 	}
-	var sourceURL string
+	var sourceURL, targetURL string
 	for _, e := range env {
 		if strings.HasPrefix(e, "KYBERN_V1_DATABASE_URL=") {
 			sourceURL = strings.TrimPrefix(e, "KYBERN_V1_DATABASE_URL=")
+		}
+		if strings.HasPrefix(e, "KYBERN_IMPORT_DATABASE_URL=") {
+			targetURL = strings.TrimPrefix(e, "KYBERN_IMPORT_DATABASE_URL=")
 		}
 	}
 	snapshot, e := InspectPendingApplications(ctx, sourceURL)
@@ -197,6 +200,41 @@ func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, bin
 	if r.Replayed != 2 || r.Imported != 0 {
 		t.Fatal("replay duplicated")
 	}
+	rawReview, err := os.ReadFile(paths[0])
+	if err != nil {
+		t.Fatal("read signed pending review", err)
+	}
+	encodedSignature, err := os.ReadFile(paths[1])
+	if err != nil {
+		t.Fatal("read pending signature", err)
+	}
+	signature, err := base64.StdEncoding.DecodeString(string(encodedSignature))
+	if err != nil {
+		t.Fatal("decode pending signature", err)
+	}
+	verifiedReview, err := VerifyPendingApplications(rawReview, signature, key.Public().(ed25519.PublicKey), time.Now())
+	if err != nil {
+		t.Fatal("verify pending review for reconciliation", err)
+	}
+	beforeReconcile := fingerprint(target, allTarget)
+	reconciled, err := ReconcilePendingApplications(ctx, verifiedReview, sourceURL, targetURL)
+	if err != nil || !reconciled.ImportRunVerified || !reconciled.ImportCompleted || !reconciled.SourceSnapshotVerified || reconciled.Decisions != 3 || reconciled.ImportedDecisions != 2 || reconciled.HeldDecisions != 1 || reconciled.ApplicationMappingRows != 4 || !reconciled.ApplicationMappingsMatch || reconciled.ApplicationsCompared != 2 || reconciled.MatchingApplications != 2 || !reconciled.TargetCompared || reconciled.TargetWritten || reconciled.FullMigrationComplete {
+		t.Fatal("pending reconciliation failed exact target coverage", reconciled, err)
+	}
+	if beforeReconcile != fingerprint(target, allTarget) {
+		t.Fatal("pending reconciliation mutated target")
+	}
+	command := exec.CommandContext(ctx, binary, append([]string{"reconcile-pending-applications"}, paths...)...)
+	command.Env = env
+	var reconcileOutput, reconcileDiagnostics bytes.Buffer
+	command.Stdout, command.Stderr = &reconcileOutput, &reconcileDiagnostics
+	if err := command.Run(); err != nil {
+		t.Fatal("compiled reconciliation CLI failed", err, reconcileDiagnostics.String())
+	}
+	var cliReport PendingApplicationReconciliationReport
+	if json.Unmarshal(reconcileOutput.Bytes(), &cliReport) != nil || cliReport != reconciled || beforeReconcile != fingerprint(target, allTarget) {
+		t.Fatal("compiled reconciliation CLI report or read-only guarantee mismatch", reconcileOutput.String())
+	}
 	var updated time.Time
 	var verified bool
 	if e := target.QueryRow(ctx, `SELECT a.updated_at,u.email_verified_at IS NOT NULL FROM academy.applications a JOIN auth.users u ON a.applicant_user_id=u.id WHERE a.id=$1::uuid`, financialEntityID(c.Config, "unpaid-application", "waitlist", draft)).Scan(&updated, &verified); e != nil || !updated.Equal(at) || verified {
@@ -209,7 +247,22 @@ func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, bin
 	execSQL(target, `UPDATE auth.users SET status='suspended' WHERE id=$1::uuid`, users[0])
 	run("apply-pending-applications", true, false)
 	execSQL(target, `UPDATE academy.application_profiles SET learning_goal='Live edit' WHERE application_id=$1::uuid`, financialEntityID(c.Config, "unpaid-application", "cohort_applications", expired))
+	afterLiveEdit := fingerprint(target, allTarget)
+	if _, err := ReconcilePendingApplications(ctx, verifiedReview, sourceURL, targetURL); err == nil || afterLiveEdit != fingerprint(target, allTarget) {
+		t.Fatal("reconciliation must fail closed on target graph drift without repairing it")
+	}
 	run("apply-pending-applications", false, false)
+	extraMapping := migration.LegacyIDMappingRequest{Key: migration.LegacyIDKey{SourceSystem: "kybern_v1", SourceEntity: "waitlist", SourceID: "999999", TargetEntity: "academy.applications"}, TargetID: uuid.NewString(), Method: migration.LegacyIDMappingSynthetic, CreatedByRunID: c.RunID}
+	if err := target.WithinTransaction(ctx, func(tx database.Transaction) error {
+		_, err := migration.NewLegacyIDRepository(tx).Resolve(ctx, extraMapping)
+		return err
+	}); err != nil {
+		t.Fatal("insert extra migration mapping fixture", err)
+	}
+	afterExtraMapping := fingerprint(target, allTarget)
+	if _, err := ReconcilePendingApplications(ctx, verifiedReview, sourceURL, targetURL); err == nil || afterExtraMapping != fingerprint(target, allTarget) {
+		t.Fatal("reconciliation must reject extra run mappings without modifying target")
+	}
 	t.Log("compiled pending CLI: preflight, late rollback, paid exclusion, source drift, apply, replay, authority revocation, suspended account and live-profile drift passed")
 
 	// Application-only subjects are provisioned in a separate, signed Identity

@@ -24,6 +24,7 @@ const usage = `Usage:
   import-v1 inspect-pending-applications
   import-v1 validate-pending-applications REVIEW.json SIGNATURE.base64
   import-v1 apply-pending-applications REVIEW.json SIGNATURE.base64
+  import-v1 reconcile-pending-applications REVIEW.json SIGNATURE.base64
   import-v1 validate-applicant-identities REVIEW.json SIGNATURE.base64
   import-v1 apply-applicant-identities REVIEW.json SIGNATURE.base64
   import-v1 inspect-academy-cohorts CUTOVER_RFC3339
@@ -111,7 +112,7 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if len(args) > 0 && (args[0] == "validate-applicant-identities" || args[0] == "apply-applicant-identities") {
 		return runApplicantIdentities(ctx, args, env, out, diagnostics)
 	}
-	if len(args) > 0 && (args[0] == "inspect-pending-applications" || args[0] == "validate-pending-applications" || args[0] == "apply-pending-applications") {
+	if len(args) > 0 && (args[0] == "inspect-pending-applications" || args[0] == "validate-pending-applications" || args[0] == "apply-pending-applications" || args[0] == "reconcile-pending-applications") {
 		return runPendingApplications(ctx, args, env, out, diagnostics)
 	}
 	if len(args) > 0 && args[0] == "validate-financial-plan" {
