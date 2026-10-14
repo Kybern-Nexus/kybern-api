@@ -287,13 +287,12 @@ func (profile ApplicationProfile) Validate() error {
 // MissingFields returns stable field names that a frontend can use to derive
 // the next incomplete section. UI page numbers are intentionally not stored.
 func (profile ApplicationProfile) MissingFields() []string {
-	missing := make([]string, 0, 7)
+	missing := make([]string, 0, 6)
 	for _, field := range []struct{ name, value string }{
 		{"first_name", profile.FirstName},
 		{"last_name", profile.LastName},
 		{"phone", profile.Phone},
 		{"current_role", profile.CurrentRole},
-		{"learning_goal", profile.LearningGoal},
 		{"experience_level", profile.ExperienceLevel},
 	} {
 		if field.value == "" {

@@ -335,6 +335,7 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	api.route(mux, "POST /v1/academy/courses/{courseID}/curricula", http.MethodPost, http.HandlerFunc(api.createCurriculum), true)
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/submit", http.MethodPost, http.HandlerFunc(api.submitCurriculum), true)
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/reviews", http.MethodPost, http.HandlerFunc(api.reviewCurriculum), true)
+	api.route(mux, "PUT /v1/admin/academy/courses/{courseID}/payment-options", http.MethodPut, http.HandlerFunc(api.changeCoursePaymentOptions), true)
 	api.route(mux, "PUT /v1/admin/academy/courses/{courseID}/admissions", http.MethodPut, http.HandlerFunc(api.changeCourseAdmissions), true)
 	api.route(mux, "POST /v1/academy/courses/{courseID}/publish", http.MethodPost, http.HandlerFunc(api.publishCourse), true)
 	if api.curriculum != nil {
@@ -2428,6 +2429,8 @@ func writeValidation(w http.ResponseWriter) {
 
 func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	switch {
+	case errors.Is(err, academy.ErrCoursePaymentOptionsLocked):
+		WriteError(w, http.StatusConflict, APIError{Code: "COURSE_PAYMENT_OPTIONS_LOCKED", Message: "Installment settings cannot change while applicants have pending installment payments. Existing plans are preserved."})
 	case errors.Is(err, academy.ErrInvalidModel), errors.Is(err, identity.ErrInvalidModel):
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):

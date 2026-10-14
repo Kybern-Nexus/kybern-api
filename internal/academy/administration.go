@@ -852,7 +852,7 @@ func (service *AdministrationService) newID(label string) (string, error) {
 
 func (service *AdministrationService) storeFailure(operation string, err error) error {
 	if errors.Is(err, ErrInvalidModel) || errors.Is(err, ErrInvalidTransition) ||
-		errors.Is(err, ErrAdministrationConflict) || errors.Is(err, ErrCohortNotFound) ||
+		errors.Is(err, ErrCoursePaymentOptionsLocked) || errors.Is(err, ErrAdministrationConflict) || errors.Is(err, ErrCohortNotFound) ||
 		errors.Is(err, ErrCourseNotFound) || errors.Is(err, ErrInstructorAssignmentNotFound) ||
 		errors.Is(err, ErrActiveInstructorAssignmentNotFound) ||
 		errors.Is(err, ErrCurriculumVersionNotFound) ||

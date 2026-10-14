@@ -753,3 +753,9 @@ refuses to silently reopen a published course with admissions closed. V1 import
 approval requires exact target schema 55: schema-54 review approvals must be
 regenerated, not bypassed. Newly imported programmes require deliberate course
 admission configuration before being opened.
+
+### Course payment options
+
+Course administrators can configure or disable installment terms through PUT /v1/admin/academy/courses/{courseID}/payment-options before teaching begins. Tuition is unchanged. Optimistic timestamps and cohort/course locks serialize changes with application submission. Payment-pending installment applications block changes, including expired holds, until resolved; Billing-owned schedules for enrolled learners are never rewritten. Count includes the initial checkout payment. Remaining due dates follow intervalDays from the later of cohort start or initial payment confirmation.
+
+Learning goals are optional application profile input and are not part of completeness checks. Provided values retain the 2,000-character limit.

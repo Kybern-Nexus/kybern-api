@@ -717,6 +717,32 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/admin/academy/courses/{courseID}/payment-options:
+    parameters:
+      - $ref: "#/components/parameters/CourseID"
+      - $ref: "#/components/parameters/CSRFToken"
+    put:
+      tags: [Academy Administration]
+      operationId: changeCoursePaymentOptions
+      summary: Configure installment options for future course applications
+      description: Requires academy.course.administer, trusted app session, CSRF and expectedUpdatedAt. Allowed for draft or published courses before teaching starts, in draft/accepting/closed intakes. Tuition is unchanged. Null installmentTerms disables installments. Pending installment applications block changes, including expired seat holds; existing Billing schedules remain unchanged. Course and cohort locks serialize with application submission. Updates and audit events are atomic.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeCoursePaymentOptionsRequest" }
+      responses:
+        "200": { description: Current course with its updated admission setting., content: { application/json: { schema: { $ref: "#/components/schemas/CourseSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AcademyConflict" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/admin/academy/courses/{courseID}/admissions:
     parameters:
       - $ref: "#/components/parameters/CourseID"
@@ -6032,6 +6058,17 @@ components:
         description: { type: string, maxLength: 4000 }
         tuitionAmountMinor: { type: integer, format: int64, minimum: 1 }
         installmentTerms: { $ref: "#/components/schemas/InstallmentTerms" }
+    ChangeCoursePaymentOptionsRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, installmentTerms]
+      properties:
+        expectedUpdatedAt: { type: string, format: date-time }
+        installmentTerms:
+          anyOf:
+            - $ref: "#/components/schemas/InstallmentTerms"
+            - type: "null"
+          description: Null disables installments. Count includes the initial payment; subsequent payment n is due (n-1) intervals after the later of cohort start and initial payment confirmation.
     InstallmentTerms:
       type: object
       additionalProperties: false
@@ -6261,13 +6298,13 @@ components:
     ApplicationProfileInput:
       type: object
       additionalProperties: false
-      required: [firstName, lastName, phone, currentRole, learningGoal, experienceLevel, hasLaptop]
+      required: [firstName, lastName, phone, currentRole, experienceLevel, hasLaptop]
       properties:
         firstName: { type: string, maxLength: 120 }
         lastName: { type: string, maxLength: 120 }
         phone: { type: string, maxLength: 32 }
         currentRole: { type: string, maxLength: 160 }
-        learningGoal: { type: string, maxLength: 2000 }
+        learningGoal: { type: string, maxLength: 2000, description: Optional learning goals; an empty value does not block submission. }
         experienceLevel: { type: string, maxLength: 64 }
         hasLaptop: { type: [boolean, "null"] }
     DiscussionMediaInput:
