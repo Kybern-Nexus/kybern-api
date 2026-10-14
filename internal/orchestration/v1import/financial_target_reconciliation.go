@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
@@ -61,6 +62,13 @@ type FinancialTargetReconciliationReport struct {
 	VerifiedTargetObligationAmountMinor int64  `json:"verified_target_obligation_amount_minor"`
 	BillingSourceCoverageValid          bool   `json:"billing_source_coverage_valid"`
 	TargetObligationCoverageValid       bool   `json:"target_obligation_coverage_valid"`
+	SourceApplicationRows               int    `json:"source_application_rows"`
+	PaidApplicationRows                 int    `json:"paid_application_rows"`
+	PendingApplicationRows              int    `json:"pending_application_rows"`
+	ApplicationFinancialSourceValid     bool   `json:"application_financial_source_valid"`
+	SourceWaitlistRows                  int    `json:"source_waitlist_rows"`
+	SourceWaitlistPaymentRows           int    `json:"source_waitlist_payment_rows"`
+	WaitlistFinancialSourceValid        bool   `json:"waitlist_financial_source_valid"`
 	SourceStudentPaymentsMinor          int64  `json:"source_student_payments_minor"`
 	SourceWaitlistPaymentsMinor         int64  `json:"source_waitlist_payments_minor"`
 	SourcePaymentAmountMinor            int64  `json:"source_payment_amount_minor"`
@@ -118,6 +126,39 @@ type financialPaymentCoverage struct {
 type financialObligationCoverage struct {
 	totalRows, tuitionRows, tuitionHeldRows, writeHeldRows, proposedRows int
 	totalAmount, tuitionHeldAmount, writeHeldAmount, proposedAmount      int64
+}
+
+type financialApplicantCoverage struct {
+	applicationRows, paidApplications, pendingApplications int
+	waitlistRows, waitlistPaymentRows                      int
+	applicationsValid, waitlistValid                       bool
+}
+
+// summarizeFinancialApplicantCoverage reports source-side financial status for
+// application and waitlist rows. It validates payment-reference/email linkage,
+// waitlist totals, and deposit flags; it does not claim target application
+// mappings, which are written by a separate signed import run.
+func summarizeFinancialApplicantCoverage(source billing.LegacyFinancialSource, cutover time.Time, excluded, reviewed map[string]bool) financialApplicantCoverage {
+	checks := billing.ReconcileLegacyFinancialSourceWithReviewedReferences(billing.ExcludeLegacyFinancialPaymentRows(source, excluded), cutover, reviewed)
+	c := financialApplicantCoverage{
+		applicationRows: len(source.Applications), paidApplications: checks.PaidApplications,
+		pendingApplications: checks.PendingApplications, waitlistRows: len(source.Waitlist),
+		waitlistPaymentRows: len(source.WaitlistPayments),
+		applicationsValid:   checks.PaidApplications+checks.PendingApplications == len(source.Applications),
+		waitlistValid:       true,
+	}
+	for reason, count := range checks.Reasons {
+		if count == 0 {
+			continue
+		}
+		if strings.HasPrefix(reason, "application_") || strings.HasPrefix(reason, "paid_application_") || strings.HasPrefix(reason, "pending_application_") {
+			c.applicationsValid = false
+		}
+		if strings.HasPrefix(reason, "waitlist_") {
+			c.waitlistValid = false
+		}
+	}
+	return c
 }
 
 // summarizeFinancialObligationCoverage partitions every student_billing row
@@ -336,6 +377,14 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	if err != nil {
 		return r, ErrSource
 	}
+	applicants := summarizeFinancialApplicantCoverage(source, c.CutoverAt, excluded, reviewed)
+	r.SourceApplicationRows = applicants.applicationRows
+	r.PaidApplicationRows = applicants.paidApplications
+	r.PendingApplicationRows = applicants.pendingApplications
+	r.ApplicationFinancialSourceValid = applicants.applicationsValid
+	r.SourceWaitlistRows = applicants.waitlistRows
+	r.SourceWaitlistPaymentRows = applicants.waitlistPaymentRows
+	r.WaitlistFinancialSourceValid = applicants.waitlistValid
 	coverage, err := summarizeFinancialPaymentCoverage(source, intent, excluded)
 	if err != nil {
 		return r, ErrSource
