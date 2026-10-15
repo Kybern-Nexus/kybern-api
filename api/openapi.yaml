@@ -1691,7 +1691,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/ApplicationProfileInput" }
+            schema: { $ref: "#/components/schemas/ApplicationProfileDraftInput" }
       responses:
         "200":
           description: The draft was saved and missing fields were recalculated.
@@ -6369,6 +6369,18 @@ components:
         cohortId: { $ref: "#/components/schemas/UUID" }
         courseId: { $ref: "#/components/schemas/UUID" }
     ApplicationProfileInput:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, phone, currentRole, learningGoal, experienceLevel, hasLaptop]
+      properties:
+        firstName: { type: string, maxLength: 120 }
+        lastName: { type: string, maxLength: 120 }
+        phone: { type: string, maxLength: 32 }
+        currentRole: { type: string, maxLength: 160 }
+        learningGoal: { type: string, maxLength: 2000, description: Always returned as a string; empty when the applicant did not supply goals. }
+        experienceLevel: { type: string, maxLength: 64 }
+        hasLaptop: { type: [boolean, "null"] }
+    ApplicationProfileDraftInput:
       type: object
       additionalProperties: false
       required: [firstName, lastName, phone, currentRole, experienceLevel, hasLaptop]

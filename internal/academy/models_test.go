@@ -471,6 +471,7 @@ func newPublishedTestCourse(t *testing.T) Course {
 	assignment := newTestInstructorAssignment(t, course.ID, testInstructorAssignment)
 	curriculum := newApprovedCurriculum(t, course, assignment, course.CreatedAt)
 	requireNoError(t, course.Publish(curriculum, curriculum.UpdatedAt.Add(time.Minute)))
+	course.TuitionAmountMinor = 25_000_000
 	course.ApplicationsOpen = true // This shared fixture represents an admission-ready course.
 	return course
 }

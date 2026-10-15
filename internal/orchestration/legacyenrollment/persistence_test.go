@@ -56,7 +56,11 @@ func relationshipFixture(t *testing.T, catalogue academy.LegacyCatalogueGraph) (
 	require(t, err)
 	h := catalogue.Cohort
 	require(t, h.OpenApplications(at))
-	a, err := academy.NewApplication(academy.ApplicationID(uuid.NewString()), h, catalogue.Course, academy.UserID(u.ID), at)
+	// Reconstruct the course's historical admissions state at application time;
+	// importing the catalogue itself must not open new live admissions.
+	courseAtApplication := catalogue.Course
+	courseAtApplication.ApplicationsOpen = true
+	a, err := academy.NewApplication(academy.ApplicationID(uuid.NewString()), h, courseAtApplication, academy.UserID(u.ID), at)
 	require(t, err)
 	p, err := academy.NewApplicationProfile(academy.ApplicationProfileID(uuid.NewString()), a, academy.ApplicationProfileInput{FirstName: "Ada", LastName: "Okafor"}, at)
 	require(t, err)

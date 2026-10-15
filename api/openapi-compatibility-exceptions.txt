@@ -1,2 +1,3 @@
 POST /v1/academy/courses/{courseID}/curricula added the new required `header` request parameter `x-csrf-token`
 POST /v1/identity/invitations/accept the `mustChangePassword` response property const value `true` was removed for the status `200`
+POST /v1/academy/curricula/{versionID}/reviews added the new required `header` request parameter `x-csrf-token`
