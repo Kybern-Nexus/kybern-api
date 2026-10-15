@@ -20,6 +20,12 @@ type PendingApplicationReconciliationReport struct {
 	Decisions                int    `json:"decisions"`
 	ImportedDecisions        int    `json:"imported_decisions"`
 	HeldDecisions            int    `json:"held_decisions"`
+	ApplicationSourceRows    int    `json:"application_source_rows"`
+	ImportedApplications     int    `json:"imported_applications"`
+	HeldApplications         int    `json:"held_applications"`
+	WaitlistSourceRows       int    `json:"waitlist_source_rows"`
+	ImportedWaitlistRows     int    `json:"imported_waitlist_rows"`
+	HeldWaitlistRows         int    `json:"held_waitlist_rows"`
 	ApplicationsCompared     int    `json:"applications_compared"`
 	MatchingApplications     int    `json:"matching_applications"`
 	ConflictingApplications  int    `json:"conflicting_applications"`
@@ -59,9 +65,24 @@ func ReconcilePendingApplications(ctx context.Context, v VerifiedPendingApplicat
 		if _, ok := s.rows[key]; !ok {
 			return r, ErrSource
 		}
+		if d.SourceTable == "cohort_applications" {
+			r.ApplicationSourceRows++
+		} else {
+			r.WaitlistSourceRows++
+		}
 		if d.Disposition == "hold" {
 			r.HeldDecisions++
+			if d.SourceTable == "cohort_applications" {
+				r.HeldApplications++
+			} else {
+				r.HeldWaitlistRows++
+			}
 			continue
+		}
+		if d.SourceTable == "cohort_applications" {
+			r.ImportedApplications++
+		} else {
+			r.ImportedWaitlistRows++
 		}
 		g, _, e := pendingGraph(c, d, s)
 		if e != nil {
@@ -125,6 +146,9 @@ func ReconcilePendingApplications(ctx context.Context, v VerifiedPendingApplicat
 		return r, safeError(ctx, err)
 	}
 	r.TargetCompared = r.ApplicationMappingsMatch && r.ApplicationsCompared == len(graphs) && r.MatchingApplications == len(graphs)
+	if r.ApplicationSourceRows != r.ImportedApplications+r.HeldApplications || r.WaitlistSourceRows != r.ImportedWaitlistRows+r.HeldWaitlistRows {
+		return r, ErrSource
+	}
 	r.Status = "reconciled"
 	return r, nil
 }

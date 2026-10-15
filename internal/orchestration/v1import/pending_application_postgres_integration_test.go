@@ -218,7 +218,7 @@ func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, bin
 	}
 	beforeReconcile := fingerprint(target, allTarget)
 	reconciled, err := ReconcilePendingApplications(ctx, verifiedReview, sourceURL, targetURL)
-	if err != nil || !reconciled.ImportRunVerified || !reconciled.ImportCompleted || !reconciled.SourceSnapshotVerified || reconciled.Decisions != 3 || reconciled.ImportedDecisions != 2 || reconciled.HeldDecisions != 1 || reconciled.ApplicationMappingRows != 4 || !reconciled.ApplicationMappingsMatch || reconciled.ApplicationsCompared != 2 || reconciled.MatchingApplications != 2 || !reconciled.TargetCompared || reconciled.TargetWritten || reconciled.FullMigrationComplete {
+	if err != nil || !reconciled.ImportRunVerified || !reconciled.ImportCompleted || !reconciled.SourceSnapshotVerified || reconciled.Decisions != 3 || reconciled.ImportedDecisions != 2 || reconciled.HeldDecisions != 1 || reconciled.ApplicationSourceRows != 2 || reconciled.ImportedApplications != 1 || reconciled.HeldApplications != 1 || reconciled.WaitlistSourceRows != 1 || reconciled.ImportedWaitlistRows != 1 || reconciled.HeldWaitlistRows != 0 || reconciled.ApplicationMappingRows != 4 || !reconciled.ApplicationMappingsMatch || reconciled.ApplicationsCompared != 2 || reconciled.MatchingApplications != 2 || !reconciled.TargetCompared || reconciled.TargetWritten || reconciled.FullMigrationComplete {
 		t.Fatal("pending reconciliation failed exact target coverage", reconciled, err)
 	}
 	if beforeReconcile != fingerprint(target, allTarget) {
