@@ -467,12 +467,11 @@ func createPublishedWorkflowCourse(t *testing.T, ctx context.Context, pool acade
 	if err != nil {
 		t.Fatalf("OpenCohortApplications(): %v", err)
 	}
-	course, err = service.ChangeCourseAdmissions(ctx, academy.ChangeCourseAdmissionsInput{
-		ActorID: academy.UserID(academyAdminUserID), CourseID: course.ID,
-		ExpectedUpdatedAt: course.UpdatedAt, Open: true,
-	})
-	if err != nil {
-		t.Fatalf("ChangeCourseAdmissions(): %v", err)
+	// Opening the whole cohort also opens its published, priced courses.
+	// Reload because that operation advances the course's concurrency timestamp.
+	course, err = academy.NewPostgreSQLAdministrationStore(pool).FindCourse(ctx, course.ID)
+	if err != nil || !course.ApplicationsOpen {
+		t.Fatalf("reload admission-ready course: %+v, %v", course, err)
 	}
 	return cohort, course
 }

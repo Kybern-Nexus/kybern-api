@@ -204,6 +204,16 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
 	}), migration.State{Version: 55})
+	// Migration 55 deliberately refuses rollback while a published course has
+	// closed admissions. Archive those historical test fixtures first so removing
+	// the flag cannot accidentally reopen them under the older schema.
+	prepareAdmissionsRollback := func() {
+		t.Helper()
+		if _, err := database.Exec(ctx, `UPDATE academy.courses SET status='archived', archived_at=updated_at, status_changed_at=updated_at WHERE status='published' AND NOT applications_open`); err != nil {
+			t.Fatalf("archive closed fixture courses before admissions rollback: %v", err)
+		}
+	}
+	prepareAdmissionsRollback()
 	// Rollback must remove explicit operator assignments as well as the key.
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown, Steps: 11,
@@ -452,6 +462,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 		}
 	}
 	assertAcademyApplyPermission(t, ctx, database, true)
+	prepareAdmissionsRollback()
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionDown, Steps: 11,
 	}), migration.State{Version: 44})
