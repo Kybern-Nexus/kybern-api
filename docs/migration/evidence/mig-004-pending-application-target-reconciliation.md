@@ -1,5 +1,17 @@
 # MIG-004 increment evidence: pending-application target reconciliation
 
+## Per-source-table coverage refinement
+
+The aggregate report now separately counts `cohort_applications` and
+`waitlist` source decisions, with imported and held counts for each. The
+partition is checked to ensure every decision belongs to exactly one source
+table and disposition bucket. A real compiled-CLI PostgreSQL journey asserts
+the mixed case (one imported and one held application, one imported waitlist
+row), while confirming the report remains read-only and does not set full
+reconciliation flags. This supports side-by-side comparison with financial
+source coverage; it does not assert that the separate signed reports share one
+atomic source snapshot.
+
 Added `reconcile-pending-applications REVIEW.json SIGNATURE.base64`, a
 read-only audit for one signed pending-application run. It re-reads and verifies
 the pinned V1 snapshot, requires the exact completed `academy_pending_applications`

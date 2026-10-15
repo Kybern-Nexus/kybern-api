@@ -85,8 +85,13 @@ It verifies every signed imported decision's application and profile mapping,
 checks that the run has no extra application/profile mappings, and compares the
 complete stored application/profile graph with the reviewed source projection.
 Held decisions are counted but are not expected to have target graphs. It
-reports aggregate counts only and fails closed on missing, additional, or
-conflicting target data. It does not modify the source, target, or journal.
+reports aggregate counts separately for `cohort_applications` and `waitlist`,
+partitioning each source population into imported and held decisions. The
+per-table counts sum to the complete signed source decision set; this makes it
+possible to compare the pending-application and financial reports' populations
+without conflating application rows with waitlist rows. It fails closed on
+missing, additional, or conflicting target data. It does not modify the source,
+target, or journal.
 This is target application coverage for that signed run, not full migration
 reconciliation; `financially_reconciled`, `target_written`, and
 `full_migration_complete` remain false.
