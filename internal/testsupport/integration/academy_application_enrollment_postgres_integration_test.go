@@ -74,7 +74,7 @@ func TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL(t *testing.T) {
 		ApplicantID: academy.UserID(workflowApplicantAID), CohortID: cohort.ID, CourseID: course.ID,
 	})
 	if err != nil || draftA.Application.Status != academy.ApplicationStatusDraft ||
-		draftA.NextAction != academy.ApplicationNextActionCompleteForm || len(draftA.MissingFields) != 7 {
+		draftA.NextAction != academy.ApplicationNextActionCompleteForm || len(draftA.MissingFields) != 6 {
 		t.Fatalf("StartOrResumeApplication(A) = %+v, %v", draftA, err)
 	}
 	resumedA, err := service.StartOrResumeApplication(ctx, academy.StartOrResumeApplicationInput{
@@ -87,7 +87,7 @@ func TestAcademySelfServicePaidEnrollmentAgainstPostgreSQL(t *testing.T) {
 		ActorID: academy.UserID(workflowApplicantAID), ApplicationID: draftA.Application.ID,
 		Profile: academy.ApplicationProfileInput{FirstName: "Ada", LastName: "Okafor"},
 	})
-	if err != nil || partialA.Profile.FirstName != "Ada" || len(partialA.MissingFields) != 5 {
+	if err != nil || partialA.Profile.FirstName != "Ada" || len(partialA.MissingFields) != 4 {
 		t.Fatalf("SaveApplicationDraft(A) = %+v, %v", partialA, err)
 	}
 	resumedA, err = service.GetApplicationProgress(ctx, academy.UserID(workflowApplicantAID), course.ID)
@@ -413,7 +413,7 @@ func createPublishedWorkflowCourse(t *testing.T, ctx context.Context, pool acade
 	clock.now = clock.now.Add(time.Minute)
 	course, _, err := service.CreateCourse(ctx, academy.CreateCourseInput{
 		ActorID: academy.UserID(academyAdminUserID), CohortID: cohort.ID,
-		LeadInstructor: academy.UserID(academyLeadUserID), Code: "devops", Name: "DevOps Engineering",
+		LeadInstructor: academy.UserID(academyLeadUserID), Code: "devops", Name: "DevOps Engineering", TuitionAmountMinor: 25_000_000,
 	})
 	if err != nil {
 		t.Fatalf("CreateCourse(): %v", err)
@@ -466,6 +466,12 @@ func createPublishedWorkflowCourse(t *testing.T, ctx context.Context, pool acade
 	cohort, err = service.OpenCohortApplications(ctx, academy.CohortMutationInput{ActorID: academy.UserID(academyAdminUserID), CohortID: cohort.ID})
 	if err != nil {
 		t.Fatalf("OpenCohortApplications(): %v", err)
+	}
+	// Opening the whole cohort also opens its published, priced courses.
+	// Reload because that operation advances the course's concurrency timestamp.
+	course, err = academy.NewPostgreSQLAdministrationStore(pool).FindCourse(ctx, course.ID)
+	if err != nil || !course.ApplicationsOpen {
+		t.Fatalf("reload admission-ready course: %+v, %v", course, err)
 	}
 	return cohort, course
 }

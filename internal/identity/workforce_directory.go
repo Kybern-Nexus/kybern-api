@@ -31,8 +31,8 @@ func NewWorkforceDirectoryService(db database.DBTX) (*WorkforceDirectoryService,
 	return &WorkforceDirectoryService{db: db}, nil
 }
 
-// Lookup is internal: the Gateway calls it only with the subject IDs returned
-// by an authorized Workforce read. No public arbitrary-identity lookup exists.
+// Lookup is internal: callers supply authorized Workforce subjects or the
+// authenticated principal for workspace eligibility. No public arbitrary lookup exists.
 func (s *WorkforceDirectoryService) Lookup(ctx context.Context, ids []UserID) (map[UserID]WorkforceDirectoryIdentity, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrRepositoryUnavailable

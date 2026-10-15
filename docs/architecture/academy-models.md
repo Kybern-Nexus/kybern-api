@@ -63,8 +63,18 @@ terminal. ENR-003 must refuse to open a cohort that has no published course.
 ## Courses and instructor assignments
 
 A `Course` belongs to exactly one cohort. It starts in `draft`, may become
-`published`, and may then become terminal `archived`. A published course can
-accept applications only while its parent cohort is also accepting them.
+`published`, and may then become terminal `archived`. Publication and admissions are separate. A new course starts in draft with
+admissions closed. Publishing an approved curriculum makes the programme public;
+opening applications is an explicit per-course operation. The intake window and
+shared cohort capacity continue to apply. Closing registration preserves the
+publication, curriculum, held payment journeys and enrolled learner access.
+
+Administrators may create and publish courses while the parent cohort is `draft`
+or `accepting_applications` or `applications_closed`. Course setup is locked
+when the cohort enters teaching or a terminal lifecycle state. Both the
+application service and the transaction recheck this rule. Publishing still
+requires an approved curriculum, and public catalogue visibility still requires
+positive tuition and the cohort's current application window.
 
 Every new course requires an active `lead` instructor assignment. The assignment
 records the stable instructor user ID, stable assigning-admin user ID, role,
@@ -83,6 +93,14 @@ A course can be published only with an approved curriculum version belonging to
 that course. Publication cannot be backdated before approval.
 
 ## Curriculum versions, cloning, and review
+
+Private GET `/v1/academy/curricula/{versionID}/reviews` returns paginated,
+immutable decisions and feedback for an exact version, newest first. It uses the
+private curriculum-content read policy: a curriculum manager needs an active
+assignment for that exact course; curriculum reviewers may read non-draft
+versions. Learners and public callers cannot read review history. The response
+is `no-store` and reviews remain available after edits and resubmissions.
+
 
 `CurriculumVersion` is the immutable-publication and review envelope for an
 ordered content snapshot. It belongs to one course, has a positive version
@@ -715,3 +733,37 @@ journal provenance before exposure. Installments remain unsupported here.
 Empty schema down/up is reversible; populated provenance must not be discarded.
 Rollback after imports requires the reviewed pre-import target snapshot. See
 [the detailed contract](../migration/academy-enrollment-persistence.md).
+
+
+### Course admission controls (schema 55)
+
+PUT `/v1/admin/academy/courses/{courseID}/admissions` requires course administration
+and optimistic `expectedUpdatedAt`. Opening a course in a draft/closed intake
+also requires cohort administration and activates its intake gate atomically;
+sibling course flags are unchanged. Cohort-wide opening explicitly enables all
+published courses; cohort-wide closure/start/termination closes all course
+flags. Public catalogues retain published, positively priced courses for
+non-cancelled intakes after registration closes. Apply buttons reflect the
+individual flag and current intake window. Server checks cover draft creation,
+new seat reservations and reservation renewal; existing held payments may finish.
+
+Migration 55 preserves configured admissions for existing published courses in
+accepting intakes; new course publication leaves admissions closed. Downgrade
+refuses to silently reopen a published course with admissions closed. V1 import
+approval requires exact target schema 55: schema-54 review approvals must be
+regenerated, not bypassed. Newly imported programmes require deliberate course
+admission configuration before being opened.
+
+### Course payment options
+
+Course administrators can configure or disable installment terms through PUT /v1/admin/academy/courses/{courseID}/payment-options before teaching begins. Tuition is unchanged. Optimistic timestamps and cohort/course locks serialize changes with application submission. Payment-pending installment applications block changes, including expired holds, until resolved; Billing-owned schedules for enrolled learners are never rewritten. Count includes the initial checkout payment. Remaining due dates follow intervalDays from the later of cohort start or initial payment confirmation.
+
+Learning goals are optional application profile input and are not part of completeness checks. Provided values retain the 2,000-character limit.
+
+### Payment return and missed webhook recovery
+
+GET application payment-return resolves only the caller-owned transaction reference to an application and course; no reference is proof of payment. POST owned application payment-check verifies server-selected Paystack references over the authenticated provider API and enters the same immutable receipt/allocation/outbox processing as a signed success webhook. It creates no charge and preserves amount, currency, provider ID and provider paid-at checks. Processing transactions cannot lead to another checkout. Enrollment activation still requires a valid reservation at provider payment time; late or conflicting admissions need review rather than bypassing capacity.
+
+Enrolled application progress includes accountNextStep from an Identity-owned password-presence projection: password_setup for a first password, sign_in for an existing active credential. No password/hash or third-party account lookup is exposed. The staging recovery utility additionally requires a test-mode key, staging database, exact account/application ownership and explicit --confirm.
+
+The staging diagnostic on 2026-10-14 recovered an existing successful test transaction whose paid_at fell within its original reservation. No duplicate charge or application was created. The ordinary enrollment activation/notification flow completed. Provider API verification uses the same User-Agent and authenticated HTTP transport as initialization.

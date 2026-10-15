@@ -27,6 +27,7 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/identitynotification"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/instructoradmin"
 	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workforceaccess"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/workspaceaccess"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/config"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/logging"
@@ -47,11 +48,13 @@ func main() {
 	slog.SetDefault(logger)
 	platformredis.UseLogger(logger)
 	browserPolicy, err := httpapi.NewBrowserPolicy(httpapi.BrowserPolicyConfig{
-		Environment:    cfg.Environment,
-		SessionCookie:  cfg.SessionCookieName,
-		SecureCookie:   cfg.SessionCookieSecure,
-		SameSite:       cfg.SessionCookieSameSite,
-		TrustedOrigins: cfg.TrustedFrontendOrigins,
+		Environment:       cfg.Environment,
+		SessionCookie:     cfg.SessionCookieName,
+		SecureCookie:      cfg.SessionCookieSecure,
+		SameSite:          cfg.SessionCookieSameSite,
+		TrustedOrigins:    cfg.TrustedFrontendOrigins,
+		AppOrigins:        browserSessionAppOrigins(cfg.Environment),
+		RequireAppSession: true,
 	})
 	if err != nil {
 		logger.Error("browser security policy configuration failed", "error", err)
@@ -147,6 +150,7 @@ func main() {
 		logger.Error("Identity HTTP API startup failed", "error", err)
 		os.Exit(1)
 	}
+	identityAPI.ConfigureWorkspaceAccess(workspaceaccess.New(db))
 	profileService, err := identity.NewAccountProfileService(db)
 	if err != nil {
 		logger.Error("Account profile startup failed", "error", err)
@@ -185,12 +189,19 @@ func main() {
 		os.Exit(1)
 	}
 	var checkoutAPI *enrollmentcheckout.Service
+	var paymentRecovery *billing.PaymentRecoveryService
 	if paystackSecret != "" {
 		provider, providerErr := paystack.NewClient(paystackSecret, paystackConfig, nil)
 		if providerErr != nil {
 			logger.Error("Paystack client startup failed", "error", providerErr)
 			os.Exit(1)
 		}
+		paymentRecovery, err = billing.NewPaymentRecoveryService(db, provider)
+		if err != nil {
+			logger.Error("Payment recovery startup failed", "error", err)
+			os.Exit(1)
+		}
+
 		verifier, err := paystack.NewWebhookVerifier(paystackSecret)
 		if err != nil {
 			logger.Error("Paystack webhook verifier startup failed", "error", err)
@@ -468,6 +479,8 @@ func main() {
 		logger.Error("Applicant access startup failed", "error", err)
 		os.Exit(1)
 	}
+	academyAPI.ConfigurePaymentRecovery(paymentRecovery, identity.NewApplicantAccountEntry(db))
+	academyAPI.ConfigureBrowserCSRFRecovery(authentication)
 	if err := academyAPI.ConfigureApplicantAccess(browserPolicy, applicantAccess, applicantAccessDelivery); err != nil {
 		logger.Error("Applicant access HTTP startup failed", "error", err)
 		os.Exit(1)
@@ -600,4 +613,33 @@ func (port gatewayConsultingAuthorizer) HasPermission(ctx context.Context, userI
 
 func (port gatewayBillingAuthorizer) HasPermission(ctx context.Context, userID billing.UserID, permission string) (bool, error) {
 	return port.authorization.HasPermission(ctx, identity.UserID(userID), permission)
+}
+
+// App origins select separate opaque cookies; they never grant product permissions.
+func browserSessionAppOrigins(environment string) map[string]string {
+	origins := make(map[string]string)
+	for _, app := range []string{"academy", "admin"} {
+		configured := os.Getenv(strings.ToUpper(app) + "_SESSION_ORIGINS")
+		if configured == "" {
+			configured = os.Getenv("IDENTITY_EMAIL_" + strings.ToUpper(app) + "_BASE_URL")
+		}
+		if configured == "" && (environment == "development" || environment == "test") {
+			if app == "academy" {
+				configured = "http://localhost:3000"
+			} else {
+				configured = "http://localhost:3001"
+			}
+		}
+		for _, origin := range strings.Split(configured, ",") {
+			origin = strings.TrimSpace(origin)
+			if origin != "" {
+				if existing, exists := origins[origin]; exists && existing != app {
+					origins[origin] = "ambiguous"
+				} else {
+					origins[origin] = app
+				}
+			}
+		}
+	}
+	return origins
 }

@@ -1041,3 +1041,24 @@ func (service *ApplicationEnrollmentService) storeFailure(operation string, err 
 	}
 	return fmt.Errorf("%w: %s: %w", ErrApplicationEnrollmentUnavailable, operation, err)
 }
+
+// GetApplication returns only the authenticated applicant's own application.
+func (service *ApplicationEnrollmentService) GetApplication(ctx context.Context, actor UserID, id ApplicationID) (Application, error) {
+	if err := service.available(); err != nil {
+		return Application{}, err
+	}
+	if err := validateUserID("actor_id", actor); err != nil {
+		return Application{}, err
+	}
+	if err := validateApplicationID(id); err != nil {
+		return Application{}, err
+	}
+	application, err := service.store.FindApplication(ctx, id)
+	if err != nil {
+		return Application{}, service.storeFailure("find owned application", err)
+	}
+	if application.ApplicantUserID != actor {
+		return Application{}, ErrApplicantOwnershipRequired
+	}
+	return application, nil
+}

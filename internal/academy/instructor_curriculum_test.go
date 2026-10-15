@@ -317,8 +317,8 @@ func TestCurriculumCloneCreatesIndependentDraftForNewCohortCourse(t *testing.T) 
 	if err := targetCourse.Publish(clone, clonedAt.Add(3*time.Minute)); err != nil {
 		t.Fatalf("publish target course: %v", err)
 	}
-	if !targetCourse.AcceptsApplications() {
-		t.Error("course with approved cloned curriculum did not become application-ready")
+	if targetCourse.Status != CourseStatusPublished || targetCourse.AcceptsApplications() {
+		t.Error("publishing the approved clone must leave course admissions closed")
 	}
 }
 

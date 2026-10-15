@@ -90,6 +90,7 @@ type IdentitySecurityTelemetry interface {
 }
 
 type IdentityAPI struct {
+	workspaces        WorkspaceAccessReader
 	profiles          AccountProfileUseCases
 	logger            *slog.Logger
 	policy            *BrowserPolicy
@@ -152,6 +153,10 @@ func (api *IdentityAPI) Register(mux *http.ServeMux) error {
 		mux.Handle("PUT /v1/auth/profile", private(api.sessions.RequireMutation(http.HandlerFunc(api.replaceAccountProfile))))
 		mux.HandleFunc("/v1/auth/profile", methodNotAllowed(http.MethodGet, http.MethodPut))
 	}
+	api.route(mux, "GET /v1/auth/csrf", http.MethodGet, api.sessions.RequireSessionLifecycle(http.HandlerFunc(api.recoverBrowserCSRF)))
+	if api.workspaces != nil {
+		api.route(mux, "GET /v1/auth/workspaces", http.MethodGet, api.sessions.RequireSessionLifecycle(http.HandlerFunc(api.getWorkspaceAccess)))
+	}
 	api.route(mux, "GET /v1/auth/me", http.MethodGet, api.sessions.RequireSessionLifecycle(http.HandlerFunc(api.currentUser)))
 	api.route(mux, "POST /v1/auth/password/first-login", http.MethodPost, api.sessions.RequireSessionLifecycleMutation(http.HandlerFunc(api.changeFirstLoginPassword)))
 	api.route(mux, "POST /v1/auth/password-reset/request", http.MethodPost, http.HandlerFunc(api.requestPasswordReset))
@@ -187,6 +192,10 @@ type loginRequest struct {
 }
 
 func (api *IdentityAPI) login(w http.ResponseWriter, r *http.Request) {
+	if _, err := api.policy.sessionCookieForRequest(r); err != nil {
+		writeBrowserPolicyDenied(w, ErrorCodeOriginDenied)
+		return
+	}
 	var request loginRequest
 	if !decodeIdentityJSON(w, r, &request) {
 		return
@@ -203,7 +212,7 @@ func (api *IdentityAPI) login(w http.ResponseWriter, r *http.Request) {
 		api.writeError(w, r, "login", err)
 		return
 	}
-	if err := api.writeCreatedSession(w, result.Session); err != nil {
+	if err := api.writeCreatedSession(w, r, result.Session); err != nil {
 		_ = api.auth.Logout(r.Context(), result.Session.Secret.Encoded())
 		api.observeSecurity(r, identity.SecurityOperationLogin, identity.SecurityReasonAuthenticated, err)
 		api.writeUnavailable(w, r, "write_login_cookie", err)
@@ -238,7 +247,7 @@ func (api *IdentityAPI) refresh(w http.ResponseWriter, r *http.Request) {
 		api.writeError(w, r, "refresh", err)
 		return
 	}
-	if err := api.writeCreatedSession(w, created); err != nil {
+	if err := api.writeCreatedSession(w, r, created); err != nil {
 		_ = api.auth.Logout(r.Context(), created.Secret.Encoded())
 		api.observeSecurity(r, identity.SecurityOperationSessionRefresh, identity.SecurityReasonSessionRotated, err)
 		api.writeUnavailable(w, r, "write_refresh_cookie", err)
@@ -264,7 +273,7 @@ func (api *IdentityAPI) logout(w http.ResponseWriter, r *http.Request) {
 		api.writeError(w, r, "logout", err)
 		return
 	}
-	if err := api.policy.ClearSessionCookie(w); err != nil {
+	if err := api.policy.ClearSessionCookie(w, r); err != nil {
 		api.observeSecurity(r, identity.SecurityOperationSessionLogout, identity.SecurityReasonSessionRevoked, err)
 		api.writeUnavailable(w, r, "clear_logout_cookie", err)
 		return
@@ -317,7 +326,7 @@ func (api *IdentityAPI) changeFirstLoginPassword(w http.ResponseWriter, r *http.
 		api.writeError(w, r, "change_first_login_password", err)
 		return
 	}
-	if err := api.policy.ClearSessionCookie(w); err != nil {
+	if err := api.policy.ClearSessionCookie(w, r); err != nil {
 		api.observeSecurity(r, identity.SecurityOperationFirstLoginPasswordChange, identity.SecurityReasonPasswordChanged, err, "user_id", principal.UserID)
 		api.writeUnavailable(w, r, "clear_changed_password_cookie", err)
 		return
@@ -608,9 +617,9 @@ func (api *IdentityAPI) revokeInvitation(w http.ResponseWriter, r *http.Request)
 	WriteSuccess(w, http.StatusNoContent, nil)
 }
 
-func (api *IdentityAPI) writeCreatedSession(w http.ResponseWriter, created identity.CreatedSession) error {
+func (api *IdentityAPI) writeCreatedSession(w http.ResponseWriter, r *http.Request, created identity.CreatedSession) error {
 	return api.policy.WriteSessionCookie(
-		w, created.Secret.Encoded(), created.Session.CreatedAt, created.Session.AbsoluteExpiresAt,
+		w, created.Secret.Encoded(), created.Session.CreatedAt, created.Session.AbsoluteExpiresAt, r,
 	)
 }
 
@@ -639,7 +648,7 @@ func (api *IdentityAPI) writeError(w http.ResponseWriter, r *http.Request, opera
 	case errors.Is(err, identity.ErrInvalidCredentials):
 		WriteError(w, http.StatusUnauthorized, APIError{Code: "INVALID_CREDENTIALS", Message: "The email or password is invalid."})
 	case errors.Is(err, identity.ErrInvalidSession), errors.Is(err, identity.ErrSessionReplayDetected):
-		_ = api.policy.ClearSessionCookie(w)
+		_ = api.policy.ClearSessionCookie(w, r)
 		WriteError(w, http.StatusUnauthorized, APIError{Code: ErrorCodeAuthenticationRequired, Message: "Authentication is required."})
 	case errors.Is(err, identity.ErrInvitationForbidden):
 		WriteError(w, http.StatusForbidden, APIError{Code: "INVITATION_FORBIDDEN", Message: "You are not permitted to manage this invitation."})

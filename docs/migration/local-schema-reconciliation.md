@@ -99,3 +99,17 @@ command builds, OpenAPI validation, and the compatibility gate also passed.
 Redis integration was not enabled in that local run; GitHub CI covers Redis.
 The earlier verification limitations above describe the October 9 increment,
 not these October 10 pre-publication checks. No V1 import was executed.
+
+
+## PR 226 compatibility review — 2026-10-15
+
+The curriculum review POST already uses the gateway's browser-mutation guard.
+Its required CSRF header is now documented with the same narrowly scoped
+compatibility exception as curriculum creation; runtime protection is unchanged.
+Application draft input permits omitted learning goals, while the stored profile
+response retains its required string field (empty when omitted). Request and
+response schemas are separate to preserve that existing response guarantee.
+Migration lifecycle checks now include version 55 and its reversible admissions
+column. Enrollment fixtures explicitly price courses and open course admissions;
+historical import fixtures reconstruct admission-time state without opening the
+imported catalogue to new applicants.

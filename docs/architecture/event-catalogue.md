@@ -315,3 +315,7 @@ moderation reason.
   transaction.
 - Failed events use bounded retries and then enter a failed state.
 - Admin may request replay through an audited use case.
+
+`academy.course.admissions_changed.v1` records an actor-attributed open/closed decision for one course. It commits with the course update in the transactional outbox. Intake-wide operations remain recorded as cohort lifecycle events.
+
+- `academy.course.payment_options_changed.v1`: emitted atomically when an administrator changes installment options, recording actor and course/cohort references. Existing payment schedules are unchanged.

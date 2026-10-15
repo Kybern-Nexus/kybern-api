@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -226,7 +227,7 @@ func (service *ApplicantAccessService) Verify(ctx context.Context, secret, csrf 
 	if UserStatus(status) != UserStatusActive || verifiedAt == nil {
 		return ApplicantSessionPrincipal{}, ErrInvalidApplicantSession
 	}
-	if mutation && subtle.ConstantTimeCompare(expectedCSRF, applicantDigest(csrf)) != 1 {
+	if mutation && subtle.ConstantTimeCompare(expectedCSRF, applicantDigest(csrf)) != 1 && !hmac.Equal([]byte(applicantRecoveryCSRF(secret)), []byte(csrf)) {
 		return ApplicantSessionPrincipal{}, ErrInvalidApplicantSession
 	}
 	return ApplicantSessionPrincipal{SessionID: sessionID, UserID: UserID(userID)}, nil
@@ -264,4 +265,16 @@ func validApplicantSecret(value string) bool {
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(value)
 	return err == nil && len(raw) == 32
+}
+
+func applicantRecoveryCSRF(secret string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte("kybern:applicant-csrf-recovery:v1"))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+func (service *ApplicantAccessService) BrowserCSRF(ctx context.Context, secret string) (string, error) {
+	if _, err := service.Verify(ctx, secret, "", false); err != nil {
+		return "", err
+	}
+	return applicantRecoveryCSRF(secret), nil
 }

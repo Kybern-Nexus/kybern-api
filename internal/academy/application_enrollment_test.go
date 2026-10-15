@@ -78,14 +78,14 @@ func TestApplicationDraftAutosavesAndCannotReserveBeforeProfileIsComplete(t *tes
 	started, err := service.StartOrResumeApplication(context.Background(), StartOrResumeApplicationInput{
 		ApplicantID: testApplicantID, CohortID: cohort.ID, CourseID: course.ID,
 	})
-	if err != nil || started.NextAction != ApplicationNextActionCompleteForm || len(started.MissingFields) != 7 {
+	if err != nil || started.NextAction != ApplicationNextActionCompleteForm || len(started.MissingFields) != 6 {
 		t.Fatalf("StartOrResumeApplication() = %+v, %v", started, err)
 	}
 	partial, err := service.SaveApplicationDraft(context.Background(), SaveApplicationDraftInput{
 		ActorID: testApplicantID, ApplicationID: started.Application.ID,
 		Profile: ApplicationProfileInput{FirstName: "Ada", LastName: "Okafor"},
 	})
-	if err != nil || partial.Profile.FirstName != "Ada" || len(partial.MissingFields) != 5 ||
+	if err != nil || partial.Profile.FirstName != "Ada" || len(partial.MissingFields) != 4 ||
 		store.submitApplicationCalls != 0 {
 		t.Fatalf("SaveApplicationDraft() = %+v, %v", partial, err)
 	}

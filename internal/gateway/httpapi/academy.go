@@ -58,6 +58,10 @@ type CurriculumContentUseCases interface {
 	GetPublishedCourseContent(context.Context, academy.UserID, academy.CourseID) (academy.CurriculumContentResult, error)
 }
 
+type CurriculumReviewReadUseCases interface {
+	ListVersionReviews(context.Context, academy.UserID, academy.CurriculumVersionID, int, int) (academy.CurriculumReviewPage, error)
+}
+
 type ClassSessionUseCases interface {
 	Create(context.Context, academy.CreateClassSessionInput) (academy.ClassSessionResult, error)
 	Get(context.Context, academy.UserID, academy.ClassSessionID) (academy.ClassSessionResult, error)
@@ -174,6 +178,15 @@ type ReportingUseCases interface {
 }
 
 type AcademyAPI struct {
+	paymentRecovery interface {
+		CheckEnrollment(context.Context, billing.UserID, billing.SubjectID) (string, error)
+	}
+	applicantEntry interface {
+		HasPassword(context.Context, identity.UserID) (bool, error)
+	}
+	browserCSRFFetcher interface {
+		BrowserCSRF(context.Context, string) (identity.CSRFSecret, error)
+	}
 	instructors     *instructoradmin.Service
 	qaFixtures      AcademyQAFixtureUseCases
 	workspace       AcademyWorkspaceUseCases
@@ -328,8 +341,11 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	api.route(mux, "POST /v1/academy/courses/{courseID}/curricula", http.MethodPost, http.HandlerFunc(api.createCurriculum), true)
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/submit", http.MethodPost, http.HandlerFunc(api.submitCurriculum), true)
 	api.route(mux, "POST /v1/academy/curricula/{versionID}/reviews", http.MethodPost, http.HandlerFunc(api.reviewCurriculum), true)
+	api.route(mux, "PUT /v1/admin/academy/courses/{courseID}/payment-options", http.MethodPut, http.HandlerFunc(api.changeCoursePaymentOptions), true)
+	api.route(mux, "PUT /v1/admin/academy/courses/{courseID}/admissions", http.MethodPut, http.HandlerFunc(api.changeCourseAdmissions), true)
 	api.route(mux, "POST /v1/academy/courses/{courseID}/publish", http.MethodPost, http.HandlerFunc(api.publishCourse), true)
 	if api.curriculum != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/curricula/{versionID}/reviews", http.HandlerFunc(api.listCurriculumReviews), false)
 		api.curriculumRoute(mux, "GET /v1/academy/curricula/{versionID}/content", http.HandlerFunc(api.getCurriculumContent), false)
 		api.curriculumRoute(mux, "PUT /v1/academy/curricula/{versionID}/content", http.HandlerFunc(api.replaceCurriculumContent), true)
 		api.curriculumRoute(mux, "GET /v1/academy/courses/{courseID}/curriculum", http.HandlerFunc(api.getPublishedCurriculum), false)
@@ -431,6 +447,8 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.curriculumRoute(mux, "GET /v1/admin/academy/reports/enrollments/{enrollmentID}", http.HandlerFunc(api.academyEnrollmentReport), false)
 	}
 	api.applicationRoute(mux, "POST /v1/academy/applications/start", http.HandlerFunc(api.startApplication), true)
+	api.applicationRoute(mux, "GET /v1/academy/applications/payment-return", http.HandlerFunc(api.applicationPaymentReturn), false)
+	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/payment-check", http.HandlerFunc(api.checkApplicationPayment), true)
 	api.applicationRoute(mux, "GET /v1/academy/applications/progress", http.HandlerFunc(api.applicationProgress), false)
 	api.applicationRoute(mux, "PUT /v1/academy/applications/{applicationID}/draft", http.HandlerFunc(api.saveDraft), true)
 	api.applicationRoute(mux, "POST /v1/academy/applications/{applicationID}/submit", http.HandlerFunc(api.submitApplication), true)
@@ -443,6 +461,8 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.applicationRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/billing", http.HandlerFunc(api.getEnrollmentBilling), false)
 	}
 	if api.access != nil && api.policy != nil {
+		api.applicantAccessRoute(mux, "GET /v1/academy/application-access/csrf", api.recoverApplicationCSRF)
+		mux.HandleFunc("/v1/academy/application-access/csrf", methodNotAllowed(http.MethodGet))
 		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/request", api.requestApplicationAccess)
 		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/confirm", api.confirmApplicationAccess)
 		api.applicantAccessRoute(mux, "POST /v1/academy/application-access/logout", api.logoutApplicationAccess)
@@ -456,7 +476,6 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		"/v1/academy/cohorts/{cohortID}/open-applications",
 		"/v1/academy/courses/{courseID}/curricula",
 		"/v1/academy/curricula/{versionID}/submit",
-		"/v1/academy/curricula/{versionID}/reviews",
 		"/v1/academy/courses/{courseID}/publish",
 		"/v1/academy/applications/start",
 		"/v1/academy/applications/{applicationID}/submit",
@@ -470,6 +489,7 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	} {
 		mux.HandleFunc(path, methodNotAllowed(http.MethodPost))
 	}
+	mux.HandleFunc("/v1/academy/curricula/{versionID}/reviews", methodNotAllowed(http.MethodGet, http.MethodPost))
 	mux.HandleFunc("/v1/academy/applications/progress", methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("/v1/academy/applications/{applicationID}/draft", methodNotAllowed(http.MethodPut))
 	mux.HandleFunc("/v1/academy/enrollments/me", methodNotAllowed(http.MethodGet))
@@ -686,7 +706,7 @@ func (api *AcademyAPI) confirmApplicationAccess(w http.ResponseWriter, r *http.R
 		api.writeError(w, r, "confirm_applicant_access", err)
 		return
 	}
-	if err := api.policy.WriteApplicantSessionCookie(w, created.Secret, created.CreatedAt, created.ExpiresAt); err != nil {
+	if err := api.policy.WriteApplicantSessionCookie(w, created.Secret, created.CreatedAt, created.ExpiresAt, r); err != nil {
 		api.writeError(w, r, "write_applicant_cookie", err)
 		return
 	}
@@ -712,7 +732,7 @@ func (api *AcademyAPI) logoutApplicationAccess(w http.ResponseWriter, r *http.Re
 		api.writeError(w, r, "revoke_applicant_session", err)
 		return
 	}
-	if err := api.policy.ClearApplicantSessionCookie(w); err != nil {
+	if err := api.policy.ClearApplicantSessionCookie(w, r); err != nil {
 		api.writeError(w, r, "clear_applicant_cookie", err)
 		return
 	}
@@ -1211,6 +1231,32 @@ type reviewCurriculumRequest struct {
 	Feedback string `json:"feedback,omitempty"`
 }
 
+func (api *AcademyAPI) listCurriculumReviews(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principalUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePage(w, r)
+	if !ok {
+		return
+	}
+	reader, ok := api.curriculum.(CurriculumReviewReadUseCases)
+	if !ok {
+		api.writeError(w, r, "list_curriculum_reviews", academy.ErrCurriculumContentUnavailable)
+		return
+	}
+	page, err := reader.ListVersionReviews(r.Context(), actor, academy.CurriculumVersionID(r.PathValue("versionID")), limit, offset)
+	if err != nil {
+		api.writeError(w, r, "list_curriculum_reviews", err)
+		return
+	}
+	items := make([]map[string]any, 0, len(page.Items))
+	for _, review := range page.Items {
+		items = append(items, reviewResponse(review))
+	}
+	WriteSuccessWithMeta(w, http.StatusOK, items, pageMeta(page.Total, page.Limit, page.Offset))
+}
+
 func (api *AcademyAPI) reviewCurriculum(w http.ResponseWriter, r *http.Request) {
 	actor, ok := principalUser(w, r)
 	if !ok {
@@ -1295,7 +1341,20 @@ func (api *AcademyAPI) applicationProgress(w http.ResponseWriter, r *http.Reques
 		api.writeError(w, r, "application_progress", err)
 		return
 	}
-	WriteSuccess(w, http.StatusOK, progressResponse(result))
+	response := progressResponse(result)
+	if api.applicantEntry != nil && result.NextAction == academy.ApplicationNextActionEnrolled {
+		hasPassword, err := api.applicantEntry.HasPassword(r.Context(), identity.UserID(actor))
+		if err != nil {
+			api.writeError(w, r, "applicant_account_entry", identity.ErrApplicantAccessUnavailable)
+			return
+		}
+		if hasPassword {
+			response["accountNextStep"] = "sign_in"
+		} else {
+			response["accountNextStep"] = "password_setup"
+		}
+	}
+	WriteSuccess(w, http.StatusOK, response)
 }
 
 type profileRequest struct {
@@ -2391,6 +2450,8 @@ func writeValidation(w http.ResponseWriter) {
 
 func (api *AcademyAPI) writeError(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	switch {
+	case errors.Is(err, academy.ErrCoursePaymentOptionsLocked):
+		WriteError(w, http.StatusConflict, APIError{Code: "COURSE_PAYMENT_OPTIONS_LOCKED", Message: "Installment settings cannot change while applicants have pending installment payments. Existing plans are preserved."})
 	case errors.Is(err, academy.ErrInvalidModel), errors.Is(err, identity.ErrInvalidModel):
 		writeValidation(w)
 	case errors.Is(err, identity.ErrInvalidEmailVerification):
@@ -2421,7 +2482,7 @@ func courseResponse(value academy.Course) map[string]any {
 	if value.InstallmentTerms.Enabled {
 		terms = map[string]any{"initialAmountMinor": value.InstallmentTerms.InitialAmountMinor, "count": value.InstallmentTerms.Count, "intervalDays": value.InstallmentTerms.IntervalDays, "graceDays": value.InstallmentTerms.GraceDays}
 	}
-	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "leadInstructorAssignmentId": value.LeadInstructorAssignmentID, "code": value.Code, "name": value.Name, "description": value.Description, "tuitionAmountMinor": value.TuitionAmountMinor, "currency": billing.CurrencyNGN, "installmentTerms": terms, "status": value.Status, "publishedCurriculumVersionId": value.PublishedCurriculumVersionID, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
+	return map[string]any{"id": value.ID, "cohortId": value.CohortID, "leadInstructorAssignmentId": value.LeadInstructorAssignmentID, "code": value.Code, "name": value.Name, "description": value.Description, "tuitionAmountMinor": value.TuitionAmountMinor, "currency": billing.CurrencyNGN, "installmentTerms": terms, "status": value.Status, "applicationsOpen": value.ApplicationsOpen, "publishedCurriculumVersionId": value.PublishedCurriculumVersionID, "createdAt": value.CreatedAt, "updatedAt": value.UpdatedAt}
 }
 
 func enrollmentBillingResponse(value enrollmentbilling.Summary) map[string]any {

@@ -541,9 +541,9 @@ func (service *AuthenticationService) VerifySession(
 	}, nil
 }
 
-// VerifyBrowserMutation verifies both the durable session and its independent
-// synchronizer token. The CSRF digest remains owned by Identity and is never
-// exposed through the Gateway principal or an API response.
+// VerifyBrowserMutation verifies the durable session and either its login
+// synchronizer token or its domain-separated recovery token. Durable digests
+// remain owned by Identity and are never exposed through API responses.
 func (service *AuthenticationService) VerifyBrowserMutation(
 	ctx context.Context,
 	rawSessionSecret string,
@@ -560,13 +560,12 @@ func (service *AuthenticationService) VerifyBrowserMutation(
 	if err != nil {
 		return AuthenticatedPrincipal{}, ErrInvalidSession
 	}
-	session, err := service.store.VerifyBrowserMutation(
-		ctx,
-		sessionSecret,
-		csrfSecret,
-		service.clock.Now().UTC(),
-		service.config.MinimumActivityUpdateInterval,
-	)
+	var session Session
+	if matchesRecoveryCSRF(sessionSecret, csrfSecret) {
+		session, err = service.store.VerifySession(ctx, sessionSecret, service.clock.Now().UTC(), service.config.MinimumActivityUpdateInterval)
+	} else {
+		session, err = service.store.VerifyBrowserMutation(ctx, sessionSecret, csrfSecret, service.clock.Now().UTC(), service.config.MinimumActivityUpdateInterval)
+	}
 	if errors.Is(err, ErrInvalidCSRF) {
 		return AuthenticatedPrincipal{}, ErrInvalidCSRF
 	}

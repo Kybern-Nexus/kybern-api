@@ -51,6 +51,7 @@ func (status CourseStatus) valid() bool {
 }
 
 type Course struct {
+	ApplicationsOpen             bool
 	ID                           CourseID
 	CohortID                     CohortID
 	LeadInstructorAssignmentID   CourseInstructorAssignmentID
@@ -115,6 +116,9 @@ func NewCourse(params NewCourseParams) (Course, error) {
 }
 
 func (course Course) Validate() error {
+	if course.ApplicationsOpen && (course.Status != CourseStatusPublished || course.TuitionAmountMinor <= 0) {
+		return invalidField("applications_open", "requires a published, priced course")
+	}
 	if err := validateCourseID(course.ID); err != nil {
 		return err
 	}
@@ -234,6 +238,7 @@ func (course *Course) transition(
 	}
 	if next == CourseStatusArchived {
 		candidate.ArchivedAt = &at
+		candidate.ApplicationsOpen = false
 	}
 	if err := candidate.Validate(); err != nil {
 		return err
@@ -243,5 +248,5 @@ func (course *Course) transition(
 }
 
 func (course Course) AcceptsApplications() bool {
-	return course.Status == CourseStatusPublished
+	return course.Status == CourseStatusPublished && course.ApplicationsOpen && course.TuitionAmountMinor > 0
 }
