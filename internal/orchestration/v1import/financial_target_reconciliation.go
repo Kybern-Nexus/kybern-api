@@ -11,13 +11,15 @@ import (
 	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"github.com/Kybern-Nexus/kybern-api/internal/billing"
 	"github.com/Kybern-Nexus/kybern-api/internal/identity"
+	"github.com/Kybern-Nexus/kybern-api/internal/orchestration/legacyenrollment"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/migration"
 )
 
 // FinancialTargetReconciliationReport compares the signed financial proposal
-// with the immutable Billing graphs written by its completed import run. Counts
-// are aggregate-only; this scoped report is not full financial reconciliation.
+// with the Billing graphs and linked Academy graphs written by its completed
+// import run. Counts are aggregate-only; this scoped report is not full
+// financial reconciliation.
 type FinancialTargetReconciliationReport struct {
 	RunID                               string `json:"run_id"`
 	Status                              string `json:"status"`
@@ -88,6 +90,11 @@ type FinancialTargetReconciliationReport struct {
 	MatchingPaymentGraphs               int    `json:"matching_payment_graphs"`
 	MissingPaymentGraphs                int    `json:"missing_payment_graphs"`
 	ConflictingPaymentGraphs            int    `json:"conflicting_payment_graphs"`
+	AcademyGraphsCompared               int    `json:"academy_graphs_compared"`
+	MatchingAcademyGraphs               int    `json:"matching_academy_graphs"`
+	MissingAcademyGraphs                int    `json:"missing_academy_graphs"`
+	ConflictingAcademyGraphs            int    `json:"conflicting_academy_graphs"`
+	AcademyTargetCompared               bool   `json:"academy_target_compared"`
 	PaymentsCompared                    int    `json:"payments_compared"`
 	MatchingPayments                    int    `json:"matching_payments"`
 	MissingPayments                     int    `json:"missing_payments"`
@@ -547,6 +554,31 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 				return ErrConfig
 			}
 			g.Financial = projected
+			var academyPresent, academyMatches bool
+			if g.Installments == nil {
+				proof, proofErr := legacyenrollment.Settlement(g.Enrollment, g.Financial.Payment)
+				if proofErr != nil {
+					return ErrConfig
+				}
+				academyPresent, academyMatches, err = academy.InspectLegacyEnrollmentGraph(ctx, tx, g.Enrollment, proof)
+			} else {
+				proof, proofErr := legacyenrollment.InstallmentProof(*g.Installments, *g.Financial.Installments)
+				if proofErr != nil {
+					return ErrConfig
+				}
+				academyPresent, academyMatches, err = academy.InspectLegacyInstallmentEnrollment(ctx, tx, *g.Installments, proof)
+			}
+			if err != nil {
+				return ErrUnavailable
+			}
+			r.AcademyGraphsCompared++
+			if !academyPresent {
+				r.MissingAcademyGraphs++
+			} else if !academyMatches {
+				r.ConflictingAcademyGraphs++
+			} else {
+				r.MatchingAcademyGraphs++
+			}
 			var present, matches bool
 			if g.Financial.Installments == nil {
 				present, matches, err = billing.InspectLegacyPaymentGraph(ctx, tx, g.Financial.Payment)
@@ -613,11 +645,15 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	r.PaymentSourceCoverageValid = r.PaymentSourceCoverageValid && r.RowsComparedWithTarget == r.RowsProposedForImport
 	r.TargetAmountCoverageValid = r.VerifiedTargetAmountMinor == r.ProposedImportAmountMinor && r.ConflictingPaymentGraphs == 0 && r.MissingPaymentGraphs == 0
 	r.TargetObligationCoverageValid = r.BillingSourceCoverageValid && r.VerifiedTargetObligationAmountMinor == r.ProposedObligationAmountMinor && r.ConflictingPaymentGraphs == 0 && r.MissingPaymentGraphs == 0
-	if r.MatchingPaymentGraphs == r.ProposedPayments && r.MissingPaymentGraphs == 0 && r.ConflictingPaymentGraphs == 0 {
+	r.AcademyTargetCompared = r.AcademyGraphsCompared == r.ProposedPayments && r.MatchingAcademyGraphs == r.ProposedPayments && r.MissingAcademyGraphs == 0 && r.ConflictingAcademyGraphs == 0
+	if r.MatchingPaymentGraphs == r.ProposedPayments && r.MissingPaymentGraphs == 0 && r.ConflictingPaymentGraphs == 0 && r.AcademyTargetCompared {
 		r.Status = "billing_target_graphs_match"
 		r.TargetCompared = true
 	} else {
 		r.Status = "billing_target_discrepancies"
+		if r.MissingPaymentGraphs == 0 && r.ConflictingPaymentGraphs == 0 && !r.AcademyTargetCompared {
+			r.Status = "academy_target_discrepancies"
+		}
 	}
 	r.RowsNotComparedWithTarget = r.SourcePaymentRows - r.RowsComparedWithTarget
 	// This report covers only signed, proposed Academy/Billing graphs. External

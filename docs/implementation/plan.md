@@ -326,13 +326,23 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-12): current MIG-004 work starts from merged PR #220 at main head `cf60785`. Canonical migrations 41–44 are unchanged; subsequent operational changes reach schema 50. The exact rehearsal/apply-approval target is 50, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #229 at main head `06f8d76`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Report pending-application target coverage by source table**.
+Current increment: **Reconcile linked paid Academy and Billing graphs**.
+The financial target report now also inspects the imported application, profile,
+enrollment and settlement proof for full-payment and installment imports in the
+same read-only target transaction. Combined target success requires both domains
+to match; Academy drift remains visible even when Billing amounts still match.
+MIG-004 remains In Progress pending full financial evidence and reconciliation.
+See [operator contract](../migration/financial-target-reconciliation.md) and
+[verification evidence](../migration/evidence/mig-004-academy-financial-target-graphs.md).
+
+Previous increment: **Report pending-application target coverage by source table**
+(PR #229, merged as `06f8d76`; backend, migrations and integration CI passed).
 The read-only reconciliation now partitions `cohort_applications` and
 `waitlist` separately into imported and held decisions. This allows operators
 to compare each population with the financial source report without conflating

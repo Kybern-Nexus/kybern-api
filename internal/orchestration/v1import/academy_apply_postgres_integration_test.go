@@ -253,8 +253,31 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	if reconciliation.SourceApplicationRows != reconciliation.PaidApplicationRows+reconciliation.PendingApplicationRows || !reconciliation.ApplicationFinancialSourceValid || !reconciliation.WaitlistFinancialSourceValid {
 		t.Fatalf("application or waitlist source financial checks were not reported: %+v", reconciliation)
 	}
-	if reconciliation.SourceApplicationRows != reconciliation.PaidApplicationRows+reconciliation.PendingApplicationRows || !reconciliation.ApplicationFinancialSourceValid || !reconciliation.WaitlistFinancialSourceValid {
-		t.Fatalf("application or waitlist source financial checks were not reported: %+v", reconciliation)
+	if reconciliation.AcademyGraphsCompared != 1 || reconciliation.MatchingAcademyGraphs != 1 || reconciliation.MissingAcademyGraphs != 0 || reconciliation.ConflictingAcademyGraphs != 0 || !reconciliation.AcademyTargetCompared {
+		t.Fatalf("paid Academy graph was not compared: %+v", reconciliation)
+	}
+	// Billing can still match when the linked learner profile has changed.
+	// The combined target flag must expose that Academy discrepancy without
+	// modifying the edited profile or certifying overall reconciliation.
+	applicationID := financialEntityID(v.config.Config, "application", "students", v.config.Students[0].SourceStudentID)
+	var originalGoal *string
+	if err := target.QueryRow(ctx, `SELECT learning_goal FROM academy.application_profiles WHERE application_id=$1::uuid`, applicationID).Scan(&originalGoal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := target.Exec(ctx, `UPDATE academy.application_profiles SET learning_goal=CASE WHEN learning_goal='Reconciliation drift fixture' THEN 'Different reconciliation drift' ELSE 'Reconciliation drift fixture' END WHERE application_id=$1::uuid`, applicationID); err != nil {
+		t.Fatal(err)
+	}
+	academyDriftFingerprint := fingerprint()
+	command = exec.CommandContext(ctx, binary, args...)
+	command.Env = env
+	out.Reset()
+	diagnostics.Reset()
+	command.Stdout, command.Stderr = &out, &diagnostics
+	if err := command.Run(); err != nil || json.Unmarshal(out.Bytes(), &reconciliation) != nil || fingerprint() != academyDriftFingerprint || sourceFingerprint() != sourceBefore || reconciliation.Status != "academy_target_discrepancies" || reconciliation.TargetCompared || reconciliation.AcademyTargetCompared || reconciliation.AcademyGraphsCompared != 1 || reconciliation.ConflictingAcademyGraphs != 1 || reconciliation.MatchingAcademyGraphs != 0 || reconciliation.MatchingPaymentGraphs != 1 || !reconciliation.TargetAmountCoverageValid || reconciliation.TargetWritten || reconciliation.FinanciallyReconciled {
+		t.Fatalf("paid Academy drift was not reported read-only: err=%v output=%s diagnostics=%s", err, out.String(), diagnostics.String())
+	}
+	if _, err := target.Exec(ctx, `UPDATE academy.application_profiles SET learning_goal=$2 WHERE application_id=$1::uuid`, applicationID, originalGoal); err != nil {
+		t.Fatal(err)
 	}
 	// Exact inspection must surface an extra target transaction without
 	// repairing it or exposing any external reference.
