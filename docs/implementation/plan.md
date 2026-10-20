@@ -326,13 +326,24 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #232 at main head `e069026`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #233 at main head `98dc962`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Reconcile reviewed fee and net amounts**.
+Current increment: **Reject approvals expiring during target reconciliation**.
+The financial target report revalidates the full signed approval chain and
+command context after database inspection, before publishing final target
+coverage flags. A real signed-approval/compiled-CLI regression holds target
+inspection across approval expiry and requires a blocked nonzero result with
+unchanged source/target fingerprints. This regression reproduced success on the
+old code and fails closed after the fix. MIG-004 stays In Progress. See
+[operator contract](../migration/financial-target-reconciliation.md) and
+[verification evidence](../migration/evidence/mig-004-reconciliation-expiry.md).
+
+Previous increment: **Reconcile reviewed fee and net amounts**
+(PR #233, merged as `98dc962`; all CI passed).
 The existing read-only target report now partitions selected evidence fees and
 gross-minus-fee amounts into plan-held, student-write-held and proposed buckets.
 It totals only exact-matching target graphs and reports separate source fee

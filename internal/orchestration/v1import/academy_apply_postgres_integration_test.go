@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary string, env, paths []string, key ed25519.PrivateKey, source, target *database.Pool) {
+func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary string, env, paths []string, key ed25519.PrivateKey, source, target *database.Pool, expiry ...bool) {
 	t.Helper()
 	ctx := t.Context()
 	// Only the isolated destination is writable; the V1 connection remains
@@ -158,6 +158,21 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	run(false, false)
 	execSQL(`UPDATE academy.courses SET tuition_amount_minor=$2 WHERE id=$1::uuid`, v.enrollment.config.Students[0].CourseID, tuition)
 	execSQL(`UPDATE academy.cohorts SET capacity=$2 WHERE id=$1::uuid`, v.enrollment.config.Students[0].CohortID, capacity)
+	expiryMode := len(expiry) > 0 && expiry[0]
+	if expiryMode {
+		// Sign a genuinely short-lived approval before the first committed
+		// import. Its exact digest, not a modified verified struct, is journaled.
+		a.ExpiresAt = time.Now().UTC().Add(8 * time.Second)
+		raw, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, content := range [][]byte{raw, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(key, raw)))} {
+			if err := os.WriteFile(approval[i], content, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	started := time.Now()
 	// Two independent operator processes compete for the same run. Table/run
 	// locks permit one commit and one verified replay, never duplicate receipts.
@@ -226,6 +241,10 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	before, sourceBefore := fingerprint(), sourceFingerprint()
 	args := append([]string{"reconcile-financial-target"}, approval...)
 	args = append(args, paths...)
+	if expiryMode {
+		testFinancialReconciliationExpiryCLI(t, binary, args, env, a.ExpiresAt, source, target, sourceFingerprint, fingerprint)
+		return
+	}
 	command := exec.CommandContext(ctx, binary, args...)
 	command.Env = env
 	var out, diagnostics bytes.Buffer
