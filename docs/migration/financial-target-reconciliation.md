@@ -26,7 +26,15 @@ An additional mapping from an unreviewed source row fails closed even if every
 expected payment graph still matches. The report includes expected and observed
 aggregate mapping counts; it never adopts, deletes, or repairs mappings.
 
-Source and target are read-only repeatable-read transactions. The report gives
+Financial and enrollment extraction share one source read-only repeatable-read
+transaction, so both signed hashes describe the same database snapshot. A
+concurrent V1 commit after that snapshot is established cannot make the report
+combine old financial values with newer enrollment values. Changes already
+visible when the snapshot begins still fail the signed hash checks. Operators
+must continue using a frozen, reviewed V1 copy for cutover; snapshot consistency
+does not freeze production or certify its current state.
+
+The target uses its own read-only repeatable-read transaction. The report gives
 aggregate matching, missing and conflicting graph/entity counts for payments,
 transactions, allocations, receipts, installment plans and installments. A
 conflict is conservatively counted for every entity in the affected graph; the

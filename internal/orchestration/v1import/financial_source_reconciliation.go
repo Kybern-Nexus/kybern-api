@@ -49,7 +49,8 @@ func inspectFinancialSource(ctx context.Context, sourceURL string, cutover time.
 	return readFinancialSource(ctx, tx, name, cutover, visit)
 }
 
-// Share the pinned read-only snapshot with enrollment extraction during apply.
+// Share the pinned read-only snapshot with enrollment extraction during apply
+// and target reconciliation.
 func readFinancialSource(ctx context.Context, tx pgx.Tx, name string, cutover time.Time, visit func(billing.LegacyFinancialSource)) (FinancialSourceReport, error) {
 	if _, e := tx.Exec(ctx, `SET LOCAL TIME ZONE 'UTC'; SET LOCAL statement_timeout='10s'`); e != nil {
 		return FinancialSourceReport{}, ErrSource
