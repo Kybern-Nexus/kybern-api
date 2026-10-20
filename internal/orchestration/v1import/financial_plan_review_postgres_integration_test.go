@@ -396,7 +396,10 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	// Finally, a real same-payment alias must be absent from the signed evidence,
 	// allocations and receipts while the canonical payment still traverses the
 	// complete read-only plan and write-intent projection path.
-	if _, e := sp.Exec(ctx, `INSERT INTO public.payment_history(id,student_id,amount_paid,gateway,reference_id,created_at) VALUES('2',$1,10000,'paystack','private-payment-ref',$2)`, c.Students[0].SourceID, created.Format(time.RFC3339Nano)); e != nil {
+	// V1 enforces uniqueness within each ledger. Its supported duplicate case
+	// spans waitlist and student histories after a payer transitions to a course.
+	aliasPayment := uuid.NewString()
+	if _, e := sp.Exec(ctx, `INSERT INTO public.waitlist_transactions(id,waitlist_id,amount,reference,created_at) VALUES($1,$2,10000,'private-payment-ref',$3)`, aliasPayment, wait, created.Format(time.RFC3339Nano)); e != nil {
 		t.Fatal(e)
 	}
 	refresh()
@@ -412,7 +415,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	plan.ReviewedAt = time.Now().UTC().Add(-time.Second)
 	refHash := sha256.Sum256([]byte("private-payment-ref"))
 	canonical := FinancialReferenceSourceRow{SourceTable: "payment_history", SourceID: "1", EvidenceRef: "finance/duplicate-review"}
-	alias := FinancialReferenceSourceRow{SourceTable: "payment_history", SourceID: "2", EvidenceRef: "finance/duplicate-review"}
+	alias := FinancialReferenceSourceRow{SourceTable: "waitlist_transactions", SourceID: aliasPayment, EvidenceRef: "finance/duplicate-review"}
 	aliasReference := FinancialReferenceReview{Config: referenceConfig, ReviewedAt: referenceAt, Groups: []FinancialReferenceGroupDecision{{
 		ReferenceSHA256: hex.EncodeToString(refHash[:]), Disposition: "same_payment", Canonical: &canonical,
 		Members: []FinancialReferenceSourceRow{canonical, alias}, EvidenceRef: "finance/duplicate-review",
@@ -427,7 +430,8 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	evidence.Rows[0].FeeRecordRef = "fee-row/17"
 	evidence.Rows[1].EvidenceSHA256 = sha([]byte("restricted-waitlist-provider-export"))
 	evidence.Rows[1].EvidenceRecordRef = "waitlist-row/9"
-	evidence.Rows[1].FeeEvidenceSHA256 = sha([]byte("restricted-waitlist-fee-record"))
+	// One provider original can carry both payment and fee records.
+	evidence.Rows[1].FeeEvidenceSHA256 = evidence.Rows[1].EvidenceSHA256
 	evidence.Rows[1].FeeRecordRef = "waitlist-fee-row/9"
 	evidence.ReferenceReview = base64.StdEncoding.EncodeToString(aliasReferenceRaw)
 	evidence.ReferenceSignature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, aliasReferenceRaw))
@@ -473,6 +477,7 @@ func testFinancialPlanCLI(t *testing.T, c FinancialTuitionReview, created time.T
 	if !artifactReport.SelectedEvidenceArtifactsBound || artifactReport.SourceEvidenceBindings != 2 || artifactReport.FeeEvidenceBindings != 2 || artifactReport.ExternalAuthenticityVerified {
 		t.Fatalf("artifact binding report is incomplete or overclaims authenticity: %+v", artifactReport)
 	}
+	testFinancialArtifactIntegrityCLI(t, binary, env, paths, fingerprint, sp, tp, c.Students[0].SourceID)
 	tuitionRaw, _ := os.ReadFile(paths[5])
 	tuitionSignatureText, _ := os.ReadFile(paths[6])
 	tuitionSignature, _ := base64.StdEncoding.DecodeString(string(tuitionSignatureText))

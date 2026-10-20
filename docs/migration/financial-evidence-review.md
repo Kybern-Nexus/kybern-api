@@ -157,11 +157,16 @@ manual approval records, their hashes, or record locators to a public repository
 or issue. The hashes and locators belong in the restricted signed evidence
 bundle only.
 
-The preflight does not retrieve or parse the referenced artifacts, call Paystack,
-validate provider signatures, or independently establish manual approver
-authority. The finance reviewer must verify the restricted artifact bytes and
+The `validate-financial-evidence` preflight does not retrieve or parse the
+referenced artifacts, call Paystack, validate provider signatures, or
+independently establish manual approver authority. The finance reviewer must
+verify the restricted artifact bytes and
 record locator before signing. This is immutable provenance binding, not proof
 of real-world origin, so `external_authenticity_verified` remains false.
+
+Use [original artifact integrity verification](financial-artifact-integrity.md)
+to check that a private local bundle's actual bytes match these signed hashes.
+That separate command preserves the same external-authenticity limitation.
 
 ## Signed review contract
 
