@@ -87,6 +87,21 @@ type FinancialTargetReconciliationReport struct {
 	NonImportedAmountMinor              int64  `json:"non_imported_amount_minor"`
 	SourceAmountsAccounted              bool   `json:"source_amounts_accounted"`
 	TargetAmountCoverageValid           bool   `json:"target_amount_coverage_valid"`
+	EvidenceFeeRowsReviewed             int    `json:"evidence_fee_rows_reviewed"`
+	EvidenceFeeRowsUnknown              int    `json:"evidence_fee_rows_unknown"`
+	ReviewedFeeGrossAmountMinor         int64  `json:"reviewed_fee_gross_amount_minor"`
+	ReviewedFeeAmountMinor              int64  `json:"reviewed_fee_amount_minor"`
+	ReviewedNetAmountMinor              int64  `json:"reviewed_net_amount_minor"`
+	PlanHeldFeeAmountMinor              int64  `json:"plan_held_fee_amount_minor"`
+	PlanHeldNetAmountMinor              int64  `json:"plan_held_net_amount_minor"`
+	StudentWriteHeldFeeAmountMinor      int64  `json:"student_write_held_fee_amount_minor"`
+	StudentWriteHeldNetAmountMinor      int64  `json:"student_write_held_net_amount_minor"`
+	ProposedImportFeeAmountMinor        int64  `json:"proposed_import_fee_amount_minor"`
+	ProposedImportNetAmountMinor        int64  `json:"proposed_import_net_amount_minor"`
+	VerifiedTargetFeeAmountMinor        int64  `json:"verified_target_fee_amount_minor"`
+	VerifiedTargetNetAmountMinor        int64  `json:"verified_target_net_amount_minor"`
+	SourceFeeCoverageComplete           bool   `json:"source_fee_coverage_complete"`
+	TargetFeeCoverageValid              bool   `json:"target_fee_coverage_valid"`
 	MatchingPaymentGraphs               int    `json:"matching_payment_graphs"`
 	MissingPaymentGraphs                int    `json:"missing_payment_graphs"`
 	ConflictingPaymentGraphs            int    `json:"conflicting_payment_graphs"`
@@ -426,6 +441,16 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	r.ProposedImportAmountMinor = coverage.proposedAmount
 	r.NonImportedAmountMinor = coverage.duplicateHeldAmount + coverage.planHeldAmount + coverage.writeHeldAmount
 	r.SourceAmountsAccounted = coverage.economicAmount == coverage.duplicateHeldAmount+coverage.planHeldAmount+coverage.writeHeldAmount+coverage.proposedAmount
+	fees, err := summarizeFinancialFeeCoverage(intent.plan.payments.evidence.Rows, intent.plan.config.Allocations, intent.config.Students)
+	if err != nil {
+		return r, err
+	}
+	r.EvidenceFeeRowsReviewed, r.EvidenceFeeRowsUnknown = fees.reviewed, fees.unknown
+	r.ReviewedFeeGrossAmountMinor, r.ReviewedFeeAmountMinor, r.ReviewedNetAmountMinor = fees.reviewedGross, fees.reviewedFee, fees.reviewedNet
+	r.PlanHeldFeeAmountMinor, r.PlanHeldNetAmountMinor = fees.planHeldFee, fees.planHeldNet
+	r.StudentWriteHeldFeeAmountMinor, r.StudentWriteHeldNetAmountMinor = fees.writeHeldFee, fees.writeHeldNet
+	r.ProposedImportFeeAmountMinor, r.ProposedImportNetAmountMinor = fees.proposedFee, fees.proposedNet
+	r.SourceFeeCoverageComplete = fees.reviewed > 0 && fees.unknown == 0 && coverage.duplicateHeld == 0 && fees.reviewed == coverage.evidenceReviewed && fees.reviewedGross == coverage.economicAmount
 	obligations, err := summarizeFinancialObligationCoverage(source, intent.plan.tuition.config.Students, intent.config.Students)
 	if err != nil {
 		return r, ErrSource
@@ -627,6 +652,10 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 					if !addFinancialCoverageAmount(&r.VerifiedTargetAmountMinor, collection.Transaction.Amount.MinorUnits) {
 						return ErrSource
 					}
+					net, err := collection.Transaction.NetAmount()
+					if err != nil || !addFinancialCoverageAmount(&r.VerifiedTargetFeeAmountMinor, collection.Transaction.Fee.MinorUnits) || !addFinancialCoverageAmount(&r.VerifiedTargetNetAmountMinor, net.MinorUnits) {
+						return ErrSource
+					}
 				}
 				r.MatchingPaymentGraphs++
 				r.MatchingPayments++
@@ -646,6 +675,7 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	}
 	r.PaymentSourceCoverageValid = r.PaymentSourceCoverageValid && r.RowsComparedWithTarget == r.RowsProposedForImport
 	r.TargetAmountCoverageValid = r.VerifiedTargetAmountMinor == r.ProposedImportAmountMinor && r.ConflictingPaymentGraphs == 0 && r.MissingPaymentGraphs == 0
+	r.TargetFeeCoverageValid = r.TargetAmountCoverageValid && fees.proposedUnknown == 0 && r.VerifiedTargetFeeAmountMinor == r.ProposedImportFeeAmountMinor && r.VerifiedTargetNetAmountMinor == r.ProposedImportNetAmountMinor
 	r.TargetObligationCoverageValid = r.BillingSourceCoverageValid && r.VerifiedTargetObligationAmountMinor == r.ProposedObligationAmountMinor && r.ConflictingPaymentGraphs == 0 && r.MissingPaymentGraphs == 0
 	r.AcademyTargetCompared = r.AcademyGraphsCompared == r.ProposedPayments && r.MatchingAcademyGraphs == r.ProposedPayments && r.MissingAcademyGraphs == 0 && r.ConflictingAcademyGraphs == 0
 	if r.MatchingPaymentGraphs == r.ProposedPayments && r.MissingPaymentGraphs == 0 && r.ConflictingPaymentGraphs == 0 && r.AcademyTargetCompared {

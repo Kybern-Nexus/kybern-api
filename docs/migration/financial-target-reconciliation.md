@@ -76,6 +76,44 @@ by exact-matching target graphs; it is false if any proposed graph is missing or
 conflicting. These are payment-ledger amount controls only—not an assertion of
 external authenticity or complete reconciliation of all V1 financial entities.
 
+## Fee and net amount controls
+
+The same report includes exact integer-kobo fee and gross-minus-fee totals from
+the selected signed evidence, partitioned into plan-held, student-write-held and
+proposed-for-import buckets. `reviewed_fee_gross_amount_minor` equals
+`reviewed_fee_amount_minor + reviewed_net_amount_minor`. The reviewed fee and
+net totals each equal their respective three disposition buckets. These are
+payment collections, not tuition discounts: fees do not reduce a student's
+allocation or amount paid.
+
+`evidence_fee_rows_reviewed` counts explicit fees (including reviewed zero);
+`evidence_fee_rows_unknown` counts selected evidence rows without a fee. Unknown
+fees contribute neither fee nor net amounts and are never inferred as zero.
+These counts exclude same-payment aliases and unresolved duplicate holds,
+which have no selected evidence rows. `source_fee_coverage_complete` requires a
+nonempty reviewed population, no unknown selected fees, no unresolved duplicate
+rows, and reviewed gross equal to the economic source gross after aliases are
+excluded. A false flag does not erase known reviewed subtotals.
+
+`verified_target_fee_amount_minor` and `verified_target_net_amount_minor` count
+only collections in exact-matching same-run Billing graphs. Missing or
+conflicting graphs contribute neither gross, fee nor net to verified totals.
+`target_fee_coverage_valid` requires exact gross coverage, known fees for every
+proposed collection and equality of both proposed and verified fee/net totals.
+It covers the proposed subset only; held reviewed payments remain outside the
+import and are reported separately. It may be true while source fee coverage
+is incomplete or the Academy graph has drifted, just as the existing Billing
+gross-amount flag can be true independently of Academy state.
+
+Net here means payment gross minus the reviewed transaction fee. It does not
+prove provider settlement, bank payout, tax treatment, refunds or chargebacks.
+No provider API is called and no fee/evidence is invented. Existing signed
+review, source snapshot, journal/mapping, current authority, expiry and no-write
+controls remain in force. These new controls do not set `financially_reconciled`
+or `full_migration_complete`.
+
+## Other source populations
+
 The report also accounts for every `student_billing` row's reviewed historical
 `total_due` using the signed tuition and student-write dispositions. It reports
 the source obligation total and the tuition-held, write-held, and proposed
