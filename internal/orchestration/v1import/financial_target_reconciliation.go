@@ -381,7 +381,7 @@ func addFinancialCoverageAmount(total *int64, amount int64) bool {
 // read only. No missing or divergent records are repaired or adopted.
 func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApproval, sourceURL, targetURL string) (FinancialTargetReconciliationReport, error) {
 	r := FinancialTargetReconciliationReport{RunID: v.config.RunID, Status: "blocked"}
-	if v.validate(time.Now()) != nil {
+	if financialTargetApprovalCurrent(v, time.Now()) != nil {
 		return r, ErrConfig
 	}
 	intent := v.intent
@@ -673,6 +673,15 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	if err != nil {
 		return r, err
 	}
+	// Inspection can outlive an initially valid review (for example while
+	// waiting on database locks). Revalidate the complete signed chain at
+	// publication time, before setting any final target coverage flags.
+	if err := ctx.Err(); err != nil {
+		return r, safeError(ctx, err)
+	}
+	if financialTargetApprovalCurrent(v, time.Now()) != nil {
+		return r, ErrConfig
+	}
 	r.PaymentSourceCoverageValid = r.PaymentSourceCoverageValid && r.RowsComparedWithTarget == r.RowsProposedForImport
 	r.TargetAmountCoverageValid = r.VerifiedTargetAmountMinor == r.ProposedImportAmountMinor && r.ConflictingPaymentGraphs == 0 && r.MissingPaymentGraphs == 0
 	r.TargetFeeCoverageValid = r.TargetAmountCoverageValid && fees.proposedUnknown == 0 && r.VerifiedTargetFeeAmountMinor == r.ProposedImportFeeAmountMinor && r.VerifiedTargetNetAmountMinor == r.ProposedImportNetAmountMinor
@@ -691,6 +700,19 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	// This report covers only signed, proposed Academy/Billing graphs. External
 	// provider authenticity and all other source entities remain unverified.
 	return r, nil
+}
+
+func financialTargetApprovalCurrent(v VerifiedAcademyApplyApproval, now time.Time) error {
+	if v.validate(now) != nil {
+		return ErrConfig
+	}
+	// The embedded duplicate-reference review has its own expiry. It is
+	// validated during source selection but must also remain current here.
+	payments := v.intent.plan.payments
+	if payments.evidence.Version >= 3 && (!payments.referenceReview.verified || payments.referenceReview.config.validate(now) != nil) {
+		return ErrConfig
+	}
+	return nil
 }
 
 func checkFinancialTargetDestination(ctx context.Context, tx database.Transaction, registry *migration.LegacyIDRepository, v VerifiedFinancialWriteIntent, s enrollmentSourceStudent, d AcademyEnrollmentDecision, g AcademyEnrollmentProjection) error {

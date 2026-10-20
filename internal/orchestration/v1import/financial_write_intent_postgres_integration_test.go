@@ -458,6 +458,6 @@ func testFinancialWriteIntentCLI(t *testing.T, c FinancialTuitionReview, p Finan
 		intent = originalIntent
 		write()
 		writerPaths := append(paths, planPaths...)
-		testAcademyWriterCLI(t, verifiedIntent, binary, env, writerPaths, priv, sp, tp)
+		testAcademyWriterCLI(t, verifiedIntent, binary, env, writerPaths, priv, sp, tp, apply[0] == "expiry")
 	}
 }

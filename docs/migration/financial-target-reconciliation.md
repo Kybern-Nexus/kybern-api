@@ -167,6 +167,19 @@ or a completion/cutover authorization. An incomplete/mismatched import journal,
 changed source, missing mapping, revoked authority or expired review fails
 closed with a nonzero exit.
 
+The complete signed approval chain is validated both before work starts and
+again after target inspection, before final target comparison/coverage flags
+are published. If any approval expires during a lock wait or a long inspection,
+the command returns a nonzero exit and `status: blocked`, with final
+`target_compared`, `academy_target_compared`, `target_amount_coverage_valid`,
+`target_fee_coverage_valid` and `target_obligation_coverage_valid` false even if
+all inspected graphs matched. Completed observation counts may remain in that
+blocked report for diagnosis; they are not a successful authorization result.
+Cancellation/deadline at the publication boundary also fails closed. Renew and
+re-sign approvals through the normal review process rather than modifying
+signed bytes or treating a prior report as durable approval. No timeout or
+expired review repairs, retries or rewrites the imported data.
+
 No database migration or HTTP/OpenAPI change is needed. The existing Billing
 adapter owns exact graph comparison; migration orchestration owns source and
 signature binding, journal/mapping provenance, privacy-bounded reporting and
