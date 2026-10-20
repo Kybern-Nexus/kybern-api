@@ -233,7 +233,7 @@ func safeError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	for _, known := range []error{ErrConfig, ErrSource, ErrTarget, ErrConflict, ErrInvalidRow, ErrBusy, ErrArchive} {
+	for _, known := range []error{ErrConfig, ErrSource, ErrTarget, ErrConflict, ErrInvalidRow, ErrBusy, ErrArchive, ErrFinancialArtifacts} {
 		if errors.Is(err, known) {
 			return known
 		}

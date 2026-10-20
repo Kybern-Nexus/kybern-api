@@ -326,13 +326,22 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #230 at main head `762c5c9`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #231 at main head `e73f9de`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Use one source snapshot for financial and enrollment reconciliation**.
+Current increment: **Verify original financial evidence bytes**.
+The read-only operator command now verifies a private local bundle against the
+payment and fee hashes in signed version-4 evidence. It checks actual original
+bytes, deduplicates shared artifacts and repeats current source/authority
+validation. Finance still owns verifying external origin and record meaning;
+MIG-004 stays In Progress. See [operator contract](../migration/financial-artifact-integrity.md)
+and [verification evidence](../migration/evidence/mig-004-financial-artifact-integrity.md).
+
+Previous increment: **Use one source snapshot for financial and enrollment reconciliation**
+(PR #231, merged as `e73f9de`; all CI passed).
 Both source extractors now share one read-only repeatable-read transaction.
 A controlled concurrent source change verifies that the real operator command
 compares one point in time rather than mixing financial and enrollment views

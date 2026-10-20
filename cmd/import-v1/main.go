@@ -34,6 +34,7 @@ const usage = `Usage:
   import-v1 reconcile-financial-source CUTOVER_RFC3339
   import-v1 validate-financial-reference-review REVIEW.json SIGNATURE.base64
   import-v1 validate-financial-evidence REVIEW.json SIGNATURE.base64 EVIDENCE.json
+  import-v1 verify-financial-artifacts REVIEW.json SIGNATURE.base64 EVIDENCE.json ARTIFACT_DIR
   import-v1 validate-financial-tuition REVIEW.json SIGNATURE.base64
   import-v1 validate-financial-plan PLAN.json SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
   import-v1 validate-financial-write-intent INTENT.json INTENT_SIGNATURE.base64 ENROLLMENT.json ENROLLMENT_SIGNATURE.base64 PLAN.json PLAN_SIGNATURE.base64 PAYMENT_REVIEW.json PAYMENT_SIGNATURE.base64 EVIDENCE.json TUITION_REVIEW.json TUITION_SIGNATURE.base64
@@ -127,7 +128,7 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 	if len(args) > 0 && args[0] == "validate-financial-tuition" {
 		return runFinancialTuition(ctx, args, env, out, diagnostics)
 	}
-	if len(args) > 0 && args[0] == "validate-financial-evidence" {
+	if len(args) > 0 && (args[0] == "validate-financial-evidence" || args[0] == "verify-financial-artifacts") {
 		return runFinancialEvidence(ctx, args, env, out, diagnostics)
 	}
 	if len(args) > 0 && args[0] == "validate-financial-reference-review" {
@@ -437,7 +438,12 @@ func run(ctx context.Context, args []string, env func(string) string, out, diagn
 }
 
 func runFinancialEvidence(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
-	if len(args) != 4 {
+	artifacts := len(args) > 0 && args[0] == "verify-financial-artifacts"
+	expected := 4
+	if artifacts {
+		expected = 5
+	}
+	if len(args) != expected {
 		fmt.Fprint(diagnostics, usage)
 		return 2
 	}
@@ -459,7 +465,12 @@ func runFinancialEvidence(ctx context.Context, args []string, env func(string) s
 		fmt.Fprintln(diagnostics, e)
 		return 2
 	}
-	r, e := v1import.ValidateFinancialEvidenceReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	var r any
+	if artifacts {
+		r, e = v1import.VerifyFinancialArtifacts(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"), args[4])
+	} else {
+		r, e = v1import.ValidateFinancialEvidenceReview(ctx, v, env("KYBERN_V1_DATABASE_URL"), env("KYBERN_IMPORT_DATABASE_URL"))
+	}
 	if json.NewEncoder(out).Encode(r) != nil {
 		return 1
 	}
