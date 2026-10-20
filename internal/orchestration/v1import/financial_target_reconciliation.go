@@ -373,8 +373,16 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	c := v.config.Config
+	conn, sourceTx, sourceName, err := openSource(ctx, sourceURL)
+	if err != nil {
+		return r, err
+	}
+	defer conn.Close(context.Background())
+	defer sourceTx.Rollback(context.Background())
 	var source billing.LegacyFinancialSource
-	fs, err := inspectFinancialSource(ctx, sourceURL, c.CutoverAt, func(s billing.LegacyFinancialSource) { source = s })
+	// Financial and enrollment hashes must describe the same source instant,
+	// including when an operator changes V1 after this snapshot is established.
+	fs, err := readFinancialSource(ctx, sourceTx, sourceName, c.CutoverAt, func(s billing.LegacyFinancialSource) { source = s })
 	r.FinancialDatabaseMatches = err == nil && fs.Snapshot.Database == c.SourceDatabase
 	r.FinancialRowCountMatches = err == nil && fs.Snapshot.Rows == c.SourceRows
 	r.FinancialDigestMatches = err == nil && fs.Snapshot.SHA256 == c.SourceSHA256
@@ -448,12 +456,6 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 		return r, ErrSource
 	}
 	students := make(map[string]enrollmentSourceStudent)
-	conn, sourceTx, sourceName, err := openSource(ctx, sourceURL)
-	if err != nil {
-		return r, err
-	}
-	defer conn.Close(context.Background())
-	defer sourceTx.Rollback(context.Background())
 	es, err := readAcademyEnrollmentRows(ctx, sourceTx, sourceName, c.CutoverAt, func(s enrollmentSourceStudent) { students[stringValue(s.ID)] = s })
 	if err != nil || es.Snapshot.Rows != intent.enrollment.config.SourceRows || es.Snapshot.SHA256 != intent.enrollment.config.SourceSHA256 {
 		return r, ErrSource

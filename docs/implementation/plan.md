@@ -326,13 +326,23 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #229 at main head `06f8d76`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #230 at main head `762c5c9`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Reconcile linked paid Academy and Billing graphs**.
+Current increment: **Use one source snapshot for financial and enrollment reconciliation**.
+Both source extractors now share one read-only repeatable-read transaction.
+A controlled concurrent source change verifies that the real operator command
+compares one point in time rather than mixing financial and enrollment views
+from separate transactions. Source changes visible before the snapshot remain
+blocked by the signed hashes. MIG-004 stays In Progress. See
+[operator contract](../migration/financial-target-reconciliation.md) and
+[verification evidence](../migration/evidence/mig-004-shared-reconciliation-snapshot.md).
+
+Previous increment: **Reconcile linked paid Academy and Billing graphs**
+(PR #230, merged as `762c5c9`; all CI passed).
 The financial target report now also inspects the imported application, profile,
 enrollment and settlement proof for full-payment and installment imports in the
 same read-only target transaction. Combined target success requires both domains

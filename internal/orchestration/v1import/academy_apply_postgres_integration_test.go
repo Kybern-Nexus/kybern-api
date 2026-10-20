@@ -256,6 +256,7 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	if reconciliation.AcademyGraphsCompared != 1 || reconciliation.MatchingAcademyGraphs != 1 || reconciliation.MissingAcademyGraphs != 0 || reconciliation.ConflictingAcademyGraphs != 0 || !reconciliation.AcademyTargetCompared {
 		t.Fatalf("paid Academy graph was not compared: %+v", reconciliation)
 	}
+	testFinancialReconciliationSharedSnapshotCLI(t, binary, args, env, v.config.Students[0].SourceStudentID, source, sourceFingerprint, fingerprint)
 	// Billing can still match when the linked learner profile has changed.
 	// The combined target flag must expose that Academy discrepancy without
 	// modifying the edited profile or certifying overall reconciliation.
