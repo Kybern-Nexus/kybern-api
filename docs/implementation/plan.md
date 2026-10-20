@@ -326,13 +326,24 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #231 at main head `e73f9de`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #232 at main head `e069026`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Verify original financial evidence bytes**.
+Current increment: **Reconcile reviewed fee and net amounts**.
+The existing read-only target report now partitions selected evidence fees and
+gross-minus-fee amounts into plan-held, student-write-held and proposed buckets.
+It totals only exact-matching target graphs and reports separate source fee
+completeness and proposed-target fee coverage controls. Unknown fees are not
+zero, aliases are not counted twice, and unresolved duplicate holds prevent
+complete source fee coverage. No bank-settlement or external-authenticity claim
+is made. MIG-004 stays In Progress. See [operator contract](../migration/financial-target-reconciliation.md)
+and [verification evidence](../migration/evidence/mig-004-fee-net-reconciliation.md).
+
+Previous increment: **Verify original financial evidence bytes**
+(PR #232, merged as `e069026`; all CI passed).
 The read-only operator command now verifies a private local bundle against the
 payment and fee hashes in signed version-4 evidence. It checks actual original
 bytes, deduplicates shared artifacts and repeats current source/authority
