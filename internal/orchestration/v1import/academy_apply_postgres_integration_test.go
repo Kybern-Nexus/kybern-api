@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary string, env, paths []string, key ed25519.PrivateKey, source, target *database.Pool, expiry ...bool) {
+func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary string, env, paths []string, key ed25519.PrivateKey, source, target *database.Pool, mode string) {
 	t.Helper()
 	ctx := t.Context()
 	// Only the isolated destination is writable; the V1 connection remains
@@ -158,7 +158,7 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	run(false, false)
 	execSQL(`UPDATE academy.courses SET tuition_amount_minor=$2 WHERE id=$1::uuid`, v.enrollment.config.Students[0].CourseID, tuition)
 	execSQL(`UPDATE academy.cohorts SET capacity=$2 WHERE id=$1::uuid`, v.enrollment.config.Students[0].CohortID, capacity)
-	expiryMode := len(expiry) > 0 && expiry[0]
+	expiryMode := mode == "expiry"
 	if expiryMode {
 		// Sign a genuinely short-lived approval before the first committed
 		// import. Its exact digest, not a modified verified struct, is journaled.
@@ -242,7 +242,7 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	args := append([]string{"reconcile-financial-target"}, approval...)
 	args = append(args, paths...)
 	if expiryMode {
-		testFinancialReconciliationExpiryCLI(t, binary, args, env, a.ExpiresAt, source, target, sourceFingerprint, fingerprint)
+		testFinancialReconciliationExpiryCLI(t, binary, args, env, a.ExpiresAt, target, sourceFingerprint, fingerprint)
 		return
 	}
 	command := exec.CommandContext(ctx, binary, args...)
@@ -352,5 +352,5 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	grant()
 	execSQL(`UPDATE academy.application_profiles SET learning_goal='Changed after import' WHERE application_id=$1::uuid`, financialEntityID(v.config.Config, "application", "students", v.config.Students[0].SourceStudentID))
 	run(false, false) // Never reset later user edits.
-	testPendingApplicationCLI(t, v, binary, env, key, source, target)
+	testPendingApplicationCLI(t, v, binary, env, key, source, target, mode == "pending-expiry")
 }

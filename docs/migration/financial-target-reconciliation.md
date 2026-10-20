@@ -155,6 +155,16 @@ This is target application coverage for that signed run, not full migration
 reconciliation; `financially_reconciled`, `target_written`, and
 `full_migration_complete` remain false.
 
+Pending-application reconciliation rechecks review expiry and context after
+inspection, before publishing `target_compared` or `status: reconciled`. A
+review expiring during a target lock wait yields a nonzero exit,
+`status: blocked` and `target_compared: false`, even when the completed journal,
+mappings and both application/profile graphs match. Observed match counts can
+remain for diagnosis, but are not a successful review result. The command does
+not repair data or refresh the approval. Re-sign through the normal migration
+review process. This operator review lifetime is unrelated to student admission
+approval, draft retention or a live checkout/payment window.
+
 `target_compared` means all proposed financial graphs and their linked Academy
 graphs in this signed run match their V2 target state. Held decisions remain visible in `held_students`; they do
 not invalidate comparison of the proposed subset. `rows_not_compared_with_target`
