@@ -36,6 +36,19 @@ checksums and the immutable run ID for evidence binding. Reissued receipt timest
 immutable import-run creation time. The command never repairs data, writes
 receipts, retries an import, grants access, or produces events.
 
+The same target transaction also compares each selected student's linked
+Academy application, profile, enrollment and immutable settlement proof using
+the domain-owned inspectors. Installment imports include the reviewed initial
+payment-lock state. Receipt-reissue proof uses the actual immutable import-run
+time. The report exposes aggregate compared, matching, missing and conflicting
+Academy graph counts plus `academy_target_compared`. `target_compared` requires
+both Academy and Billing graphs to match. If Billing matches but Academy
+differs, status is `academy_target_discrepancies`; the existing success status
+`billing_target_graphs_match` is retained for compatible operator output.
+Billing amount coverage flags continue to describe Billing amounts alone.
+Later learner edits or enrollment lifecycle changes are reported as drift;
+the reconciliation never restores the imported state.
+
 The report also accounts for all source payment-ledger rows using aggregate
 dispositions: reviewed same-payment aliases, duplicate rows held, plan-held
 allocations, student-write-held rows and rows proposed for import. It reports
@@ -96,8 +109,8 @@ This is target application coverage for that signed run, not full migration
 reconciliation; `financially_reconciled`, `target_written`, and
 `full_migration_complete` remain false.
 
-`target_compared` means all proposed financial graphs in this signed run match
-their V2 target state. Held decisions remain visible in `held_students`; they do
+`target_compared` means all proposed financial graphs and their linked Academy
+graphs in this signed run match their V2 target state. Held decisions remain visible in `held_students`; they do
 not invalidate comparison of the proposed subset. `rows_not_compared_with_target`
 is expected to include every held or excluded source payment row. Other source
 target mappings for application/waitlist records and external provider
