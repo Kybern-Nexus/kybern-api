@@ -194,3 +194,9 @@ No database migration or HTTP/OpenAPI change is needed. The existing Billing
 adapter owns exact graph comparison; migration orchestration owns source and
 signature binding, journal/mapping provenance, privacy-bounded reporting and
 read-only execution.
+
+The additive `reconciliation_blockers` field makes the remaining completion
+limits explicit. Its fixed category/code pairs distinguish scope limitations
+from held decisions and source/target discrepancies. Failed or expired reports
+contain only `report_not_completed`; their partial counts do not constitute a
+finished assessment. See the [blocker and operator action contract](financial-reconciliation-blockers.md).

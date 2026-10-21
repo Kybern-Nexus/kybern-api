@@ -21,6 +21,8 @@ import (
 // import run. Counts are aggregate-only; this scoped report is not full
 // financial reconciliation.
 type FinancialTargetReconciliationReport struct {
+	ReconciliationBlockers []FinancialReconciliationBlocker `json:"reconciliation_blockers"`
+
 	RunID                               string `json:"run_id"`
 	Status                              string `json:"status"`
 	ImportRunVerified                   bool   `json:"import_run_verified"`
@@ -380,7 +382,8 @@ func addFinancialCoverageAmount(total *int64, amount int64) bool {
 // them to an already completed, same-run Billing import. Both databases are
 // read only. No missing or divergent records are repaired or adopted.
 func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApproval, sourceURL, targetURL string) (FinancialTargetReconciliationReport, error) {
-	r := FinancialTargetReconciliationReport{RunID: v.config.RunID, Status: "blocked"}
+	r := FinancialTargetReconciliationReport{RunID: v.config.RunID, Status: "blocked",
+		ReconciliationBlockers: []FinancialReconciliationBlocker{{Category: "report", Code: "report_not_completed"}}}
 	if financialTargetApprovalCurrent(v, time.Now()) != nil {
 		return r, ErrConfig
 	}
@@ -697,6 +700,7 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 		}
 	}
 	r.RowsNotComparedWithTarget = r.SourcePaymentRows - r.RowsComparedWithTarget
+	r.ReconciliationBlockers = financialReconciliationBlockers(r)
 	// This report covers only signed, proposed Academy/Billing graphs. External
 	// provider authenticity and all other source entities remain unverified.
 	return r, nil
