@@ -275,6 +275,12 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	if reconciliation.AcademyGraphsCompared != 1 || reconciliation.MatchingAcademyGraphs != 1 || reconciliation.MissingAcademyGraphs != 0 || reconciliation.ConflictingAcademyGraphs != 0 || !reconciliation.AcademyTargetCompared {
 		t.Fatalf("paid Academy graph was not compared: %+v", reconciliation)
 	}
+	assertFinancialBlocker(t, reconciliation, "scope", "external_authenticity_not_established_by_report", true)
+	assertFinancialBlocker(t, reconciliation, "scope", "artifact_integrity_not_checked_by_target_report", true)
+	assertFinancialBlocker(t, reconciliation, "held", "tuition_rows_held", true)
+	assertFinancialBlocker(t, reconciliation, "target", "target_graphs_do_not_match", false)
+	assertFinancialBlocker(t, reconciliation, "target", "target_fee_net_coverage_incomplete", false)
+	assertFinancialBlocker(t, reconciliation, "report", "report_not_completed", false)
 	fees, feeErr := summarizeFinancialFeeCoverage(v.plan.payments.evidence.Rows, v.plan.config.Allocations, v.config.Students)
 	if feeErr != nil || !reconciliation.TargetFeeCoverageValid || reconciliation.EvidenceFeeRowsReviewed != fees.reviewed || reconciliation.EvidenceFeeRowsUnknown != fees.unknown || reconciliation.ReviewedFeeGrossAmountMinor != fees.reviewedGross || reconciliation.ReviewedFeeAmountMinor != fees.reviewedFee || reconciliation.ReviewedNetAmountMinor != fees.reviewedNet || reconciliation.PlanHeldFeeAmountMinor != fees.planHeldFee || reconciliation.PlanHeldNetAmountMinor != fees.planHeldNet || reconciliation.StudentWriteHeldFeeAmountMinor != fees.writeHeldFee || reconciliation.StudentWriteHeldNetAmountMinor != fees.writeHeldNet || reconciliation.ProposedImportFeeAmountMinor != fees.proposedFee || reconciliation.ProposedImportNetAmountMinor != fees.proposedNet || reconciliation.VerifiedTargetFeeAmountMinor != 150 || reconciliation.VerifiedTargetNetAmountMinor != reconciliation.VerifiedTargetAmountMinor-150 || reconciliation.VerifiedTargetFeeAmountMinor != reconciliation.ProposedImportFeeAmountMinor || reconciliation.VerifiedTargetNetAmountMinor != reconciliation.ProposedImportNetAmountMinor || reconciliation.ReviewedFeeGrossAmountMinor != reconciliation.ReviewedFeeAmountMinor+reconciliation.ReviewedNetAmountMinor {
 		t.Fatalf("fee and net reconciliation is incomplete: %+v, %v", reconciliation, feeErr)
@@ -303,6 +309,8 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	if err := command.Run(); err != nil || json.Unmarshal(out.Bytes(), &reconciliation) != nil || fingerprint() != academyDriftFingerprint || sourceFingerprint() != sourceBefore || reconciliation.Status != "academy_target_discrepancies" || reconciliation.TargetCompared || reconciliation.AcademyTargetCompared || reconciliation.AcademyGraphsCompared != 1 || reconciliation.ConflictingAcademyGraphs != 1 || reconciliation.MatchingAcademyGraphs != 0 || reconciliation.MatchingPaymentGraphs != 1 || !reconciliation.TargetAmountCoverageValid || reconciliation.TargetWritten || reconciliation.FinanciallyReconciled {
 		t.Fatalf("paid Academy drift was not reported read-only: err=%v output=%s diagnostics=%s", err, out.String(), diagnostics.String())
 	}
+	assertFinancialBlocker(t, reconciliation, "target", "target_graphs_do_not_match", true)
+	assertFinancialBlocker(t, reconciliation, "target", "target_payment_amount_coverage_incomplete", false)
 	if _, err := target.Exec(ctx, `UPDATE academy.application_profiles SET learning_goal=$2 WHERE application_id=$1::uuid`, applicationID, originalGoal); err != nil {
 		t.Fatal(err)
 	}
@@ -325,6 +333,9 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	if fingerprint() != corruptedFingerprint || json.Unmarshal(out.Bytes(), &reconciliation) != nil || reconciliation.Status != "billing_target_discrepancies" || reconciliation.TargetCompared || reconciliation.TargetAmountCoverageValid || reconciliation.VerifiedTargetAmountMinor != 0 || reconciliation.TargetObligationCoverageValid || reconciliation.VerifiedTargetObligationAmountMinor != 0 || reconciliation.ConflictingPaymentGraphs != 1 || reconciliation.ConflictingPayments != 1 || reconciliation.ConflictingTransactions != 1 || reconciliation.ConflictingAllocations != 1 || reconciliation.ConflictingReceipts != 1 || reconciliation.FinanciallyReconciled || reconciliation.TargetWritten {
 		t.Fatalf("target drift was not reported read-only: %s", out.String())
 	}
+	for _, code := range []string{"target_graphs_do_not_match", "target_payment_amount_coverage_incomplete", "target_fee_net_coverage_incomplete", "target_obligation_amount_coverage_incomplete"} {
+		assertFinancialBlocker(t, reconciliation, "target", code, true)
+	}
 	if reconciliation.TargetFeeCoverageValid || reconciliation.VerifiedTargetFeeAmountMinor != 0 || reconciliation.VerifiedTargetNetAmountMinor != 0 || reconciliation.ProposedImportFeeAmountMinor != 150 {
 		t.Fatalf("conflicting target graph incorrectly contributed verified fee/net amounts: %+v", reconciliation)
 	}
@@ -345,6 +356,10 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	command.Stdout, command.Stderr = &out, &diagnostics
 	if err := command.Run(); err == nil || fingerprint() != corruptedFingerprint || sourceFingerprint() != sourceBeforeExtra || json.Unmarshal(out.Bytes(), &reconciliation) != nil || reconciliation.RunMappingsMatch || reconciliation.ActualRunMappingRows != int64(reconciliation.ExpectedRunMappingRows+1) {
 		t.Fatalf("extra same-run mapping was not rejected read-only: err=%v output=%s diagnostics=%s", err, out.String(), diagnostics.String())
+	}
+	assertFinancialBlocker(t, reconciliation, "report", "report_not_completed", true)
+	if len(reconciliation.ReconciliationBlockers) != 1 {
+		t.Fatal("incomplete report claimed a complete blocker assessment")
 	}
 	testStudentAccessCLI(t, v, binary, env, approval, paths, key, source, target, false)
 	revoke()

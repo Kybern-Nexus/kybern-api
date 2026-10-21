@@ -326,13 +326,24 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #234 at main head `25e17c6`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-21): current MIG-004 work starts from merged PR #235 at main head `3fc99f9`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Reject reviews expiring during pending-application reconciliation**.
+Current increment: **Publish explicit full-reconciliation blockers**.
+The existing financial target report now distinguishes fixed scope limitations,
+held financial decisions, source coverage gaps and target discrepancies in a
+deterministic aggregate-only blocker list. Failed/incomplete reports retain only
+an incomplete-assessment marker. This explains why matching one imported subset
+is not full reconciliation, without certifying evidence from other commands or
+changing any completion flag. MIG-004 stays In Progress. See
+[blocker/operator contract](../migration/financial-reconciliation-blockers.md) and
+[verification evidence](../migration/evidence/mig-004-reconciliation-blockers.md).
+
+Previous increment: **Reject reviews expiring during pending-application reconciliation**
+(PR #235, merged as `3fc99f9`; all CI passed).
 The pending-application target report now rechecks its signed migration review
 and context after inspection, before setting final target comparison/status.
 A real signed-review/compiled-CLI regression imports an unpaid application and

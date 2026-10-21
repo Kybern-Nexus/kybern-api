@@ -23,6 +23,10 @@ func testFinancialReconciliationExpiryCLI(t *testing.T, binary string, args, env
 	if commandErr == nil || json.Unmarshal(out, &report) != nil || report.Status != "blocked" || !report.ImportRunVerified || !report.SourceSnapshotVerified || report.MatchingPaymentGraphs != 1 || report.MatchingAcademyGraphs != 1 || report.TargetCompared || report.AcademyTargetCompared || report.TargetAmountCoverageValid || report.TargetFeeCoverageValid || report.TargetObligationCoverageValid || report.FinanciallyReconciled || report.TargetWritten || report.FullMigrationComplete || sourceBefore != sourceFingerprint() || targetBefore != targetFingerprint() {
 		t.Fatalf("expired approval published a successful target report: err=%v output=%s diagnostics=%s", commandErr, out, diagnostics)
 	}
+	assertFinancialBlocker(t, report, "report", "report_not_completed", true)
+	if len(report.ReconciliationBlockers) != 1 {
+		t.Fatal("expired report claimed a complete blocker assessment")
+	}
 	for _, private := range []string{args[1], "private-payment-ref", "private-student@example.test"} {
 		if strings.Contains(string(out)+diagnostics, private) {
 			t.Fatal("expired report exposed private data")
