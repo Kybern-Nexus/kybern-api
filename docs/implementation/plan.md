@@ -326,13 +326,25 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #233 at main head `98dc962`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-20): current MIG-004 work starts from merged PR #234 at main head `25e17c6`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-004 — Build financial reconciliation reports**
 
-Current increment: **Reject approvals expiring during target reconciliation**.
+Current increment: **Reject reviews expiring during pending-application reconciliation**.
+The pending-application target report now rechecks its signed migration review
+and context after inspection, before setting final target comparison/status.
+A real signed-review/compiled-CLI regression imports an unpaid application and
+draft, preserves a paid hold, then waits across review expiry under a PostgreSQL
+lock. Old code reported success; the fix must return blocked/nonzero with
+unchanged source/target/side-effect fingerprints. This is not a student admission
+approval or a change to application retention. MIG-004 stays In Progress. See
+[operator contract](../migration/financial-target-reconciliation.md) and
+[verification evidence](../migration/evidence/mig-004-pending-reconciliation-expiry.md).
+
+Previous increment: **Reject approvals expiring during target reconciliation**
+(PR #234, merged as `25e17c6`; all CI passed).
 The financial target report revalidates the full signed approval chain and
 command context after database inspection, before publishing final target
 coverage flags. A real signed-approval/compiled-CLI regression holds target

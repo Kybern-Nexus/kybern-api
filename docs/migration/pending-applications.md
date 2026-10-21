@@ -39,7 +39,7 @@ from the newest open cohort. CMP, V1 and the normal signup API are unchanged.
 ## Review and operator workflow
 
 Use a trusted frozen V1 snapshot and an isolated `kybern_test_*` target at clean
-schema **54**. Never point this writer at `kybern_v2` or a production database.
+schema **55**. Never point this writer at `kybern_v2` or a production database.
 Migration52 adds `academy.legacy_application.apply`; migration53 adds
 `identity.legacy_applicant.apply`, both without assigning them to any role. An
 authorized operator must grant the relevant permission explicitly; a signature

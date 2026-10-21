@@ -20,7 +20,7 @@ import (
 
 // Runs after the existing real Identity/catalogue/paid-import CLI journey.
 // Source remains read-only to the executable. Only isolated test DBs change.
-func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary string, env []string, key ed25519.PrivateKey, source, target *database.Pool) {
+func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary string, env []string, key ed25519.PrivateKey, source, target *database.Pool, expiryMode bool) {
 	t.Helper()
 	ctx := t.Context()
 	c := pendingReviewFixture()
@@ -160,6 +160,12 @@ func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, bin
 	execSQL(source, `UPDATE public.cohort_applications SET goal='Private goal' WHERE id=$1`, expired)
 	// Two actual processes compete for the same stage. A busy process can be
 	// retried, but the pair must produce exactly one atomic initial import.
+	if expiryMode {
+		// Renew before the first committed write, so the immutable journal is
+		// bound to the actual short-lived signed review consumed by reporting.
+		c.ExpiresAt = time.Now().UTC().Add(8 * time.Second)
+		sign()
+	}
 	type result struct {
 		report PendingApplicationReport
 		err    error
@@ -199,6 +205,13 @@ func testPendingApplicationCLI(t *testing.T, v VerifiedFinancialWriteIntent, bin
 	r = run("apply-pending-applications", true, false)
 	if r.Replayed != 2 || r.Imported != 0 {
 		t.Fatal("replay duplicated")
+	}
+	if expiryMode {
+		testPendingReconciliationExpiryCLI(t, binary, append([]string{"reconcile-pending-applications"}, paths...), env, c.ExpiresAt, target,
+			func() string { return fingerprint(source, sourceFingerprint) },
+			func() string { return fingerprint(target, allTarget) },
+			func() string { return fingerprint(target, silentTarget) }, append(emails, users...))
+		return
 	}
 	rawReview, err := os.ReadFile(paths[0])
 	if err != nil {

@@ -145,10 +145,18 @@ func ReconcilePendingApplications(ctx context.Context, v VerifiedPendingApplicat
 	if err != nil {
 		return r, safeError(ctx, err)
 	}
-	r.TargetCompared = r.ApplicationMappingsMatch && r.ApplicationsCompared == len(graphs) && r.MatchingApplications == len(graphs)
+	// A review that was current at entry can expire while inspection waits on
+	// target locks. Keep final success flags withheld until publication checks.
+	if err := ctx.Err(); err != nil {
+		return r, safeError(ctx, err)
+	}
+	if v.validate(time.Now()) != nil {
+		return r, ErrConfig
+	}
 	if r.ApplicationSourceRows != r.ImportedApplications+r.HeldApplications || r.WaitlistSourceRows != r.ImportedWaitlistRows+r.HeldWaitlistRows {
 		return r, ErrSource
 	}
+	r.TargetCompared = r.ApplicationMappingsMatch && r.ApplicationsCompared == len(graphs) && r.MatchingApplications == len(graphs)
 	r.Status = "reconciled"
 	return r, nil
 }

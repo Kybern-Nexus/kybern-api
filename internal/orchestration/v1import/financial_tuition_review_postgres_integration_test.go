@@ -44,6 +44,10 @@ func TestFinancialReconciliationExpiryCommandAgainstPostgreSQL(t *testing.T) {
 	runFinancialTuitionFixture(t, true, "expiry")
 }
 
+func TestPendingReconciliationExpiryCommandAgainstPostgreSQL(t *testing.T) {
+	runFinancialTuitionFixture(t, true, "pending-expiry")
+}
+
 func runFinancialTuitionFixture(t *testing.T, plan bool, apply ...string) {
 	ctx := t.Context()
 	source := newSourceFixture(t)
