@@ -326,13 +326,25 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-21): current MIG-004 work starts from merged PR #235 at main head `3fc99f9`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-21): historical Academy work starts from merged PR #236 at main head `bde2b3d`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
-Current task: **MIG-004 — Build financial reconciliation reports**
+Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Publish explicit full-reconciliation blockers**.
+Current increment: **Historical capstone, graduation and alumni persistence adapter**.
+The Academy-owned transaction port inserts the surviving historical submission,
+its evidenced review, graduation and optionally an explicitly published alumni
+snapshot. It preserves the original valid public slug, refuses missing review
+actors/invalid chronology and completes only the exact locked active enrollment.
+No historical notifications are emitted. Real PostgreSQL and public HTTP journeys
+verify the persistence path. This is **not yet a source-to-CLI import stage**:
+source extraction, signed approval, stable mapping/journal composition and
+source-to-target reconciliation remain required before operator use. MIG-003
+and MIG-004 remain In Progress. See [adapter contract and remaining work](../migration/academy-capstone-history-import.md).
+
+Previous increment: **Publish explicit full-reconciliation blockers**
+(PR #236, merged as `bde2b3d`; all CI passed).
 The existing financial target report now distinguishes fixed scope limitations,
 held financial decisions, source coverage gaps and target discrepancies in a
 deterministic aggregate-only blocker list. Failed/incomplete reports retain only
