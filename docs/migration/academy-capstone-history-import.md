@@ -3,16 +3,18 @@
 ## Purpose and boundary
 
 Cohort 1 alumni and their private learning history remain in the V2 migration
-scope. This increment implements the Academy-owned **persistence adapter**, not
-a completed source extractor, operator command, or a full historical migration.
+scope. This document describes the Academy-owned **persistence adapter**. The
+[signed CLI stage](capstone-history-cli.md) now composes it with source extraction,
+reviewed holds, mappings, journal replay and read-only historical comparison;
+neither component alone completes the full historical migration.
 Do not invoke it directly against a live database or treat its test fixtures as
 reviewed production evidence. MIG-003 and MIG-004 remain In Progress.
 
 `academy.ImportLegacyCapstone` accepts an already reviewed `LegacyCapstoneGraph`
 inside a caller-owned bounded transaction. As with the catalogue import port,
 the orchestrator owns authorization, evidence verification, deterministic IDs,
-legacy mappings and atomic journal receipts. Those capstone-specific orchestration
-pieces are still to be implemented; there is no new CLI or HTTP import endpoint.
+legacy mappings and atomic journal receipts. The signed CLI implements that
+composition; there is no HTTP import endpoint.
 Reviewer existence is checked through a narrow Identity-owned lookup port, never
 by reading Identity tables inside Academy. Formatting the graph redacts its
 personal and learning-history payload; orchestration reports must remain aggregate-only.
@@ -99,10 +101,9 @@ These are synthetic fixtures, not proof that actual V1 alumni have migrated.
 The completion boundary is actual source data reaching the target with complete
 coverage and explicit holds, not more standalone report-only increments:
 
-1. Compose the pinned V1 capstone/alumni/audit projections, explicit evidence/hold
-   decisions, signed operator approval, native adapter, mappings and journal into
-   one repeatable CLI path. Reconcile every source row and preserve operational
-   state on exact replay. Include actual pinned V1 SQL fixtures.
+1. Use the signed CLI with actual reviewed capstone/alumni evidence in the sanitized
+   rehearsal. Missing reviewer/date evidence must still be recovered offline from
+   trustworthy audit/export records or held, not invented by the command.
 2. Persist the remaining historical sessions/recordings, attendance, assignments
    and grades, labs, discussions and notifications, reusing existing projections
    where available. Preserve private access and source dates; resolve catalogue
