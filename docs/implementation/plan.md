@@ -326,22 +326,33 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-21): historical Academy work starts from merged PR #236 at main head `bde2b3d`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-10-21): historical Academy work starts from merged PR #237 at main head `06579d9`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Historical capstone, graduation and alumni persistence adapter**.
+Current increment: **Signed historical capstone and alumni source-to-target CLI**.
+Inspection, validation, explicit v2 apply, safe replay and read-only historical
+target comparison now compose the Academy port with pinned source projections,
+reviewed import/hold decisions, completed prerequisites, mappings and the journal.
+Approval and publication remain separate; missing review attribution is held.
+Compiled real PostgreSQL/V1-schema and public HTTP journeys cover late failure,
+expiry, competing processes, source/target drift and later unpublication.
+MIG-003/MIG-004 remain In Progress; actual source evidence and remaining learning
+history/Content/media/rehearsal work are not claimed complete. See
+[operator contract](../migration/capstone-history-cli.md).
+
+Previous increment: **Historical capstone, graduation and alumni persistence adapter**
+(PR #237, merged as `06579d9`; exact-head CI passed).
 The Academy-owned transaction port inserts the surviving historical submission,
 its evidenced review, graduation and optionally an explicitly published alumni
 snapshot. It preserves the original valid public slug, refuses missing review
 actors/invalid chronology and completes only the exact locked active enrollment.
 No historical notifications are emitted. Real PostgreSQL and public HTTP journeys
-verify the persistence path. This is **not yet a source-to-CLI import stage**:
-source extraction, signed approval, stable mapping/journal composition and
-source-to-target reconciliation remain required before operator use. MIG-003
-and MIG-004 remain In Progress. See [adapter contract and remaining work](../migration/academy-capstone-history-import.md).
+verify the persistence path. The current increment above adds the operator path;
+actual production records and missing evidence remain outside that verification.
+MIG-003 and MIG-004 remain In Progress. See [adapter contract](../migration/academy-capstone-history-import.md).
 
 Previous increment: **Publish explicit full-reconciliation blockers**
 (PR #236, merged as `bde2b3d`; all CI passed).
