@@ -75,7 +75,8 @@ func TestAcademyArchiveSignatureAndPolicy(t *testing.T) {
 		"zero creation":        func(c *AcademyArchiveReview) { c.CreatedAt = time.Time{} },
 		"bad key ID":           func(c *AcademyArchiveReview) { c.KeySHA256 = "bad" },
 		"bad digest":           func(c *AcademyArchiveReview) { c.CurriculumSHA256 = "bad" },
-		"wrong version":        func(c *AcademyArchiveReview) { c.Version = 2 },
+		"v2 without policy":    func(c *AcademyArchiveReview) { c.Version = 2 },
+		"wrong version":        func(c *AcademyArchiveReview) { c.Version = 3 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			copy := c

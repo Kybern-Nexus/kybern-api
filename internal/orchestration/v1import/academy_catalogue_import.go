@@ -23,19 +23,20 @@ type academyImportCandidate struct {
 	mappings []migration.LegacyIDMappingRequest
 }
 
-// ApplyAcademyCatalogue requires a fresh version-3 signature over the same
+// ApplyAcademyCatalogue requires a fresh version-3/4/5 signature over the same
 // configuration as an existing version-2 approval. Neither review nor recording
 // permission alone silently upgrades an earlier signature to access grants.
 func ApplyAcademyCatalogue(ctx context.Context, v VerifiedAcademyCurriculumReview, sourceURL, targetURL string) (AcademyCurriculumReviewReport, error) {
 	return ApplyAcademyCatalogueWithArchive(ctx, v, sourceURL, targetURL, "", nil)
 }
 
-// ApplyAcademyCatalogueWithArchive additionally accepts explicitly signed v4
-// proof. V3 keeps its original fail-closed behavior, even with archive options.
+// ApplyAcademyCatalogueWithArchive accepts explicit v4/v5 archive proof.
+// V3/v4 keep their original blockers. V5 additionally requires a signed
+// preservation policy; it never represents native learning-history completion.
 func ApplyAcademyCatalogueWithArchive(ctx context.Context, v VerifiedAcademyCurriculumReview, sourceURL, targetURL, archiveDirectory string, encryptionKey []byte) (AcademyCurriculumReviewReport, error) {
 	r := AcademyCurriculumReviewReport{Status: "blocked", ApprovalKind: "migration_time"}
 	c := v.config
-	if !v.verified || (c.Version != 3 && c.Version != 4) || c.validate(time.Now()) != nil {
+	if !v.verified || (c.Version != 3 && c.Version != 4 && c.Version != 5) || c.validate(time.Now()) != nil {
 		return r, ErrConfig
 	}
 	r.RunID = c.Catalogue.RunID
@@ -75,9 +76,7 @@ func ApplyAcademyCatalogueWithArchive(ctx context.Context, v VerifiedAcademyCurr
 	weeks := map[string][]legacyCurriculumWeek{}
 	ci, err := inspectAcademyCurriculumRows(ctx, sourceURL, c.Catalogue.CutoverAt, func(w legacyCurriculumWeek) error {
 		weeks[stringValue(w.CohortID)] = append(weeks[stringValue(w.CohortID)], w)
-		if w.Transcript != nil {
-			archiveRecords = append(archiveRecords, archiveRecord{Entity: "cohort_weeks", SourceID: stringValue(w.ID), CohortID: stringValue(w.CohortID), Field: "transcript", Value: *w.Transcript})
-		}
+		archiveRecords = append(archiveRecords, academyWeekArchiveRecords(w, c.Version == 5)...)
 		return nil
 	})
 	if err != nil {
@@ -91,13 +90,13 @@ func ApplyAcademyCatalogueWithArchive(ctx context.Context, v VerifiedAcademyCurr
 	r.RecordingReviewRows = ci.RecordingReviewRows
 	r.AssignmentReviewRows = ci.AssignmentReviewRows
 	r.DueDateReviewRows = ci.DueDateReviewRows
-	// This adapter never acknowledges data it cannot preserve. Those rows need
-	// their restricted-archive/session/assignment adapters before apply is safe.
-	if r.RecordingReviewRows+r.AssignmentReviewRows+r.DueDateReviewRows != 0 || (c.Version == 3 && r.RoutingArchiveRows+r.TranscriptArchiveRows != 0) {
+	// Never acknowledge fields that cannot be preserved. V5 permits only the
+	// separately signed restricted-preservation path, not fabricated native rows.
+	if (c.Version != 5 && r.RecordingReviewRows+r.AssignmentReviewRows+r.DueDateReviewRows != 0) || (c.Version == 3 && r.RoutingArchiveRows+r.TranscriptArchiveRows != 0) {
 		return r, ErrSource
 	}
 	checkArchive := func() error {
-		if c.Version == 4 {
+		if c.Version == 4 || c.Version == 5 {
 			return verifyCatalogueArchive(c, archiveDirectory, encryptionKey, v.key, archiveRecords, time.Now())
 		}
 		return nil
@@ -153,6 +152,7 @@ func ApplyAcademyCatalogueWithArchive(ctx context.Context, v VerifiedAcademyCurr
 		expected := c
 		expected.Version = 2
 		expected.Archive = nil
+		expected.DeferredHistoryPolicy = ""
 		a, _ := json.Marshal(expected)
 		b, _ := json.Marshal(prior.config)
 		if !bytes.Equal(a, b) {
@@ -251,7 +251,14 @@ func ApplyAcademyCatalogueWithArchive(ctx context.Context, v VerifiedAcademyCurr
 	r.Cohorts = len(candidates)
 	r.Weeks = ci.Snapshot.Rows
 	r.MigrationApprovalValidated = true
-	r.ArchiveProofVerified = c.Version == 4
+	r.ArchiveProofVerified = c.Version == 4 || c.Version == 5
+	if c.Version == 5 {
+		for _, a := range archiveRecords {
+			if a.Field == "recording_url" || a.Field == "assignment_instructions" || a.Field == "assignment_due_date" {
+				r.DeferredHistoryFieldsPreserved++
+			}
+		}
+	}
 	r.TargetWritten = !replayed
 	r.InstructorAccessGranted = !replayed
 	r.InstructorEligibilityVerified = !replayed

@@ -326,13 +326,25 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-10-21): historical Academy work starts from merged PR #237 at main head `06579d9`, including the admissions changes in PR #226. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-12-21): resumed migration work starts from merged PR #238 at main head `2ee48bc`. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. Main local remains clean schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Signed historical capstone and alumni source-to-target CLI**.
+Current increment: **Preserve pending week history before catalogue import**.
+Archive v2 and catalogue v5 require separate signed preservation/deferral policies
+and exact archive proof for week recording links, assignment instructions and due
+dates. Older versions keep their original blockers. Native catalogue mappings can
+then be created without stripping source fields or fabricating operational history.
+The existing 180-day restricted retention policy is unchanged. Reports keep native
+history obligations visible and never claim sessions, assignments or the complete
+migration were imported. Native history adapters and full rehearsals remain next;
+MIG-003/MIG-004 stay In Progress. See
+[preservation contract](../migration/academy-history-preservation.md).
+
+Previous increment: **Signed historical capstone and alumni source-to-target CLI**
+(PR #238, merged as `2ee48bc`; exact-head CI passed).
 Inspection, validation, explicit v2 apply, safe replay and read-only historical
 target comparison now compose the Academy port with pinned source projections,
 reviewed import/hold decisions, completed prerequisites, mappings and the journal.

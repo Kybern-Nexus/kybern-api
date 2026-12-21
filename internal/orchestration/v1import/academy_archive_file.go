@@ -217,32 +217,10 @@ func maintainAcademyArchive(directory, runID string, encryptionKey, reviewKey []
 		return blocked, ErrArchive
 	}
 	c := v.config
-	if len(p.Records) > 20000 {
+	if validateAcademyArchiveRecords(c, p.Records) != nil {
 		return blocked, ErrArchive
-	}
-	seen := map[string]bool{}
-	for _, record := range p.Records {
-		if !canonicalLegacyInteger(&record.SourceID) || seen[record.Entity+":"+record.SourceID] {
-			return blocked, ErrArchive
-		}
-		seen[record.Entity+":"+record.SourceID] = true
-		switch record.Entity {
-		case "cohorts":
-			if record.Field != "telegram_chat_id" || record.CohortID != "" || len(record.Value) > 4096 {
-				return blocked, ErrArchive
-			}
-		case "cohort_weeks":
-			if record.Field != "transcript" || !canonicalLegacyInteger(&record.CohortID) || len(record.Value) > 1048576 {
-				return blocked, ErrArchive
-			}
-		default:
-			return blocked, ErrArchive
-		}
 	}
 	r := archiveReport(c, p.Records)
-	if r.RoutingRows > c.SourceRows || r.TranscriptRows > c.CurriculumRows {
-		return blocked, ErrArchive
-	}
 	h := sha256.Sum256(raw)
 	r.SHA256 = hex.EncodeToString(h[:])
 	expired := !now.Before(c.deleteAt())

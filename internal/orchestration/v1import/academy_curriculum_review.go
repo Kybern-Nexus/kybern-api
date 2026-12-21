@@ -17,15 +17,16 @@ import (
 // AcademyCurriculumReview is an explicit migration-time attestation, not a
 // reconstruction of approval/assignment history absent from V1.
 type AcademyCurriculumReview struct {
-	Version          int                         `json:"version"`
-	Scope            string                      `json:"scope"`
-	ApprovalKind     string                      `json:"approval_kind"`
-	ApprovedAt       time.Time                   `json:"approved_at"`
-	Catalogue        AcademyCatalogueReview      `json:"catalogue"`
-	CurriculumRows   int64                       `json:"curriculum_rows"`
-	CurriculumSHA256 string                      `json:"curriculum_sha256"`
-	Approvals        []AcademyCurriculumApproval `json:"approvals"`
-	Archive          *AcademyArchiveProof        `json:"archive,omitempty"`
+	Version               int                         `json:"version"`
+	Scope                 string                      `json:"scope"`
+	ApprovalKind          string                      `json:"approval_kind"`
+	ApprovedAt            time.Time                   `json:"approved_at"`
+	Catalogue             AcademyCatalogueReview      `json:"catalogue"`
+	CurriculumRows        int64                       `json:"curriculum_rows"`
+	CurriculumSHA256      string                      `json:"curriculum_sha256"`
+	Approvals             []AcademyCurriculumApproval `json:"approvals"`
+	Archive               *AcademyArchiveProof        `json:"archive,omitempty"`
+	DeferredHistoryPolicy string                      `json:"deferred_history_policy,omitempty"`
 }
 
 type AcademyCurriculumApproval struct {
@@ -56,14 +57,17 @@ func VerifyAcademyCurriculumReview(raw, signature []byte, key ed25519.PublicKey,
 }
 
 func (c AcademyCurriculumReview) validate(now time.Time) error {
-	if (c.Version < 1 || c.Version > 4) || c.Scope != "academy_curriculum_review" || c.ApprovalKind != "migration_time" || c.Catalogue.validate(now) != nil || !c.ApprovedAt.After(c.Catalogue.CutoverAt) || c.ApprovedAt.After(now) || !c.ApprovedAt.Before(c.Catalogue.ExpiresAt) || c.CurriculumRows < 1 || c.CurriculumRows > 10000 || len(c.Approvals) != len(c.Catalogue.Cohorts) {
+	if (c.Version < 1 || c.Version > 5) || c.Scope != "academy_curriculum_review" || c.ApprovalKind != "migration_time" || c.Catalogue.validate(now) != nil || !c.ApprovedAt.After(c.Catalogue.CutoverAt) || c.ApprovedAt.After(now) || !c.ApprovedAt.Before(c.Catalogue.ExpiresAt) || c.CurriculumRows < 1 || c.CurriculumRows > 10000 || len(c.Approvals) != len(c.Catalogue.Cohorts) {
 		return ErrConfig
 	}
-	if c.Version == 4 {
+	if c.Version == 4 || c.Version == 5 {
 		if c.Archive == nil || c.Archive.validate() != nil {
 			return ErrConfig
 		}
 	} else if c.Archive != nil {
+		return ErrConfig
+	}
+	if c.Version == 5 && c.DeferredHistoryPolicy != DeferredAcademyHistoryPolicy || c.Version != 5 && c.DeferredHistoryPolicy != "" {
 		return ErrConfig
 	}
 	h, err := hex.DecodeString(c.CurriculumSHA256)
@@ -115,6 +119,8 @@ type AcademyCurriculumReviewReport struct {
 	RecordingReviewRows             int64  `json:"recording_review_rows"`
 	AssignmentReviewRows            int64  `json:"assignment_review_rows"`
 	DueDateReviewRows               int64  `json:"due_date_review_rows"`
+	DeferredHistoryFieldsPreserved  int64  `json:"deferred_history_fields_preserved"`
+	LearningHistoryImported         bool   `json:"learning_history_imported"`
 }
 
 func ValidateAcademyCurriculumReview(ctx context.Context, v VerifiedAcademyCurriculumReview, sourceURL, targetURL string) (AcademyCurriculumReviewReport, error) {
