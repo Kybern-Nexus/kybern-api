@@ -2928,6 +2928,25 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/history/sessions:
+    parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Attendance]
+      operationId: getMyHistoricalLearningSessions
+      summary: Read the caller's imported historical sessions and recordings
+      description: Regular session required. Private no-store read for the owning active or completed enrollment without a payment lock. Other owners and ineligible enrollments return 404. Includes only receipt-backed imported sessions and the caller's attendance. sourceCutoverAt identifies the historical snapshot, not ongoing synchronization with V1. Does not grant live participation or expose meeting URLs, authors, other learners, grades or private review evidence. Recording URLs are reviewed external links, not a claim that media bytes have been copied or verified.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 100000, default: 0 } }
+      responses:
+        "200": { description: Historical learning page., content: { application/json: { schema: { $ref: "#/components/schemas/HistoricalLearningSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/enrollments/{enrollmentID}/certificate:
     parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
     get:
@@ -4461,6 +4480,39 @@ components:
           schema:
             $ref: "#/components/schemas/AcceptedSuccess"
   schemas:
+    HistoricalLearningSuccess:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [items, limit, offset]
+          properties:
+            limit: { type: integer, minimum: 1, maximum: 100 }
+            offset: { type: integer, minimum: 0, maximum: 100000 }
+            items:
+              type: array
+              maxItems: 100
+              items:
+                type: object
+                required: [id, title, startsAt, endsAt, sourceCutoverAt, recordings]
+                properties:
+                  id: { $ref: "#/components/schemas/UUID" }
+                  title: { type: string }
+                  startsAt: { type: string, format: date-time }
+                  endsAt: { type: string, format: date-time }
+                  sourceCutoverAt: { type: string, format: date-time }
+                  firstJoinedAt: { type: string, format: date-time }
+                  recordings:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      required: [id, title, url]
+                      properties:
+                        id: { $ref: "#/components/schemas/UUID" }
+                        title: { type: string }
+                        url: { type: string, format: uri, pattern: '^https://' }
     AdminInstructor:
       type: object
       required: [userId, email, status, accessActive, assignments]

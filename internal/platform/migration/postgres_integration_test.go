@@ -42,7 +42,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 55})
+	}), migration.State{Version: 56})
 
 	database, err := pgx.ConnectConfig(ctx, testConfig)
 	if err != nil {
@@ -51,6 +51,21 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	t.Cleanup(func() {
 		_ = database.Close(context.Background())
 	})
+	// Historical receipts must round-trip only while empty; the new permission
+	// is never automatically assigned and down removes explicit test grants.
+	var granted bool
+	if err := database.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM auth.role_permissions rp JOIN auth.permissions p ON p.id=rp.permission_id WHERE p.permission_key='academy.legacy_learning.apply')`).Scan(&granted); err != nil || granted {
+		t.Fatal("historical learning permission was granted", err)
+	}
+	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM auth.roles r,auth.permissions p WHERE r.role_key='platform.admin' AND p.permission_key='academy.legacy_learning.apply'`); err != nil {
+		t.Fatal(err)
+	}
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionDown, Steps: 1}), migration.State{Version: 55})
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionUp, Steps: 1}), migration.State{Version: 56})
+	if err := database.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM auth.role_permissions rp JOIN auth.permissions p ON p.id=rp.permission_id WHERE p.permission_key='academy.legacy_learning.apply')`).Scan(&granted); err != nil || granted {
+		t.Fatal("historical permission restored a removed grant", err)
+	}
+	assertState(t, runMigration(t, ctx, engine, migration.Command{Direction: migration.DirectionDown, Steps: 1}), migration.State{Version: 55})
 	// Course admissions must round-trip before the historical migration checks.
 	assertCourseAdmissionsColumn := func(want bool) {
 		t.Helper()
@@ -203,7 +218,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 55})
+	}), migration.State{Version: 56})
 	// Migration 55 deliberately refuses rollback while a published course has
 	// closed admissions. Archive those historical test fixtures first so removing
 	// the flag cannot accidentally reopen them under the older schema.
@@ -216,7 +231,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	prepareAdmissionsRollback()
 	// Rollback must remove explicit operator assignments as well as the key.
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 11,
+		Direction: migration.DirectionDown, Steps: 12,
 	}), migration.State{Version: 44})
 	if _, err := database.Exec(ctx, `INSERT INTO auth.role_permissions(role_id,permission_id) SELECT r.id,p.id FROM (SELECT id FROM auth.roles ORDER BY id LIMIT 1) r,auth.permissions p WHERE p.permission_key='academy.legacy_enrollment.apply'`); err != nil {
 		t.Fatal(err)
@@ -452,7 +467,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
 		Direction: migration.DirectionUp,
-	}), migration.State{Version: 55})
+	}), migration.State{Version: 56})
 	// Validate the new operational grants before exercising the historical
 	// baseline assertions, which deliberately require unassigned permissions.
 	for _, key := range []string{"academy.instructor.administer", "academy.reporting.read", "content.manage", "workforce.member.read"} {
@@ -464,7 +479,7 @@ func TestMigrationsAgainstPostgreSQL(t *testing.T) {
 	assertAcademyApplyPermission(t, ctx, database, true)
 	prepareAdmissionsRollback()
 	assertState(t, runMigration(t, ctx, engine, migration.Command{
-		Direction: migration.DirectionDown, Steps: 11,
+		Direction: migration.DirectionDown, Steps: 12,
 	}), migration.State{Version: 44})
 	assertAcademyApplyPermission(t, ctx, database, true)
 	assertAcademyAdminRolesAndPermissions(t, ctx, database, true)

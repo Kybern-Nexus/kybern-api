@@ -370,5 +370,6 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	testPendingApplicationCLI(t, v, binary, env, key, source, target, mode == "pending-expiry")
 	if mode == "full" {
 		testCapstoneHistoryCLI(t, v, binary, env, key, source, target)
+		testLearningSessionsCLI(t, v, binary, env, key, source, target)
 	}
 }

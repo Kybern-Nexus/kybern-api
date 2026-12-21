@@ -461,6 +461,10 @@ func main() {
 		logger.Error("Academy capstone HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
+	if err := academyAPI.ConfigureLearningHistory(academy.NewLearningHistoryService(db)); err != nil {
+		logger.Error("Academy historical learning HTTP startup failed", "error", err)
+		os.Exit(1)
+	}
 	if err := academyAPI.ConfigureCertificates(academy.NewCertificateService(academy.NewPostgreSQLCapstoneStore(db))); err != nil {
 		logger.Error("Academy certificate HTTP startup failed", "error", err)
 		os.Exit(1)
