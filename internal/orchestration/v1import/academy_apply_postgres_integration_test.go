@@ -371,5 +371,6 @@ func testAcademyWriterCLI(t *testing.T, v VerifiedFinancialWriteIntent, binary s
 	if mode == "full" {
 		testCapstoneHistoryCLI(t, v, binary, env, key, source, target)
 		testLearningSessionsCLI(t, v, binary, env, key, source, target)
+		testAssignmentHistoryImportCLI(t, v, binary, env, key, source, target)
 	}
 }

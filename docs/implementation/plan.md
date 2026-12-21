@@ -326,13 +326,24 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-12-21): resumed migration work starts from merged PR #238 at main head `2ee48bc`, with PR #239 as the preservation prerequisite. The current rehearsal/apply-approval target is clean schema 56, requiring fresh approval signatures. Main local remains clean schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers. GitHub billing is resolved; backend, migrations and integration CI on PR #239 now pass.
+Integration baseline (2026-12-21): main now contains PR #239 and the #240 historical-learning implementation via promotion PR #241, merged as `3920d8a`; all promotion CI passed. The current rehearsal/apply-approval target is clean schema 57, requiring fresh approval signatures. Main local remains clean schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Native historical sessions, recordings and attendance**.
+Current increment: **Persist read-only assignment, submission and result history**.
+Explicit signed v2 assent imports original definitions and results into separate
+immutable Academy history tables, never live grades with invented authors,
+grading instants or passing thresholds. The compiled CLI verifies completed
+Identity/catalogue/paid-enrollment prerequisites, source chronology and current
+authority; data, mappings and journal commit atomically. Private owner history
+supports completed learners without reopening participation. Original file keys
+are retained privately, not download links or proof of copied media bytes.
+Remaining learning/media coverage and full-source rehearsals are still pending;
+MIG-003/MIG-004 stay In Progress. See [operator/API contract](../migration/assignment-history-import.md).
+
+Previous increment: **Native historical sessions, recordings and attendance**.
 The signed source-to-target CLI now imports ended sessions through an Academy-owned
 transaction port, exact immutable provenance receipts, completed prerequisite
 checks and deterministic mappings. Missing V1 authors/durations require reviewed

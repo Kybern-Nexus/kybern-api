@@ -111,4 +111,18 @@ func TestLegacySessionImportAgainstPostgreSQL(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT e.status='completed' AND h.status='completed' AND (SELECT count(*) FROM shared.outbox_events)=$2 FROM academy.enrollments e JOIN academy.cohorts h ON h.id=e.cohort_id WHERE e.id=$1::uuid`, e.ID, events).Scan(&unchanged); err != nil || !unchanged {
 		t.Fatalf("import changed lifecycle or emitted notifications: %v", err)
 	}
+	// Use an ordinary enrollment for this access-gate fixture. A historical
+	// full-payment receipt correctly forbids manufacturing a later payment lock.
+	if err := pool.WithinTransaction(ctx, func(tx database.Transaction) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO academy.enrollment_payment_locks(id,enrollment_id,installment_id,locked_at,created_at,updated_at) VALUES('d5000000-0000-4000-8000-000000000099',$1::uuid,'d5000000-0000-4000-8000-000000000098',now(),now(),now())`, e.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE academy.enrollments SET payment_lock_id='d5000000-0000-4000-8000-000000000099' WHERE id=$1::uuid`, e.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := history.Assignments(ctx, e.UserID, e.ID, 20, 0); !errors.Is(err, academy.ErrEnrollmentNotFound) {
+		t.Fatalf("payment-locked assignment history exposed: %v", err)
+	}
 }
