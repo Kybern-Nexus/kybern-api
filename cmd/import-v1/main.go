@@ -88,12 +88,17 @@ owner references, read-only. It does not approve curricula or instructor access.
 record-academy-approval stores signed version-2 migration-time approval evidence.
 inspect-academy-assignments inventories definition/submission review needs without
 writing assignments, checking enrollment or approving grades and files.
-apply-academy-catalogue requires a separate version-3 or version-4 signature and matching
+apply-academy-catalogue requires a separate version-3, version-4 or version-5 signature and matching
 recorded approval. It atomically imports the catalogue and instructor access;
 version-4 requires exact signed archive proof and archive key/directory settings;
-version-3 archive obligations and all session/assignment obligations block apply.
-archive-academy exports only reviewed routing values and transcripts into an
+version-3 archive obligations and version-3/4 session/assignment obligations block apply.
+Version-5 explicitly defers native history import only after exact version-2 archive
+proof preserves pending week recordings, assignment instructions and due dates.
+It does not import those fields into operational sessions or assignments.
+archive-academy version-1 exports only reviewed routing values and transcripts into an
 encrypted owner-only local archive with an explicit 180-day signed retention.
+Separately signed archive version-2 with preserve_pending_academy_history also
+preserves pending week recording links, assignment instructions and due dates.
 verify-academy-archive checks integrity without printing source content.
 purge-academy-archive removes only an authenticated archive whose deadline passed.
 

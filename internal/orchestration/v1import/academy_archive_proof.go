@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// AcademyArchiveProof is signed as part of a version-4 catalogue apply review.
+// AcademyArchiveProof is signed as part of a version-4/5 catalogue apply review.
 // The encrypted file is evidence, not permission to import or extend retention.
 type AcademyArchiveProof struct {
 	RunID  string `json:"run_id"`
@@ -30,7 +30,7 @@ func (p AcademyArchiveProof) validate() error {
 // source rows already checked by the importer, not just the envelope's counts.
 // A key holder cannot substitute values merely by re-encrypting the envelope.
 func verifyCatalogueArchive(c AcademyCurriculumReview, directory string, encryptionKey, reviewKey []byte, records []archiveRecord, now time.Time) error {
-	if c.Version != 4 || c.Archive == nil || c.Archive.validate() != nil {
+	if (c.Version != 4 && c.Version != 5) || c.Archive == nil || c.Archive.validate() != nil {
 		return ErrArchive
 	}
 	root, e := openArchiveDirectory(directory)
@@ -69,6 +69,9 @@ func verifyCatalogueArchive(c AcademyCurriculumReview, directory string, encrypt
 		return ErrArchive
 	}
 	a, b := v.config, c.Catalogue.Config
+	if c.Version == 4 && a.Version != 1 || c.Version == 5 && (a.Version != 2 || c.DeferredHistoryPolicy != DeferredAcademyHistoryPolicy) || validateAcademyArchiveRecords(a, p.Records) != nil {
+		return ErrArchive
+	}
 	if a.RunID != c.Archive.RunID || a.Namespace != b.Namespace || a.ActorID != b.ActorID || a.SourceCommit != b.SourceCommit || a.MigrationTree != b.MigrationTree || a.SourceDatabase != b.SourceDatabase || a.TargetDatabase != b.TargetDatabase || !a.CutoverAt.Equal(b.CutoverAt) || a.SourceRows != b.SourceRows || a.SourceSHA256 != b.SourceSHA256 || a.CurriculumRows != c.CurriculumRows || a.CurriculumSHA256 != c.CurriculumSHA256 || !archiveKeyMatches(a, encryptionKey) || now.Before(a.CreatedAt) || !now.Before(a.deleteAt()) || !slices.Equal(p.Records, records) {
 		return ErrArchive
 	}

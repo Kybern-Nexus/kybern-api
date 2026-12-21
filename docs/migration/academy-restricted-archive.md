@@ -14,6 +14,11 @@ import-v1 purge-academy-archive RUN_ID
 
 ## Signed review and authorization
 
+Version 1 below remains the routing/transcript-only contract. Separately signed
+version 2 adds pending week recording links, assignment instructions and due dates
+under an explicit `content_policy`; see [history preservation](academy-history-preservation.md).
+Retention and access restrictions below apply unchanged to both versions.
+
 Use a separate version-1 signed configuration, not a curriculum approval or
 catalogue apply manifest. Include the common run fields from
 [the importer contract](import-runner.md): run ID, namespace, named actor,
@@ -43,7 +48,7 @@ Sign exact JSON bytes with the separately trusted Ed25519 review key. The signin
 workflow must authenticate the named administrator. Export requires the actor's
 current `identity.legacy_import.apply`, `academy.cohort.administer`,
 `academy.course.administer`, `academy.curriculum.review`, and
-`academy.legacy_approval.record` permissions on a clean schema-43 isolated
+`academy.legacy_approval.record` permissions on a clean schema-55 isolated
 `kybern_rehearsal_*` / `kybern_test_*` target. No permissions are auto-granted.
 The existing Identity authorization tables are SHARE-locked during file export;
 lock waits are limited to 3 seconds and the target phase to 25 seconds.
@@ -81,13 +86,14 @@ filesystem tampering and key-holder forgery are outside this boundary.
 
 ## Contents, integrity and replay
 
-Only these non-null fields are archived, including empty strings:
+Version 1 archives only these non-null fields, including empty strings:
 
 - `cohorts.telegram_chat_id` with its source cohort ID;
 - `cohort_weeks.transcript` with source week and cohort IDs.
 
-Passwords, tokens, credentials, user profiles, week titles, recordings and
-assignment text are not copied into the artifact. Source snapshots remain
+Passwords, tokens, credentials, user profiles and week titles are never copied.
+Version 1 also excludes recording links and assignment text; version 2 explicitly
+preserves the additional pending fields described above. Source snapshots remain
 read-only and unchanged. Archive preservation can succeed for an otherwise
 invalid curriculum: this never approves/imports its operational content.
 Noncanonical, duplicate and orphan archive identifiers are rejected.

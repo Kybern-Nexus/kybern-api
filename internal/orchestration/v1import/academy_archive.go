@@ -32,6 +32,7 @@ type AcademyArchiveReview struct {
 	Classification   string    `json:"classification"`
 	AccessPolicy     string    `json:"access_policy"`
 	KeySHA256        string    `json:"key_sha256"`
+	ContentPolicy    string    `json:"content_policy,omitempty"`
 }
 
 type VerifiedAcademyArchive struct {
@@ -64,6 +65,11 @@ func (c AcademyArchiveReview) validate(now time.Time) error {
 func (c AcademyArchiveReview) validatePolicy(now time.Time, requireCurrentSource bool) error {
 	b := c.Config
 	b.Scope = Scope
+	// Archive v2 is a separately signed preservation policy, not Config's
+	// batched write mode. It retains the same atomic archive envelope.
+	if c.Version == 2 {
+		b.Version = 1
+	}
 	if !requireCurrentSource {
 		// An authenticated old archive must remain disposable after the ETL's
 		// currently pinned source revision changes. Never relax this for export.
@@ -77,7 +83,10 @@ func (c AcademyArchiveReview) validatePolicy(now time.Time, requireCurrentSource
 		b.SourceCommit = pin.Commit
 		b.MigrationTree = pin.MigrationTree
 	}
-	if b.validate(now) != nil || c.Scope != AcademyArchiveScope || c.Version != 1 || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 10000 || c.CurriculumRows < 0 || c.CurriculumRows > 10000 || c.CutoverAt.After(now) || c.CreatedAt.Before(c.CutoverAt) || c.CreatedAt.After(now) || !c.CreatedAt.Before(c.ExpiresAt) || !now.Before(c.deleteAt()) || c.RetentionDays != AcademyArchiveRetentionDays || c.Classification != "restricted_migration" || c.AccessPolicy != "migration_administrators_only" {
+	if b.validate(now) != nil || c.Scope != AcademyArchiveScope || (c.Version != 1 && c.Version != 2) || c.BatchSize != 0 || c.SourceRows < 1 || c.SourceRows > 10000 || c.CurriculumRows < 0 || c.CurriculumRows > 10000 || c.CutoverAt.After(now) || c.CreatedAt.Before(c.CutoverAt) || c.CreatedAt.After(now) || !c.CreatedAt.Before(c.ExpiresAt) || !now.Before(c.deleteAt()) || c.RetentionDays != AcademyArchiveRetentionDays || c.Classification != "restricted_migration" || c.AccessPolicy != "migration_administrators_only" {
+		return ErrConfig
+	}
+	if c.Version == 1 && c.ContentPolicy != "" || c.Version == 2 && c.ContentPolicy != DeferredAcademyHistoryPolicy {
 		return ErrConfig
 	}
 	for _, s := range []string{c.CurriculumSHA256, c.KeySHA256} {
@@ -110,6 +119,9 @@ type AcademyArchiveReport struct {
 	Status                string    `json:"status"`
 	RoutingRows           int64     `json:"routing_rows"`
 	TranscriptRows        int64     `json:"transcript_rows"`
+	RecordingRows         int64     `json:"recording_rows"`
+	AssignmentRows        int64     `json:"assignment_rows"`
+	DueDateRows           int64     `json:"due_date_rows"`
 	SHA256                string    `json:"sha256,omitempty"` // Ciphertext checksum, never a low-entropy field digest.
 	Classification        string    `json:"classification"`
 	AccessPolicy          string    `json:"access_policy"`
@@ -124,10 +136,17 @@ type AcademyArchiveReport struct {
 func archiveReport(c AcademyArchiveReview, records []archiveRecord) AcademyArchiveReport {
 	r := AcademyArchiveReport{RunID: c.RunID, Status: "blocked", Classification: c.Classification, AccessPolicy: c.AccessPolicy, RetentionDays: c.RetentionDays, DeleteAt: c.deleteAt()}
 	for _, v := range records {
-		if v.Entity == "cohorts" {
+		switch v.Field {
+		case "telegram_chat_id":
 			r.RoutingRows++
-		} else {
+		case "transcript":
 			r.TranscriptRows++
+		case "recording_url":
+			r.RecordingRows++
+		case "assignment_instructions":
+			r.AssignmentRows++
+		case "assignment_due_date":
+			r.DueDateRows++
 		}
 	}
 	return r
@@ -169,9 +188,7 @@ func ArchiveAcademy(ctx context.Context, v VerifiedAcademyArchive, sourceURL, ta
 			return ErrSource
 		}
 		seenWeeks[*w.ID] = true
-		if w.Transcript != nil {
-			records = append(records, archiveRecord{Entity: "cohort_weeks", SourceID: *w.ID, CohortID: *w.CohortID, Field: "transcript", Value: *w.Transcript})
-		}
+		records = append(records, academyWeekArchiveRecords(w, c.Version == 2)...)
 		return nil
 	})
 	if e != nil {
@@ -183,6 +200,9 @@ func ArchiveAcademy(ctx context.Context, v VerifiedAcademyArchive, sourceURL, ta
 	r = archiveReport(c, records)
 	if r.RoutingRows != s.RoutingArchiveRows || r.TranscriptRows != w.TranscriptArchiveRows {
 		return r, ErrSource
+	}
+	if validateAcademyArchiveRecords(c, records) != nil {
+		return r, ErrArchive
 	}
 	plain, e := json.Marshal(archivePayload{Review: v.raw, Signature: v.signature, Records: records})
 	if e != nil || len(plain) > maxArchivePlaintext {

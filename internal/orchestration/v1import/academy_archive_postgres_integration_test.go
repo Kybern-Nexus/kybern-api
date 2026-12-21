@@ -17,11 +17,20 @@ import (
 )
 
 func TestAcademyArchiveCommandAgainstPostgreSQL(t *testing.T) {
+	t.Run("v1", func(t *testing.T) { testAcademyArchiveCommand(t, false) })
+	t.Run("v2_history", func(t *testing.T) { testAcademyArchiveCommand(t, true) })
+}
+
+func testAcademyArchiveCommand(t *testing.T, withHistory bool) {
 	ctx := t.Context()
 	source := newSourceFixture(t)
 	target := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
 	sp, tp := source.OpenPool(t), target.OpenPool(t)
 	c, key, pub, priv := archiveReviewFixture(t)
+	if withHistory {
+		c.Version = 2
+		c.ContentPolicy = DeferredAcademyHistoryPolicy
+	}
 	c.SourceDatabase = source.Name()
 	c.TargetDatabase = target.Name()
 	c.CurriculumRows = 2
@@ -42,6 +51,9 @@ func TestAcademyArchiveCommandAgainstPostgreSQL(t *testing.T) {
 	sourceSQL(`INSERT INTO public.cohorts(id,name,status,created_at,telegram_chat_id) VALUES('1','Private cohort','active',$1,'private-routing')`, c.CutoverAt.Add(-time.Hour))
 	sourceSQL(`INSERT INTO public.cohort_weeks(id,cohort_id,week_number,title,materials,created_at,updated_at,transcript,assignment_instructions) VALUES('1','1','1','Not archived title','[]',$1,$1,'Private transcript with unicode — and newline
 preserved','Do not archive assignment text'),('2','1','2','Another title','[]',$1,$1,'',NULL)`, c.CutoverAt.Add(-time.Minute))
+	if withHistory {
+		sourceSQL(`UPDATE public.cohort_weeks SET recording_url='http://private.invalid/recording?token=restricted',assignment_due_date=$1 WHERE id='1'`, c.CutoverAt.Add(time.Hour))
+	}
 	s, e := InspectAcademyCohorts(ctx, source.URL(), c.CutoverAt)
 	if e != nil {
 		t.Fatal(e)
@@ -102,7 +114,7 @@ preserved','Do not archive assignment text'),('2','1','2','Another title','[]',$
 		if before != fingerprint() {
 			t.Fatal("archive command mutated target")
 		}
-		for _, secret := range []string{"Private transcript", "private-routing", c.ActorID, base64.StdEncoding.EncodeToString(key)} {
+		for _, secret := range []string{"Private transcript", "private-routing", "Do not archive assignment", "private.invalid", c.ActorID, base64.StdEncoding.EncodeToString(key)} {
 			if bytes.Contains(out, []byte(secret)) {
 				t.Fatal("sensitive output")
 			}
@@ -125,6 +137,9 @@ preserved','Do not archive assignment text'),('2','1','2','Another title','[]',$
 	if r.Status != "archive_written" || !r.ArchiveWritten || r.RoutingRows != 1 || r.TranscriptRows != 2 || r.TargetWritten || r.FullMigrationComplete || !r.DeleteAt.Equal(c.CreatedAt.Add(180*24*time.Hour)) {
 		t.Fatalf("report %+v", r)
 	}
+	if withHistory && (r.RecordingRows != 1 || r.AssignmentRows != 1 || r.DueDateRows != 1) {
+		t.Fatalf("wrong deferred counts: %+v", r)
+	}
 	path := filepath.Join(dir, c.RunID+".karchive")
 	encrypted, e := os.ReadFile(path)
 	if e != nil {
@@ -134,7 +149,7 @@ preserved','Do not archive assignment text'),('2','1','2','Another title','[]',$
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !bytes.Contains(plain, []byte("Private transcript")) || !bytes.Contains(plain, []byte("private-routing")) || bytes.Contains(plain, []byte("Not archived title")) || bytes.Contains(plain, []byte("Do not archive assignment")) {
+	if !bytes.Contains(plain, []byte("Private transcript")) || !bytes.Contains(plain, []byte("private-routing")) || bytes.Contains(plain, []byte("Not archived title")) || bytes.Contains(plain, []byte("Do not archive assignment")) != withHistory || bytes.Contains(plain, []byte("private.invalid")) != withHistory {
 		t.Fatal("incorrect field allow-list")
 	}
 	clear(plain)

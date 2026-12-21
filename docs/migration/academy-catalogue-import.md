@@ -26,9 +26,15 @@ version-2 approval. Versions 1–3 reject an archive proof field. A version-4
 review without proof fails; merely setting archive environment variables never
 upgrades a version-3 review. See [archive proof](#archive-proof).
 
+Separately signed **version 5** requires archive v2 and an explicit
+`deferred_history_policy` to preserve pending week history before catalogue
+mapping. It does not import that history into operational sessions or assignments.
+See [history preservation](academy-history-preservation.md) for exact policy fields
+and the still-outstanding native migration work. V3/v4 behavior remains unchanged.
+
 Use the existing `KYBERN_V1_DATABASE_URL`, `KYBERN_IMPORT_DATABASE_URL`, and
 `KYBERN_IMPORT_REVIEW_KEY` environment variables. The target must be an isolated
-`kybern_rehearsal_*` or `kybern_test_*` database at tracked schema **43**, clean.
+`kybern_rehearsal_*` or `kybern_test_*` database at tracked schema **55**, clean.
 This increment introduces no tables or untracked DDL. It uses the existing
 Academy schema, immutable approval ledger, legacy ID registry and import journal.
 
@@ -57,12 +63,11 @@ supported cohort states receive published courses. Existing reviewed cohort
 schedule/state dates remain unchanged.
 
 **Recording, assignment-instruction and assignment-due-date obligations still
-block this adapter before writes. Version 3 also blocks routing/transcript
-obligations; version 4 requires verified archive proof for them.** Outstanding
-fields need their preservation/mapping adapters; do not delete or strip source
-fields to bypass the blocker. The aggregate report identifies outstanding row
-counts. This restriction means the command is not yet suitable for an arbitrary
-full V1 dataset, even when its catalogue content is otherwise valid.
+block versions 3/4 before writes.** Version 3 also blocks routing/transcript
+obligations; version 4 requires archive v1 proof for them. Version 5 requires
+explicit archive v2 preservation and reports all native-history obligations as
+still pending. Do not strip source fields to bypass old-version blockers or
+mistake temporary preservation for native learning-history completion.
 
 ## Archive proof
 

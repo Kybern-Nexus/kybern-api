@@ -23,9 +23,11 @@ import (
 func TestAcademyCatalogueImportCommandAgainstPostgreSQL(t *testing.T) {
 	t.Run("without_archive", func(t *testing.T) { testAcademyCatalogueImport(t, false) })
 	t.Run("with_archive_proof", func(t *testing.T) { testAcademyCatalogueImport(t, true) })
+	t.Run("with_deferred_history", func(t *testing.T) { testAcademyCatalogueImport(t, true, true) })
 }
 
-func testAcademyCatalogueImport(t *testing.T, withArchive bool) {
+func testAcademyCatalogueImport(t *testing.T, withArchive bool, history ...bool) {
+	withHistory := len(history) > 0 && history[0]
 	ctx := t.Context()
 	source := newSourceFixture(t)
 	target := integration.NewPostgreSQL(t, integration.WithMigrations(migrations.Files))
@@ -96,6 +98,9 @@ func testAcademyCatalogueImport(t *testing.T, withArchive bool) {
 	if withArchive {
 		sourceSQL(`UPDATE public.cohorts SET telegram_chat_id='private-routing' WHERE id='1'; UPDATE public.cohort_weeks SET transcript=CASE WHEN id='1' THEN E'Private transcript —\nline two' ELSE '' END`)
 	}
+	if withHistory {
+		sourceSQL(`UPDATE public.cohort_weeks SET recording_url=CASE WHEN id='1' THEN 'http://private.invalid/recording?token=restricted' ELSE '' END,assignment_instructions=CASE WHEN id='1' THEN E'Private instructions —\nline two' ELSE '' END,assignment_due_date=CASE WHEN id='1' THEN $1::timestamptz ELSE NULL END`, c.Catalogue.CutoverAt.Add(-time.Minute))
+	}
 	refresh := func() {
 		t.Helper()
 		s, e := InspectAcademyCohorts(ctx, source.URL(), c.Catalogue.CutoverAt)
@@ -147,7 +152,7 @@ func testAcademyCatalogueImport(t *testing.T, withArchive bool) {
 		if (e == nil) != success {
 			t.Fatalf("%s success=%t: %v %s", mode, success, e, out)
 		}
-		if bytes.Contains(out, []byte("Private week")) || bytes.Contains(out, []byte("Private transcript")) || bytes.Contains(out, []byte("private-routing")) || bytes.Contains(out, []byte(owner("1"))) {
+		if bytes.Contains(out, []byte("Private week")) || bytes.Contains(out, []byte("Private transcript")) || bytes.Contains(out, []byte("Private instructions")) || bytes.Contains(out, []byte("private.invalid")) || bytes.Contains(out, []byte("private-routing")) || bytes.Contains(out, []byte(owner("1"))) {
 			t.Fatal("private output")
 		}
 		var r AcademyCurriculumReviewReport
@@ -180,6 +185,10 @@ func testAcademyCatalogueImport(t *testing.T, withArchive bool) {
 		ac.Config = c.Catalogue.Config
 		ac.RunID = uuid.NewString()
 		ac.Scope, ac.Version = AcademyArchiveScope, 1
+		if withHistory {
+			ac.Version = 2
+			ac.ContentPolicy = DeferredAcademyHistoryPolicy
+		}
 		ac.CurriculumRows, ac.CurriculumSHA256 = c.CurriculumRows, c.CurriculumSHA256
 		raw, _ := json.Marshal(ac)
 		v, err := VerifyAcademyArchiveReview(raw, ed25519.Sign(secret, raw), key, time.Now())
@@ -192,6 +201,10 @@ func testAcademyCatalogueImport(t *testing.T, withArchive bool) {
 			t.Fatal(err)
 		}
 		c.Version = 4
+		if withHistory {
+			c.Version = 5
+			c.DeferredHistoryPolicy = DeferredAcademyHistoryPolicy
+		}
 		c.Archive = &AcademyArchiveProof{RunID: ac.RunID, SHA256: ar.SHA256}
 		run("apply-academy-catalogue", false) // no directory or encryption key
 		zero()
@@ -241,9 +254,45 @@ func testAcademyCatalogueImport(t *testing.T, withArchive bool) {
 			t.Fatal(err)
 		}
 		c.Archive.SHA256 = digest
+		if withHistory {
+			// A renewed ciphertext proof cannot hide loss/substitution of the
+			// newly preserved fields either. These are test-only corruptions.
+			for _, field := range []string{"recording_url", "assignment_instructions", "assignment_due_date"} {
+				var changed archivePayload
+				if json.Unmarshal(plain, &changed) != nil {
+					t.Fatal("bad test archive")
+				}
+				for i, record := range changed.Records {
+					if record.Field == field {
+						changed.Records = append(changed.Records[:i], changed.Records[i+1:]...)
+						break
+					}
+				}
+				body, _ := json.Marshal(changed)
+				corrupted, err := sealArchive(encryptionKey, body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(artifact, corrupted, 0600); err != nil {
+					t.Fatal(err)
+				}
+				h := sha256.Sum256(corrupted)
+				c.Archive.SHA256 = hex.EncodeToString(h[:])
+				run("apply-academy-catalogue", false)
+				zero()
+			}
+			if err := os.WriteFile(artifact, originalFile, 0600); err != nil {
+				t.Fatal(err)
+			}
+			c.Archive.SHA256 = digest
+		}
 		// Still report and block session/assignment obligations before archive
 		// consumption, even after signing the changed source snapshot.
-		for _, field := range []string{"recording_url", "assignment_instructions", "assignment_due_date"} {
+		fields := []string{"recording_url", "assignment_instructions", "assignment_due_date"}
+		if withHistory {
+			fields = nil
+		} // v3/v4 behavior is exercised by the older subtest.
+		for _, field := range fields {
 			value := "'https://example.test/recording'"
 			if field == "assignment_due_date" {
 				value = "'2020-01-01T00:00:00Z'"
@@ -309,6 +358,17 @@ func testAcademyCatalogueImport(t *testing.T, withArchive bool) {
 	}
 	if r1.ArchiveProofVerified != withArchive || r2.ArchiveProofVerified != withArchive {
 		t.Fatal("wrong archive proof result")
+	}
+	if withHistory {
+		for _, r := range []AcademyCurriculumReviewReport{r1, r2} {
+			if r.DeferredHistoryFieldsPreserved != 5 || r.RecordingReviewRows != 1 || r.AssignmentReviewRows != 1 || r.DueDateReviewRows != 1 || r.LearningHistoryImported || r.FullMigrationComplete {
+				t.Fatalf("false native history claim: %+v", r)
+			}
+		}
+		var noHistory bool
+		if err := tp.QueryRow(ctx, `SELECT (SELECT count(*) FROM academy.class_sessions)=0 AND (SELECT count(*) FROM academy.class_session_recordings)=0 AND (SELECT count(*) FROM academy.assignments)=0`).Scan(&noHistory); err != nil || !noHistory {
+			t.Fatal("archive became native history", err)
+		}
 	}
 	var valid bool
 	if e := tp.QueryRow(ctx, `SELECT (SELECT count(*) FROM academy.cohorts)=2 AND (SELECT count(*) FROM academy.courses WHERE status='published')=1 AND (SELECT count(*) FROM academy.courses WHERE status='archived')=1 AND (SELECT count(*) FROM academy.course_instructor_assignments)=3 AND (SELECT count(*) FROM academy.curriculum_versions WHERE status='approved')=2 AND (SELECT count(*) FROM academy.curriculum_reviews)=2 AND (SELECT count(*) FROM academy.curriculum_weeks)=2 AND (SELECT count(*) FROM academy.curriculum_materials)=1 AND (SELECT count(*) FROM shared.legacy_id_mappings WHERE created_by_run_id=$1::uuid)=8 AND (SELECT count(*) FROM shared.outbox_events)=0`, c.Catalogue.RunID).Scan(&valid); e != nil || !valid {
