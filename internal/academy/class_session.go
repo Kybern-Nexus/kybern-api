@@ -73,6 +73,11 @@ func NewClassSession(
 	createdBy UserID,
 	createdAt time.Time,
 ) (ClassSession, error) {
+	// Live scheduling always requires a usable meeting link. Structural reads
+	// may represent unknown links in receipt-backed historical sessions.
+	if err := validateSecureSessionURL("meeting_url", meetingURL); err != nil {
+		return ClassSession{}, err
+	}
 	session := ClassSession{
 		ID: id, CourseID: courseID, CurriculumVersionID: versionID,
 		CurriculumWeekID: weekID, Title: title, MeetingURL: meetingURL,
@@ -104,7 +109,7 @@ func (session ClassSession) Validate() error {
 	if err := validateText("class_session_title", session.Title, true, maximumClassSessionTitle); err != nil {
 		return err
 	}
-	if err := validateSecureSessionURL("meeting_url", session.MeetingURL); err != nil {
+	if err := validateSecureSessionURL("meeting_url", session.MeetingURL); session.MeetingURL != "" && err != nil {
 		return err
 	}
 	if session.StartsAt.IsZero() {

@@ -21,6 +21,10 @@ const usage = `Usage:
   import-v1 validate CONFIG.json SIGNATURE.base64
   import-v1 apply CONFIG.json SIGNATURE.base64
   import-v1 inspect-identity
+  import-v1 inspect-learning-sessions
+  import-v1 validate-learning-sessions REVIEW.json SIGNATURE.base64
+  import-v1 apply-learning-sessions REVIEW.json SIGNATURE.base64
+  import-v1 reconcile-learning-sessions REVIEW.json SIGNATURE.base64
   import-v1 inspect-capstone-history
   import-v1 validate-capstone-history REVIEW.json SIGNATURE.base64
   import-v1 apply-capstone-history REVIEW.json SIGNATURE.base64
@@ -119,6 +123,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) > 0 && (args[0] == "inspect-learning-sessions" || args[0] == "validate-learning-sessions" || args[0] == "apply-learning-sessions" || args[0] == "reconcile-learning-sessions") {
+		return runLearningSessions(ctx, args, env, out, diagnostics)
+	}
 	if len(args) > 0 && (args[0] == "inspect-capstone-history" || args[0] == "validate-capstone-history" || args[0] == "apply-capstone-history" || args[0] == "reconcile-capstone-history") {
 		return runCapstoneHistory(ctx, args, env, out, diagnostics)
 	}

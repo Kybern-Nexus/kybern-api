@@ -326,13 +326,29 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-12-21): resumed migration work starts from merged PR #238 at main head `2ee48bc`. The current rehearsal/apply-approval target is clean schema 55, requiring fresh approval signatures. Main local remains clean schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-12-21): resumed migration work starts from merged PR #238 at main head `2ee48bc`, with PR #239 as the preservation prerequisite. The current rehearsal/apply-approval target is clean schema 56, requiring fresh approval signatures. Main local remains clean schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers. GitHub billing is resolved; backend, migrations and integration CI on PR #239 now pass.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
 
-Current increment: **Preserve pending week history before catalogue import**.
+Current increment: **Native historical sessions, recordings and attendance**.
+The signed source-to-target CLI now imports ended sessions through an Academy-owned
+transaction port, exact immutable provenance receipts, completed prerequisite
+checks and deterministic mappings. Missing V1 authors/durations require reviewed
+evidence; locked or ambiguous media is held, not published. Completed learners
+receive a separate private read-only history endpoint, never reopened participation.
+External recording links are not proof of copied media bytes. Assignments, remaining
+historical learning/media and the full rehearsal remain pending; MIG-003/MIG-004
+stay In Progress. See [operator and API contract](../migration/learning-sessions-import.md).
+
+V2 readiness is separate from retiring V1. Both may run side by side. V1 remains
+authoritative for its existing cohort until an explicit ownership handoff; this work
+does not enable bidirectional synchronization, duplicate billing/webhook processing,
+or automatic cutover. Rehearsals use frozen snapshots and isolated targets. A fresh
+snapshot/delta and reconciliation are required before any later authority handoff.
+
+Previous increment: **Preserve pending week history before catalogue import**.
 Archive v2 and catalogue v5 require separate signed preservation/deferral policies
 and exact archive proof for week recording links, assignment instructions and due
 dates. Older versions keep their original blockers. Native catalogue mappings can
