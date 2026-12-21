@@ -1,5 +1,19 @@
 package academy
 
+import (
+	"path"
+	"strings"
+)
+
+// ValidateLegacyAssignmentDocument checks bytes with the same format policy as
+// live uploads without applying live enrollment/submission eligibility rules.
+func ValidateLegacyAssignmentDocument(filename string, body []byte) (string, error) {
+	if len(filename) == 0 || len(filename) > maximumAssignmentFilename || path.Base(filename) != filename || strings.Contains(filename, "\\") || len(body) == 0 || int64(len(body)) > MaximumAssignmentFileBytes {
+		return "", ErrInvalidModel
+	}
+	return assignmentUploadType(filename, body)
+}
+
 // ValidateLegacyAssignmentDefinitionText reuses live content bounds without
 // pretending a historical definition is a newly authored live assignment.
 func ValidateLegacyAssignmentDefinitionText(title, instructions string) error {

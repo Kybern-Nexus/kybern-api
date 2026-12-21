@@ -17,6 +17,9 @@ import (
 )
 
 const usage = `Usage:
+  import-v1 validate-assignment-media-copy REVIEW.json SIGNATURE.base64
+  import-v1 copy-assignment-media REVIEW.json SIGNATURE.base64
+  import-v1 verify-assignment-media-copy REVIEW.json SIGNATURE.base64
   import-v1 validate-assignment-history-import REVIEW.json SIGNATURE.base64
   import-v1 apply-assignment-history-import REVIEW.json SIGNATURE.base64
   import-v1 reconcile-assignment-history-import REVIEW.json SIGNATURE.base64
@@ -126,6 +129,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) > 0 && (args[0] == "validate-assignment-media-copy" || args[0] == "copy-assignment-media" || args[0] == "verify-assignment-media-copy") {
+		return runAssignmentMedia(ctx, args, env, out, diagnostics)
+	}
 	if len(args) > 0 && (args[0] == "validate-assignment-history-import" || args[0] == "apply-assignment-history-import" || args[0] == "reconcile-assignment-history-import") {
 		return runAssignmentHistoryImport(ctx, args, env, out, diagnostics)
 	}

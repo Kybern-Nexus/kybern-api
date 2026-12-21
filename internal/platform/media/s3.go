@@ -76,7 +76,12 @@ func envDefault(name, fallback string) string {
 	return fallback
 }
 func objectMetadata(m Metadata) map[string]string {
-	return map[string]string{"filename": base64.RawURLEncoding.EncodeToString([]byte(m.Filename)), "sha256": m.SHA256}
+	out := map[string]string{"filename": base64.RawURLEncoding.EncodeToString([]byte(m.Filename)), "sha256": m.SHA256}
+	if m.MigrationRunID != "" {
+		out["migration-run-id"] = m.MigrationRunID
+		out["migration-intent-sha256"] = m.MigrationIntentSHA256
+	}
+	return out
 }
 func (s *S3) Put(ctx context.Context, key string, m Metadata, body io.ReadSeeker) error {
 	digest, err := hex.DecodeString(m.SHA256)
@@ -103,11 +108,14 @@ func (s *S3) verifiedHead(ctx context.Context, key string, m Metadata) (*s3.Head
 	if err != nil {
 		var apiErr smithy.APIError
 		if errors.As(err, &apiErr) && (apiErr.ErrorCode() == "NotFound" || apiErr.ErrorCode() == "NoSuchKey") {
-			return nil, ErrMismatch
+			return nil, fmt.Errorf("%w: %w", ErrMismatch, ErrNotFound)
 		}
 		return nil, errors.New("private media verification unavailable")
 	}
 	if aws.ToInt64(out.ContentLength) != m.SizeBytes || aws.ToString(out.ContentType) != m.ContentType || out.Metadata["sha256"] != m.SHA256 || out.Metadata["filename"] != objectMetadata(m)["filename"] {
+		return nil, ErrMismatch
+	}
+	if m.MigrationRunID != "" && (out.Metadata["migration-run-id"] != m.MigrationRunID || out.Metadata["migration-intent-sha256"] != m.MigrationIntentSHA256 || out.ServerSideEncryption != types.ServerSideEncryptionAes256) {
 		return nil, ErrMismatch
 	}
 	return out, nil

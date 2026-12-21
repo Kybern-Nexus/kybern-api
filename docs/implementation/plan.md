@@ -257,7 +257,7 @@ Goal: prove repeatable, reconciled migration before production cutover.
 | MIG-002 | Implement legacy-ID mapping storage | DONE |
 | MIG-003 | Build repeatable extract/transform/load tooling | IN PROGRESS |
 | MIG-004 | Build financial reconciliation reports | IN PROGRESS |
-| MIG-005 | Build media migration and validation manifest | TODO |
+| MIG-005 | Build media migration and validation manifest | IN PROGRESS |
 | MIG-006 | Create sanitized rehearsal snapshot | TODO |
 | MIG-007 | Run first full migration rehearsal | TODO |
 | MIG-008 | Resolve discrepancies and run second rehearsal | TODO |
@@ -326,13 +326,26 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-12-21): main now contains PR #239 and the #240 historical-learning implementation via promotion PR #241, merged as `3920d8a`; all promotion CI passed. The current rehearsal/apply-approval target is clean schema 57, requiring fresh approval signatures. Main local remains clean schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-12-21): main now contains assignment-history PR #242 as `3be1b52`, with all exact-head CI passed. The reviewed rehearsal target remains clean schema 57; the media staging increment adds no schema or HTTP change. Main local remains clean schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
-Current task: **MIG-003 — Build repeatable extract/transform/load tooling**
+Current task: **MIG-005 — Build media migration and validation manifest**
 
-Current increment: **Persist read-only assignment, submission and result history**.
+Current increment: **Source-bound assignment media copy and byte verification**.
+Signed v1 validation/v2 copy manifests bind complete selected submission key
+positions to immutable imported assignment evidence and completed parent runs.
+The CLI pins source object reads, validates bytes/type/size/hash, conditionally
+writes private provenance-marked objects, and reads back actual destination bytes.
+Retries verify matching staged objects rather than overwrite foreign lookalikes;
+failures explicitly warn that private partial staging may remain. Reuses one DB
+pool and short read-only authorization checks, never a DB transaction across S3 I/O.
+Learner publication, historical file bindings, remaining media families, live AWS
+acceptance and full-source rehearsal remain pending. MIG-003/MIG-004/MIG-005 stay
+In Progress. See [manifest/operator contract](../migration/assignment-media-copy.md).
+
+Previous increment: **Persist read-only assignment, submission and result history**
+(PR #242, merged as `3be1b52`; exact-head CI passed).
 Explicit signed v2 assent imports original definitions and results into separate
 immutable Academy history tables, never live grades with invented authors,
 grading instants or passing thresholds. The compiled CLI verifies completed

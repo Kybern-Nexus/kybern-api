@@ -72,6 +72,11 @@ and deployment lifecycle/recovery verification remain OPS-006 work.
 ## V1 to V2
 
 No bulk copy, import, deletion or production object writes are performed here.
+The subsequent [MIG-005 assignment copy stage](../migration/assignment-media-copy.md)
+can now verify and stage source-bound historical document bytes through a
+separately authorized operator CLI. It does not create native file bindings,
+upload receipts or learner download routes; historical files remain
+`not_migrated` until that separate publication boundary is implemented.
 Existing migration manifests must preserve source keys and validate bytes,
 checksum and content type before binding any imported file metadata. Imported
 objects need matching S3 metadata (encoded filename and sha256) in the target
