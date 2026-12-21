@@ -2928,6 +2928,25 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/enrollments/{enrollmentID}/history/assignments:
+    parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Academy Assignments]
+      operationId: getMyHistoricalAssignmentResults
+      summary: Read the caller's immutable legacy assignments and recorded results
+      description: Regular session and exact active/completed enrollment ownership without a payment lock required. Other owners and ineligible enrollments return 404. Private no-store page; definitions and only the caller's results. Outcomes and scores are independent original facts, never recalculated against a new passing threshold. Missing feedback remains null. Graders, grading instants and original grading policy are unknown, not reconstructed. Read-only evidence cannot be submitted, regraded or edited through live assignment APIs. File keys and download URLs are not exposed; filesStatus=not_migrated means original file references still await verified media copying. sourceCutoverAt is a frozen snapshot, not live V1 synchronization.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 100000, default: 0 } }
+      responses:
+        "200": { description: Original historical assignment evidence., content: { application/json: { schema: { $ref: "#/components/schemas/HistoricalAssignmentSuccess" } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/enrollments/{enrollmentID}/history/sessions:
     parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
     get:
@@ -4480,6 +4499,45 @@ components:
           schema:
             $ref: "#/components/schemas/AcceptedSuccess"
   schemas:
+    HistoricalAssignmentSuccess:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [items, limit, offset]
+          properties:
+            limit: { type: integer, minimum: 1, maximum: 100 }
+            offset: { type: integer, minimum: 0, maximum: 100000 }
+            items:
+              type: array
+              maxItems: 100
+              items:
+                type: object
+                required: [id, curriculumWeekId, weekPosition, title, instructions, dueAt, sourceCutoverAt, readOnly]
+                properties:
+                  id: { $ref: "#/components/schemas/UUID" }
+                  title: { type: string }
+                  instructions: { type: string }
+                  curriculumWeekId: { $ref: "#/components/schemas/UUID" }
+                  weekPosition: { type: integer, minimum: 1 }
+                  dueAt: { type: string, format: date-time }
+                  sourceCutoverAt: { type: string, format: date-time }
+                  readOnly: { type: boolean, enum: [true] }
+                  result:
+                    type: object
+                    required: [id, status, score, feedback, comment, submittedAt, late, filesStatus, historicalAttributionKnown]
+                    properties:
+                      id: { $ref: "#/components/schemas/UUID" }
+                      status: { type: string, enum: [pending, passed, failed] }
+                      score: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+                      feedback: { type: [string, 'null'] }
+                      comment: { type: [string, 'null'] }
+                      repositoryUrl: { type: string, format: uri, pattern: '^https://' }
+                      submittedAt: { type: string, format: date-time }
+                      late: { type: boolean }
+                      filesStatus: { type: string, enum: [none, not_migrated] }
+                      historicalAttributionKnown: { type: boolean, enum: [false] }
     HistoricalLearningSuccess:
       type: object
       required: [data]

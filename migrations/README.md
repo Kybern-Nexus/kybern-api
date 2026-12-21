@@ -405,3 +405,12 @@ their existing scope checks and mandatory meeting URLs. Down refuses to erase
 populated provenance; an empty down/up restores the original live gates. The
 exact reviewed import target is schema 56, requiring fresh signed approvals.
 See [historical learning import](../docs/migration/learning-sessions-import.md).
+
+Migration `000057` adds immutable legacy assignment definitions and result
+evidence, separate from operational assignments/grades. Original source fields
+and separate import/reviewer provenance are retained without invented authors,
+graders, grading times or thresholds. Native curriculum/enrollment scope is
+enforced; no live rules or automatic grants change. Empty down/up is reversible;
+populated down refuses to erase history. The exact reviewed import target is
+schema 57 and needs fresh signatures. See
+[assignment history import](../docs/migration/assignment-history-import.md).

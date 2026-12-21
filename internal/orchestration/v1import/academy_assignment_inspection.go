@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/Kybern-Nexus/kybern-api/internal/academy"
 	"strconv"
 	"strings"
 	"time"
@@ -41,31 +42,12 @@ type assignmentSourceCohort struct {
 	ID        *string    `json:"id"`
 	CreatedAt *time.Time `json:"created_at"`
 }
-type assignmentSourceWeek struct {
-	ID           *string    `json:"id"`
-	CohortID     *string    `json:"cohort_id"`
-	Title        *string    `json:"title"`
-	Instructions *string    `json:"assignment_instructions"`
-	CreatedAt    *time.Time `json:"created_at"`
-	UpdatedAt    *time.Time `json:"updated_at"`
-	DueAt        *time.Time `json:"assignment_due_date"`
-}
+type assignmentSourceWeek = academy.LegacyAssignmentDefinitionEvidence
 type assignmentSourceStudent struct {
 	ID       *string `json:"id"`
 	CohortID *string `json:"cohort_id"`
 }
-type assignmentSourceSubmission struct {
-	ID         *string    `json:"id"`
-	StudentID  *string    `json:"student_id"`
-	WeekID     *string    `json:"week_id"`
-	Repository *string    `json:"github_url"`
-	Status     *string    `json:"status"`
-	Feedback   *string    `json:"admin_feedback"`
-	CreatedAt  *time.Time `json:"created_at"`
-	Score      *string    `json:"score"`
-	Files      *string    `json:"submission_file_keys"`
-	Comment    *string    `json:"comment"`
-}
+type assignmentSourceSubmission = academy.LegacyAssignmentResultEvidence
 
 // InspectAcademyAssignments reads the complete bounded projection in one pinned
 // repeatable-read, read-only source transaction. In particular, it never reads

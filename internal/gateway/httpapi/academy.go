@@ -187,34 +187,35 @@ type AcademyAPI struct {
 	browserCSRFFetcher interface {
 		BrowserCSRF(context.Context, string) (identity.CSRFSecret, error)
 	}
-	instructors     *instructoradmin.Service
-	qaFixtures      AcademyQAFixtureUseCases
-	workspace       AcademyWorkspaceUseCases
-	logger          *slog.Logger
-	sessions        *SessionMiddleware
-	admin           AcademyAdministrationUseCases
-	applications    AcademyApplicationUseCases
-	catalog         AcademyCatalogUseCases
-	checkout        EnrollmentCheckoutUseCases
-	billingSummary  EnrollmentBillingUseCases
-	curriculum      CurriculumContentUseCases
-	classSessions   ClassSessionUseCases
-	attendance      AttendanceUseCases
-	assignments     AssignmentUseCases
-	assignmentMedia AssignmentMediaUseCases
-	labs            LabUseCases
-	discussions     DiscussionUseCases
-	notifications   NotificationUseCases
-	policy          *BrowserPolicy
-	access          ApplicantAccessUseCases
-	delivery        ApplicantAccessDelivery
-	manualPayments  ManualPaymentUseCases
-	discipline      DisciplineUseCases
-	capstones       CapstoneUseCases
-	certificates    CertificateUseCases
-	learningHistory LearningHistoryUseCases
-	reporting       ReportingUseCases
-	clock           func() time.Time
+	instructors       *instructoradmin.Service
+	qaFixtures        AcademyQAFixtureUseCases
+	workspace         AcademyWorkspaceUseCases
+	logger            *slog.Logger
+	sessions          *SessionMiddleware
+	admin             AcademyAdministrationUseCases
+	applications      AcademyApplicationUseCases
+	catalog           AcademyCatalogUseCases
+	checkout          EnrollmentCheckoutUseCases
+	billingSummary    EnrollmentBillingUseCases
+	curriculum        CurriculumContentUseCases
+	classSessions     ClassSessionUseCases
+	attendance        AttendanceUseCases
+	assignments       AssignmentUseCases
+	assignmentMedia   AssignmentMediaUseCases
+	labs              LabUseCases
+	discussions       DiscussionUseCases
+	notifications     NotificationUseCases
+	policy            *BrowserPolicy
+	access            ApplicantAccessUseCases
+	delivery          ApplicantAccessDelivery
+	manualPayments    ManualPaymentUseCases
+	discipline        DisciplineUseCases
+	capstones         CapstoneUseCases
+	certificates      CertificateUseCases
+	learningHistory   LearningHistoryUseCases
+	assignmentHistory AssignmentHistoryUseCases
+	reporting         ReportingUseCases
+	clock             func() time.Time
 }
 
 func (api *AcademyAPI) ConfigureEnrollmentBilling(service EnrollmentBillingUseCases) error {
@@ -424,6 +425,10 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	if api.learningHistory != nil {
 		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/history/sessions", http.HandlerFunc(api.getLearningHistory), false)
 		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/history/sessions", methodNotAllowed(http.MethodGet))
+	}
+	if api.assignmentHistory != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/history/assignments", http.HandlerFunc(api.getAssignmentHistory), false)
+		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/history/assignments", methodNotAllowed(http.MethodGet))
 	}
 	if api.certificates != nil {
 		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/certificate", http.HandlerFunc(api.getMyCertificate), false)

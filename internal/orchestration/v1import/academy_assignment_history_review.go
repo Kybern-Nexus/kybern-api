@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -18,10 +20,11 @@ const AcademyAssignmentHistoryScope = "academy_assignment_history_review"
 
 type AcademyAssignmentHistoryReview struct {
 	Config
-	Policy      string                      `json:"policy"`
-	ReviewedAt  time.Time                   `json:"reviewed_at"`
-	Definitions []AssignmentHistoryDecision `json:"definitions"`
-	Submissions []AssignmentHistoryDecision `json:"submissions"`
+	TargetSchemaVersion int                         `json:"target_schema_version,omitempty"`
+	Policy              string                      `json:"policy"`
+	ReviewedAt          time.Time                   `json:"reviewed_at"`
+	Definitions         []AssignmentHistoryDecision `json:"definitions"`
+	Submissions         []AssignmentHistoryDecision `json:"submissions"`
 }
 
 // Assent acknowledges the source evidence as read-only history. It is not a
@@ -35,6 +38,14 @@ type AssignmentHistoryDecision struct {
 type VerifiedAcademyAssignmentHistory struct {
 	config   AcademyAssignmentHistoryReview
 	verified bool
+	digest   [32]byte
+}
+
+func (AcademyAssignmentHistoryReview) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "[REDACTED ASSIGNMENT HISTORY REVIEW]")
+}
+func (VerifiedAcademyAssignmentHistory) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "[REDACTED VERIFIED ASSIGNMENT HISTORY]")
 }
 
 func VerifyAcademyAssignmentHistory(raw, signature []byte, key ed25519.PublicKey, now time.Time) (VerifiedAcademyAssignmentHistory, error) {
@@ -47,13 +58,21 @@ func VerifyAcademyAssignmentHistory(raw, signature []byte, key ed25519.PublicKey
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || c.validate(now) != nil {
 		return VerifiedAcademyAssignmentHistory{}, ErrConfig
 	}
-	return VerifiedAcademyAssignmentHistory{config: c, verified: true}, nil
+	intent := c
+	intent.ExpiresAt = time.Time{}
+	canonical, _ := json.Marshal(intent)
+	return VerifiedAcademyAssignmentHistory{config: c, verified: true, digest: sha256.Sum256(append([]byte("kybern-v1/assignment-history-intent/v1\x00"), canonical...))}, nil
 }
 
 func (c AcademyAssignmentHistoryReview) validate(now time.Time) error {
 	b := c.Config
 	b.Scope = Scope
-	if b.validate(now) != nil || c.Version != 1 || c.BatchSize != 0 || c.Scope != AcademyAssignmentHistoryScope || c.Policy != "read_only_legacy" || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || len(c.Definitions) < 1 || len(c.Definitions) > 10000 || int64(len(c.Submissions)) != c.SourceRows || c.SourceRows > 10000 {
+	b.Version = 1
+	validVersion := c.Version == 1 && c.TargetSchemaVersion == 0 || c.Version == 2 && c.TargetSchemaVersion == AcademyApplyTargetVersion
+	if c.Version == 2 && len(c.Definitions)+len(c.Submissions) > 1000 {
+		return ErrConfig
+	}
+	if b.validate(now) != nil || !validVersion || c.BatchSize != 0 || c.Scope != AcademyAssignmentHistoryScope || c.Policy != "read_only_legacy" || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || len(c.Definitions) < 1 || len(c.Definitions) > 10000 || int64(len(c.Submissions)) != c.SourceRows || c.SourceRows > 10000 {
 		return ErrConfig
 	}
 	for group, decisions := range [][]AssignmentHistoryDecision{c.Definitions, c.Submissions} {

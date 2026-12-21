@@ -9,6 +9,12 @@ This increment implements **read-only signed validation**, not persistence or a
 student-facing history API. No tables, grades, mappings, notifications or import
 receipts are written. The live V2 assignment and grade rules are unchanged.
 
+That paragraph describes the original **v1 validation** contract, which remains
+validation-only. The subsequent explicit v2 importer now persists immutable
+history separately from operational assignments/grades; see
+[assignment history import](assignment-history-import.md). It does not promote
+old v1 signatures into write authority or reconstruct missing historical facts.
+
 ```text
 import-v1 validate-academy-assignment-history REVIEW.json SIGNATURE.base64
 ```

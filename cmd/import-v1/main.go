@@ -17,6 +17,9 @@ import (
 )
 
 const usage = `Usage:
+  import-v1 validate-assignment-history-import REVIEW.json SIGNATURE.base64
+  import-v1 apply-assignment-history-import REVIEW.json SIGNATURE.base64
+  import-v1 reconcile-assignment-history-import REVIEW.json SIGNATURE.base64
   import-v1 inspect
   import-v1 validate CONFIG.json SIGNATURE.base64
   import-v1 apply CONFIG.json SIGNATURE.base64
@@ -123,6 +126,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, env func(string) string, out, diagnostics io.Writer) int {
+	if len(args) > 0 && (args[0] == "validate-assignment-history-import" || args[0] == "apply-assignment-history-import" || args[0] == "reconcile-assignment-history-import") {
+		return runAssignmentHistoryImport(ctx, args, env, out, diagnostics)
+	}
 	if len(args) > 0 && (args[0] == "inspect-learning-sessions" || args[0] == "validate-learning-sessions" || args[0] == "apply-learning-sessions" || args[0] == "reconcile-learning-sessions") {
 		return runLearningSessions(ctx, args, env, out, diagnostics)
 	}
