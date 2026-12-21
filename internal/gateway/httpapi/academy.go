@@ -212,6 +212,7 @@ type AcademyAPI struct {
 	discipline      DisciplineUseCases
 	capstones       CapstoneUseCases
 	certificates    CertificateUseCases
+	learningHistory LearningHistoryUseCases
 	reporting       ReportingUseCases
 	clock           func() time.Time
 }
@@ -419,6 +420,10 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 		api.route(mux, "POST /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions", http.MethodPost, http.HandlerFunc(api.issueDisciplinaryAction), true)
 		api.route(mux, "POST /v1/admin/academy/enrollments/{enrollmentID}/disciplinary-actions/{actionID}/resolve", http.MethodPost, http.HandlerFunc(api.resolveDisciplinaryAction), true)
 		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/disciplinary-actions", http.HandlerFunc(api.listDisciplinaryActions), false)
+	}
+	if api.learningHistory != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/history/sessions", http.HandlerFunc(api.getLearningHistory), false)
+		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/history/sessions", methodNotAllowed(http.MethodGet))
 	}
 	if api.certificates != nil {
 		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/certificate", http.HandlerFunc(api.getMyCertificate), false)
@@ -2592,7 +2597,9 @@ func classSessionResponse(value academy.ClassSessionResult) map[string]any {
 		"updatedAt": session.UpdatedAt,
 	}
 	if value.CanManage {
-		result["meetingUrl"] = session.MeetingURL
+		if session.MeetingURL != "" {
+			result["meetingUrl"] = session.MeetingURL
+		}
 		result["reschedules"] = reschedules
 	}
 	return result

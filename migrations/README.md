@@ -396,3 +396,12 @@ versions. It does not populate profiles from Academy or rewrite existing
 applications, alumni, or graduation data. Down refuses to erase saved profiles.
 The exact V1 Academy apply target is now schema 50; older approvals require
 renewed review/signatures. No import is run by this migration.
+
+Migration `000056` adds immutable historical session/attendance receipts and a
+dedicated, initially unassigned `academy.legacy_learning.apply` permission.
+Receipt-backed historical inserts may represent ended classes for completed
+cohorts and learners without reopening live participation. Live writes retain
+their existing scope checks and mandatory meeting URLs. Down refuses to erase
+populated provenance; an empty down/up restores the original live gates. The
+exact reviewed import target is schema 56, requiring fresh signed approvals.
+See [historical learning import](../docs/migration/learning-sessions-import.md).
