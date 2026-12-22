@@ -54,7 +54,7 @@ func testAssignmentHistoryImportCLI(t *testing.T, prior VerifiedFinancialWriteIn
 	sourceID := uuid.NewString()
 	due, submitted := c.CutoverAt.Add(-45*time.Minute), c.CutoverAt.Add(-30*time.Minute)
 	execute(source, `UPDATE public.cohort_weeks SET assignment_instructions=$1,assignment_due_date=$2 WHERE id::text='1'`, " Original instructions — preserved\n", due)
-	execute(source, `INSERT INTO public.assignments(id,student_id,week_id,github_url,status,admin_feedback,created_at,score,submission_file_keys,comment) VALUES($1,$2,1,'https://example.test/private-assignment-repo','passed',NULL,$3,40,'{"private-assignment-file"}',' Original comment ')`, sourceID, prior.config.Students[0].SourceStudentID, submitted)
+	execute(source, `INSERT INTO public.assignments(id,student_id,week_id,github_url,status,admin_feedback,created_at,score,submission_file_keys,comment) VALUES($1,$2,1,'https://example.test/private-assignment-repo','passed',NULL,$3,40,'{"legacy/private-assignment-file"}',' Original comment ')`, sourceID, prior.config.Students[0].SourceStudentID, submitted)
 	c.Definitions = []AssignmentHistoryDecision{{SourceID: "1", EvidenceRef: "learning/definition-1", PreserveAsRecorded: &yes}}
 	c.Submissions = []AssignmentHistoryDecision{{SourceID: sourceID, EvidenceRef: "learning/result-1", PreserveAsRecorded: &yes}}
 	inspection, err := InspectAcademyAssignments(ctx, sourceURL, c.CutoverAt)
@@ -175,6 +175,7 @@ func testAssignmentHistoryImportCLI(t *testing.T, prior VerifiedFinancialWriteIn
 	run("apply", false, false)
 	run("reconcile", false, false)
 	execute(source, `UPDATE public.assignments SET score=40 WHERE id::text=$1`, sourceID)
+	testAssignmentMediaCopyCLI(t, c, binary, env, key, target)
 	execute(target, `DELETE FROM auth.role_permissions rp USING auth.roles r,auth.permissions p WHERE rp.role_id=r.id AND rp.permission_id=p.id AND r.role_key='migration.reviewer' AND p.permission_key='academy.legacy_learning.apply'`)
 	run("apply", false, false)
 	run("reconcile", false, false)

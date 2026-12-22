@@ -8,12 +8,15 @@ import (
 )
 
 var ErrMismatch = errors.New("stored media does not match the submission")
+var ErrNotFound = errors.New("stored media is absent")
 
 type Metadata struct {
-	Filename    string
-	ContentType string
-	SizeBytes   int64
-	SHA256      string
+	Filename              string
+	ContentType           string
+	SizeBytes             int64
+	SHA256                string
+	MigrationRunID        string
+	MigrationIntentSHA256 string
 }
 
 // Storage objects are immutable: Put must reject an existing key. No browser
