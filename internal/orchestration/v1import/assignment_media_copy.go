@@ -35,7 +35,7 @@ type AssignmentMediaCopyReport struct {
 // failed run; matching retries verify actual bytes instead of overwriting them.
 func RunAssignmentMediaCopy(ctx context.Context, v VerifiedAssignmentMedia, targetURL, mode string, boundary MediaCopyBoundary, source media.Source, target media.Storage) (AssignmentMediaCopyReport, error) {
 	blocked := AssignmentMediaCopyReport{Status: "blocked"}
-	if v.validate(time.Now()) != nil || boundary != v.config.boundary() || (mode != "validate" && mode != "copy" && mode != "verify") || mode != "validate" && v.config.Version != 2 || source == nil || target == nil {
+	if v.proofOnly || v.validate(time.Now()) != nil || boundary != v.config.boundary() || (mode != "validate" && mode != "copy" && mode != "verify") || mode != "validate" && v.config.Version != 2 || source == nil || target == nil {
 		return blocked, ErrConfig
 	}
 	if mode == "copy" {

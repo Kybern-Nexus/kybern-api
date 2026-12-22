@@ -53,9 +53,10 @@ type AssignmentMediaDecision struct {
 	SHA256            string `json:"sha256,omitempty"`
 }
 type VerifiedAssignmentMedia struct {
-	config   AssignmentMediaManifest
-	digest   [32]byte
-	verified bool
+	config    AssignmentMediaManifest
+	digest    [32]byte
+	verified  bool
+	proofOnly bool
 }
 
 func (AssignmentMediaManifest) Format(s fmt.State, _ rune) {
@@ -68,10 +69,13 @@ func (VerifiedAssignmentMedia) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "[REDACTED VERIFIED ASSIGNMENT MEDIA]")
 }
 func VerifyAssignmentMedia(raw, sig []byte, key ed25519.PublicKey, now time.Time) (VerifiedAssignmentMedia, error) {
+	return verifyAssignmentMedia(raw, sig, key, now, false)
+}
+func verifyAssignmentMedia(raw, sig []byte, key ed25519.PublicKey, now time.Time, proofOnly bool) (VerifiedAssignmentMedia, error) {
 	if len(raw) == 0 || len(raw) > MaxIdentityReviewBytes || len(key) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize || !ed25519.Verify(key, raw, sig) || !uniqueFields(raw) {
 		return VerifiedAssignmentMedia{}, ErrConfig
 	}
-	v := VerifiedAssignmentMedia{verified: true}
+	v := VerifiedAssignmentMedia{verified: true, proofOnly: proofOnly}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&v.config) != nil || d.Decode(new(any)) != io.EOF || v.validate(now) != nil {
@@ -118,10 +122,18 @@ func mediaSafeText(s string) bool {
 }
 func (v VerifiedAssignmentMedia) validate(now time.Time) error {
 	c := v.config
+	validSchema := c.TargetSchemaVersion == AcademyApplyTargetVersion
+	if v.proofOnly {
+		if c.ReviewedAt.After(now) {
+			return ErrConfig
+		}
+		now = c.ReviewedAt // A historical signed proof is not current write authority.
+		validSchema = validSchema || c.TargetSchemaVersion == 57
+	}
 	b := c.Config
 	b.Scope = Scope
 	b.Version = 1
-	if !v.verified || b.validate(now) != nil || c.Scope != AssignmentMediaScope || (c.Version != 1 && c.Version != 2) || c.BatchSize != 0 || c.TargetSchemaVersion != AcademyApplyTargetVersion || !canonicalUUID(c.ParentRunID) || c.RunID == c.ParentRunID || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || len(c.ResultSourceIDs) < 1 || len(c.ResultSourceIDs) > 1000 || len(c.Files) > 1000 || int64(len(c.Files)) != c.SourceRows || !mediaBucket(c.SourceBucket) || !mediaBucket(c.TargetBucket) || c.SourceBucket == c.TargetBucket || !mediaPrefix(c.SourcePrefix) || !mediaPrefix(c.TargetPrefix) || !strings.HasPrefix(c.TargetPrefix, "legacy-imports/") {
+	if !v.verified || b.validate(now) != nil || c.Scope != AssignmentMediaScope || (c.Version != 1 && c.Version != 2) || c.BatchSize != 0 || !validSchema || !canonicalUUID(c.ParentRunID) || c.RunID == c.ParentRunID || !c.ReviewedAt.After(c.CutoverAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || len(c.ResultSourceIDs) < 1 || len(c.ResultSourceIDs) > 1000 || len(c.Files) > 1000 || int64(len(c.Files)) != c.SourceRows || !mediaBucket(c.SourceBucket) || !mediaBucket(c.TargetBucket) || c.SourceBucket == c.TargetBucket || !mediaPrefix(c.SourcePrefix) || !mediaPrefix(c.TargetPrefix) || !strings.HasPrefix(c.TargetPrefix, "legacy-imports/") {
 		return ErrConfig
 	}
 	results := map[string]bool{}
@@ -203,46 +215,48 @@ func withAssignmentMediaRead(ctx context.Context, v VerifiedAssignmentMedia, db 
 	})
 }
 func checkAssignmentMediaReferences(ctx context.Context, v VerifiedAssignmentMedia, db *database.Pool) error {
-	c := v.config
 	return withAssignmentMediaRead(ctx, v, db, func(tx database.Transaction) error {
-		digest, _ := hex.DecodeString(c.SourceSHA256)
-		rows, err := tx.Query(ctx, `SELECT a.source_id::text,a.source_record->>'submission_file_keys' FROM academy.legacy_assignment_results a JOIN shared.import_runs r ON r.id=a.import_run_id AND r.scope=$4 JOIN shared.import_completions z ON z.run_id=r.id WHERE a.import_run_id=$1::uuid AND a.source_digest=$2 AND a.cutover_at=$3 AND a.source_id=ANY($5::uuid[]) ORDER BY a.source_id`, c.ParentRunID, digest, c.CutoverAt, AssignmentHistoryImportScope, c.ResultSourceIDs)
-		if err != nil {
+		return inspectAssignmentMediaReferences(ctx, tx, v.config)
+	})
+}
+func inspectAssignmentMediaReferences(ctx context.Context, tx database.Transaction, c AssignmentMediaManifest) error {
+	digest, _ := hex.DecodeString(c.SourceSHA256)
+	rows, err := tx.Query(ctx, `SELECT a.source_id::text,a.source_record->>'submission_file_keys' FROM academy.legacy_assignment_results a JOIN shared.import_runs r ON r.id=a.import_run_id AND r.scope=$4 JOIN shared.import_completions z ON z.run_id=r.id WHERE a.import_run_id=$1::uuid AND a.source_digest=$2 AND a.cutover_at=$3 AND a.source_id=ANY($5::uuid[]) ORDER BY a.source_id`, c.ParentRunID, digest, c.CutoverAt, AssignmentHistoryImportScope, c.ResultSourceIDs)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer rows.Close()
+	refs := map[string]string{}
+	count := 0
+	for rows.Next() {
+		var id string
+		var raw *string
+		if rows.Scan(&id, &raw) != nil {
 			return ErrUnavailable
 		}
-		defer rows.Close()
-		refs := map[string]string{}
-		count := 0
-		for rows.Next() {
-			var id string
-			var raw *string
-			if rows.Scan(&id, &raw) != nil {
-				return ErrUnavailable
-			}
-			count++
-			if raw == nil || strings.TrimSpace(*raw) == "" {
-				continue
-			}
-			var keys []string
-			if pgtype.NewMap().Scan(pgtype.TextArrayOID, pgtype.TextFormatCode, []byte(*raw), &keys) != nil || len(keys) > 100 {
-				return ErrSource
-			}
-			for i, key := range keys {
-				refs[id+"/"+strconv.Itoa(i+1)] = key
-			}
+		count++
+		if raw == nil || strings.TrimSpace(*raw) == "" {
+			continue
 		}
-		if rows.Err() != nil {
-			return ErrUnavailable
-		}
-		if count != len(c.ResultSourceIDs) || len(refs) != len(c.Files) {
+		var keys []string
+		if pgtype.NewMap().Scan(pgtype.TextArrayOID, pgtype.TextFormatCode, []byte(*raw), &keys) != nil || len(keys) > 100 {
 			return ErrSource
 		}
-		for _, f := range c.Files {
-			key, ok := refs[f.reference()]
-			if !ok || key != f.SourceKey {
-				return ErrSource
-			}
+		for i, key := range keys {
+			refs[id+"/"+strconv.Itoa(i+1)] = key
 		}
-		return nil
-	})
+	}
+	if rows.Err() != nil {
+		return ErrUnavailable
+	}
+	if count != len(c.ResultSourceIDs) || len(refs) != len(c.Files) {
+		return ErrSource
+	}
+	for _, f := range c.Files {
+		key, ok := refs[f.reference()]
+		if !ok || key != f.SourceKey {
+			return ErrSource
+		}
+	}
+	return nil
 }

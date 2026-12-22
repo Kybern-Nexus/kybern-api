@@ -2928,13 +2928,31 @@ paths:
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimitExceeded" }
         "503": { $ref: "#/components/responses/AcademyUnavailable" }
+  /v1/academy/history/assignment-results/{resultID}/files/{fileID}:
+    parameters:
+      - { name: resultID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      - { name: fileID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+    get:
+      tags: [Academy Assignments]
+      operationId: downloadHistoricalAssignmentFile
+      summary: Download an independently verified historical document owned by the caller
+      description: Regular session required. Exact result/file membership and active/completed unlocked enrollment ownership are checked before storage I/O and again before returning bytes. No instructor/admin bypass. Stored bucket, provenance, encryption, size, type and full bytes are verified before headers; missing/corrupt/unconfigured storage returns 503 without document bytes. The download is a private no-store attachment with nosniff and a restrictive sandbox CSP; no storage key or provider URL is returned.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200": { description: Verified document bytes., content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AuthenticationRequired" }
+        "403": { $ref: "#/components/responses/BrowserMutationDenied" }
+        "404": { $ref: "#/components/responses/AcademyNotFound" }
+        "429": { $ref: "#/components/responses/RateLimitExceeded" }
+        "503": { $ref: "#/components/responses/AcademyUnavailable" }
   /v1/academy/enrollments/{enrollmentID}/history/assignments:
     parameters: [{ name: enrollmentID, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
     get:
       tags: [Academy Assignments]
       operationId: getMyHistoricalAssignmentResults
       summary: Read the caller's immutable legacy assignments and recorded results
-      description: Regular session and exact active/completed enrollment ownership without a payment lock required. Other owners and ineligible enrollments return 404. Private no-store page; definitions and only the caller's results. Outcomes and scores are independent original facts, never recalculated against a new passing threshold. Missing feedback remains null. Graders, grading instants and original grading policy are unknown, not reconstructed. Read-only evidence cannot be submitted, regraded or edited through live assignment APIs. File keys and download URLs are not exposed; filesStatus=not_migrated means original file references still await verified media copying. sourceCutoverAt is a frozen snapshot, not live V1 synchronization.
+      description: Regular session and exact active/completed enrollment ownership without a payment lock required. Other owners and ineligible enrollments return 404. Private no-store page; definitions and only the caller's results. Outcomes and scores are independent original facts, never recalculated against a new passing threshold. Missing feedback remains null. Graders, grading instants and original grading policy are unknown, not reconstructed. Read-only evidence cannot be submitted, regraded or edited through live assignment APIs. Only verified bindings have Gateway download paths; provider URLs and storage keys are never exposed. Files can be absent, unbound, partially bound, or fully bound. sourceCutoverAt is a frozen snapshot, not live V1 synchronization.
       security: [{ sessionCookie: [] }]
       parameters:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
@@ -4536,7 +4554,20 @@ components:
                       repositoryUrl: { type: string, format: uri, pattern: '^https://' }
                       submittedAt: { type: string, format: date-time }
                       late: { type: boolean }
-                      filesStatus: { type: string, enum: [none, not_migrated] }
+                      filesStatus: { type: string, enum: [none, not_migrated, partially_migrated, verified] }
+                      files:
+                        type: array
+                        maxItems: 100
+                        items:
+                          type: object
+                          required: [id, position, filename, contentType, sizeBytes, downloadPath]
+                          properties:
+                            id: { $ref: "#/components/schemas/UUID" }
+                            position: { type: integer, minimum: 1, maximum: 100 }
+                            filename: { type: string }
+                            contentType: { type: string }
+                            sizeBytes: { type: integer, minimum: 1, maximum: 52428800 }
+                            downloadPath: { type: string, pattern: '^/v1/academy/history/assignment-results/' }
                       historicalAttributionKnown: { type: boolean, enum: [false] }
     HistoricalLearningSuccess:
       type: object

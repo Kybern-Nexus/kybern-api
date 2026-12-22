@@ -290,6 +290,7 @@ func testAssignmentMediaCopyCLI(t *testing.T, parent AcademyAssignmentHistoryRev
 	object.headers.Set("X-Amz-Server-Side-Encryption", "AES256")
 	objects[objectKey] = object
 	mu.Unlock()
+	testAssignmentMediaBindingCLI(t, c, binary, mediaEnv, key, target, manifest, signature, server.URL, body, func(on bool) { mu.Lock(); corruptGet = on; mu.Unlock() })
 	if _, err := target.Exec(ctx, `DELETE FROM auth.role_permissions rp USING auth.roles r,auth.permissions p WHERE rp.role_id=r.id AND rp.permission_id=p.id AND r.role_key='migration.reviewer' AND p.permission_key='academy.legacy_learning.apply'`); err != nil {
 		t.Fatal(err)
 	}

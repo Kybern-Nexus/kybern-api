@@ -414,3 +414,6 @@ enforced; no live rules or automatic grants change. Empty down/up is reversible;
 populated down refuses to erase history. The exact reviewed import target is
 schema 57 and needs fresh signatures. See
 [assignment history import](../docs/migration/assignment-history-import.md).
+[Migration 58](../docs/migration/assignment-media-binding.md) adds immutable
+historical assignment file bindings. Empty rollback is supported; populated
+rollback refuses to erase bindings. The exact reviewed import target is now 58.
