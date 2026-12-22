@@ -258,7 +258,7 @@ Goal: prove repeatable, reconciled migration before production cutover.
 | MIG-003 | Build repeatable extract/transform/load tooling | IN PROGRESS |
 | MIG-004 | Build financial reconciliation reports | IN PROGRESS |
 | MIG-005 | Build media migration and validation manifest | IN PROGRESS |
-| MIG-006 | Create sanitized rehearsal snapshot | TODO |
+| MIG-006 | Create sanitized rehearsal snapshot | IN PROGRESS — [synthetic starter and restore checks](../migration/sanitized-rehearsal-snapshot.md) |
 | MIG-007 | Run first full migration rehearsal | TODO |
 | MIG-008 | Resolve discrepancies and run second rehearsal | TODO |
 | MIG-009 | Write cutover and rollback runbooks | TODO |
