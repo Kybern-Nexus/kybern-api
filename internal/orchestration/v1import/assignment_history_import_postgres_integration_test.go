@@ -190,7 +190,7 @@ func testAssignmentHistoryImportCLI(t *testing.T, prior VerifiedFinancialWriteIn
 	if err := engine.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if downErr == nil || !strings.Contains(downErr.Error(), "cannot erase imported historical assignment evidence") || targetFP() != before {
+	if downErr == nil || !strings.Contains(downErr.Error(), "cannot erase historical assignment file bindings") || targetFP() != before {
 		t.Fatal("populated rollback erased history or failed for an unexpected reason", downErr)
 	}
 	t.Log("assignment history: real CLI after genuine prerequisites, late rollback, exact original outcome/score/nulls, replay/renewal, source drift, authority revocation, immutable private history and HTTP ownership verified")

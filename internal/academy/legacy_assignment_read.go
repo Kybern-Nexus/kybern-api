@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type HistoricalAssignmentPage struct {
@@ -28,16 +29,18 @@ type HistoricalAssignment struct {
 	Result           *HistoricalAssignmentResult `json:"result,omitempty"`
 }
 type HistoricalAssignmentResult struct {
-	ID                         string    `json:"id"`
-	Status                     string    `json:"status"`
-	Score                      *int      `json:"score"`
-	Feedback                   *string   `json:"feedback"`
-	Comment                    *string   `json:"comment"`
-	RepositoryURL              string    `json:"repositoryUrl,omitempty"`
-	SubmittedAt                time.Time `json:"submittedAt"`
-	Late                       bool      `json:"late"`
-	FilesStatus                string    `json:"filesStatus"`
-	HistoricalAttributionKnown bool      `json:"historicalAttributionKnown"`
+	ID                         string                     `json:"id"`
+	Status                     string                     `json:"status"`
+	Score                      *int                       `json:"score"`
+	Feedback                   *string                    `json:"feedback"`
+	Comment                    *string                    `json:"comment"`
+	RepositoryURL              string                     `json:"repositoryUrl,omitempty"`
+	SubmittedAt                time.Time                  `json:"submittedAt"`
+	Late                       bool                       `json:"late"`
+	FilesStatus                string                     `json:"filesStatus"`
+	HistoricalAttributionKnown bool                       `json:"historicalAttributionKnown"`
+	Files                      []HistoricalAssignmentFile `json:"files"`
+	expectedFiles              int
 }
 
 // Assignments is deliberately separate from live submission/grade services.
@@ -86,6 +89,7 @@ func (s *LearningHistoryService) Assignments(ctx context.Context, actor UserID, 
 					return ErrAssignmentUnavailable
 				}
 				r := &HistoricalAssignmentResult{ID: *resultID, Status: *evidence.Status, Feedback: evidence.Feedback, Comment: evidence.Comment, RepositoryURL: strings.TrimSpace(legacyValue(evidence.Repository)), SubmittedAt: *evidence.CreatedAt, Late: evidence.CreatedAt.After(*d.DueAt), FilesStatus: "none"}
+				r.Files = []HistoricalAssignmentFile{}
 				if evidence.Score != nil {
 					n, err := strconv.Atoi(*evidence.Score)
 					if err != nil {
@@ -94,13 +98,58 @@ func (s *LearningHistoryService) Assignments(ctx context.Context, actor UserID, 
 					r.Score = &n
 				}
 				if files := strings.TrimSpace(legacyValue(evidence.Files)); files != "" && files != "{}" {
+					var keys []string
+					if pgtype.NewMap().Scan(pgtype.TextArrayOID, pgtype.TextFormatCode, []byte(files), &keys) != nil {
+						return ErrAssignmentUnavailable
+					}
+					r.expectedFiles = len(keys)
 					r.FilesStatus = "not_migrated"
 				}
 				item.Result = r
 			}
 			page.Items = append(page.Items, item)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		ids := []string{}
+		byID := map[string]*HistoricalAssignmentResult{}
+		for _, item := range page.Items {
+			if item.Result != nil {
+				ids = append(ids, item.Result.ID)
+				byID[item.Result.ID] = item.Result
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		files, err := tx.Query(ctx, `SELECT f.result_id::text,f.id::text,f.position,f.filename,f.content_type,f.size_bytes FROM academy.legacy_assignment_files f JOIN shared.import_completions c ON c.run_id=f.binding_run_id WHERE f.result_id=ANY($1::uuid[]) ORDER BY f.result_id,f.position`, ids)
+		if err != nil {
+			return err
+		}
+		defer files.Close()
+		for files.Next() {
+			var result string
+			var f HistoricalAssignmentFile
+			if err := files.Scan(&result, &f.ID, &f.Position, &f.Filename, &f.ContentType, &f.SizeBytes); err != nil {
+				return err
+			}
+			f.DownloadPath = "/v1/academy/history/assignment-results/" + result + "/files/" + f.ID
+			byID[result].Files = append(byID[result].Files, f)
+		}
+		if err := files.Err(); err != nil {
+			return err
+		}
+		for _, result := range byID {
+			if len(result.Files) > 0 {
+				result.FilesStatus = "partially_migrated"
+				if len(result.Files) == result.expectedFiles {
+					result.FilesStatus = "verified"
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		if !errors.Is(err, ErrEnrollmentNotFound) {

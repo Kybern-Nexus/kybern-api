@@ -214,6 +214,7 @@ type AcademyAPI struct {
 	certificates      CertificateUseCases
 	learningHistory   LearningHistoryUseCases
 	assignmentHistory AssignmentHistoryUseCases
+	historicalFiles   HistoricalFileUseCases
 	reporting         ReportingUseCases
 	clock             func() time.Time
 }
@@ -429,6 +430,10 @@ func (api *AcademyAPI) Register(mux *http.ServeMux) error {
 	if api.assignmentHistory != nil {
 		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/history/assignments", http.HandlerFunc(api.getAssignmentHistory), false)
 		mux.HandleFunc("/v1/academy/enrollments/{enrollmentID}/history/assignments", methodNotAllowed(http.MethodGet))
+	}
+	if api.historicalFiles != nil {
+		api.curriculumRoute(mux, "GET /v1/academy/history/assignment-results/{resultID}/files/{fileID}", http.HandlerFunc(api.openHistoricalFile), false)
+		mux.HandleFunc("/v1/academy/history/assignment-results/{resultID}/files/{fileID}", methodNotAllowed(http.MethodGet))
 	}
 	if api.certificates != nil {
 		api.curriculumRoute(mux, "GET /v1/academy/enrollments/{enrollmentID}/certificate", http.HandlerFunc(api.getMyCertificate), false)

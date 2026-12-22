@@ -326,13 +326,20 @@ are not implemented inside `kybern-api`.
 
 # Current Work
 
-Integration baseline (2026-12-21): main now contains assignment-history PR #242 as `3be1b52`, with all exact-head CI passed. The reviewed rehearsal target remains clean schema 57; the media staging increment adds no schema or HTTP change. Main local remains clean schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments below retain their historical version numbers.
+Integration baseline (2026-12-22): main contains media staging PR #243 as `66ed1d5`. This binding increment raises the reviewed rehearsal target to clean schema 58; the main local baseline stays schema 50. See [local schema reconciliation](../migration/local-schema-reconciliation.md). Previous increments retain their historical version numbers.
 
 Current milestone: **Milestone 6 — V1 Data Migration**
 
 Current task: **MIG-005 — Build media migration and validation manifest**
 
-Current increment: **Source-bound assignment media copy and byte verification**.
+Current increment: **Bind and serve verified private historical assignment files**.
+After #243 merged to main as `66ed1d5`, schema 58 adds immutable file bindings
+and owner-only downloads. A fresh approval binds copied bytes to exact original
+result positions while preserving schema-57 staging provenance. Live AWS
+acceptance, other media families and full-source rehearsal remain pending.
+See [binding and download contract](../migration/assignment-media-binding.md).
+
+Previous increment: **Source-bound assignment media copy and byte verification**.
 Signed v1 validation/v2 copy manifests bind complete selected submission key
 positions to immutable imported assignment evidence and completed parent runs.
 The CLI pins source object reads, validates bytes/type/size/hash, conditionally

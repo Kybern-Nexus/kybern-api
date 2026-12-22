@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Kybern-Nexus/kybern-api/internal/platform/database"
+	"github.com/Kybern-Nexus/kybern-api/internal/platform/media"
 )
 
 // HistoricalLearning is a private read-only snapshot, not permission to join,
@@ -28,10 +29,20 @@ type HistoricalRecording struct {
 	Title string `json:"title"`
 	URL   string `json:"url"`
 }
-type LearningHistoryService struct{ db AdministrationDatabase }
+type LearningHistoryService struct {
+	db            AdministrationDatabase
+	media         media.Storage
+	mediaBucket   string
+	downloadSlots chan struct{}
+}
+
+func (s *LearningHistoryService) ConfigureMedia(storage media.Storage, bucket string) {
+	s.media = storage
+	s.mediaBucket = bucket
+}
 
 func NewLearningHistoryService(db AdministrationDatabase) *LearningHistoryService {
-	return &LearningHistoryService{db: db}
+	return &LearningHistoryService{db: db, downloadSlots: make(chan struct{}, 2)}
 }
 
 func (s *LearningHistoryService) Mine(ctx context.Context, actor UserID, enrollment EnrollmentID, limit, offset int) (HistoricalLearning, error) {

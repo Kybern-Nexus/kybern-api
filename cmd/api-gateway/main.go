@@ -465,7 +465,13 @@ func main() {
 		logger.Error("Academy historical learning HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
-	if err := academyAPI.ConfigureAssignmentHistory(academy.NewLearningHistoryService(db)); err != nil {
+	legacyLearning := academy.NewLearningHistoryService(db)
+	legacyLearning.ConfigureMedia(mediaStorage, strings.TrimSpace(os.Getenv("MEDIA_S3_BUCKET")))
+	if err := academyAPI.ConfigureHistoricalFiles(legacyLearning); err != nil {
+		logger.Error("Historical files startup failed", "error", err)
+		os.Exit(1)
+	}
+	if err := academyAPI.ConfigureAssignmentHistory(legacyLearning); err != nil {
 		logger.Error("Academy historical assignment HTTP startup failed", "error", err)
 		os.Exit(1)
 	}
