@@ -72,8 +72,37 @@ That test did not inspect a V1 bucket or complete an import.
 
 ## Before full rehearsal
 
-Start a fixture-only dry run from this dump on a disposable V2 target. For a
-representative rehearsal, obtain a separately approved offline sanitized export
+### Run the fixture-only import
+
+Use the original verified PR #246 dump and a disposable local PostgreSQL
+service. The test rejects other artifact digests and non-loopback DB URLs.
+`pg_restore` must be on the path.
+
+```sh
+TEST_DATABASE_URL='postgres://kybern:kybern_local@localhost:5435/postgres?sslmode=disable' \
+KYBERN_TEST_SYNTHETIC_REHEARSAL_DUMP=/path/to/verified/source.dump \
+go test -count=1 -run '^TestOfflineRehearsalSnapshotAgainstPostgreSQL$' -v ./internal/orchestration/v1import
+```
+
+The test creates and drops both databases. It adds a fictional approved
+capstone and alumni publication to the restored copy before freezing it. It
+mints an ephemeral fixture signing key and signs the source- and target-bound
+reviews. The compiled importer exercises Identity, encrypted week archive,
+catalogue/curriculum, enrollment, fixture payment and receipt reconciliation,
+capstone/alumni, sessions/attendance and assignments. The payment evidence is
+simulated; no payment provider is contacted and the fixture match is not full
+financial reconciliation. The original dump and live V1 are not edited.
+
+The public alumni route is exercised over loopback HTTP. Assignment media uses
+the real S3 SDK against loopback storage: one copied and bound file, one held
+position with no object request, and `partially_migrated` in the learner
+history. The owner receives the exact bytes, a different principal gets 404,
+and an anonymous request gets 401. Session verification is supplied by the
+test harness; no live login or AWS deployment is part of this run.
+
+### Before a representative rehearsal
+
+Obtain a separately approved offline sanitized export
 and a reviewed media inventory. No raw production dump may enter this workspace.
 Preserve join and financial reconciliation semantics while replacing identities,
 credentials, tokens, contact fields, payment references, private URLs, media keys
