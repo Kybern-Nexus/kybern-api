@@ -1,6 +1,6 @@
-# MIG-006: synthetic V1 rehearsal snapshot starter
+# MIG-006: offline synthetic V1 rehearsal snapshot
 
-This is a functional starting fixture, not a masked production snapshot or
+This is a synthetic rehearsal source, not a redacted copy of production data or
 rehearsal sign-off. It uses the original V1 schema 32 at commit
 `8bcdc5248d998eeca681d3adf424e8693ebc5c7b` (migration tree
 `7963bd08d15a4603fd9a97c52ca65ae7fdfd3f30`). V2 baseline: merged #244,
@@ -25,36 +25,58 @@ rehearsal sign-off. It uses the original V1 schema 32 at commit
    `reconcile-financial-source` with fixture cutoff `2026-02-01T00:00:00Z`
    where the command accepts a cutoff. Do not send messages or call payment
    providers using fixture data.
+5. Run `psql -X -f docs/migration/rehearsal-media-inventory.sql` against the
+   restored disposable source. Compare the aggregate output with that from
+   before the dump. This inventory reads rows only; it does not fetch objects
+   or URLs or produce a copy manifest.
 
-Verified 2026-12-22: clean V1 schema 32, one session and one attendance row, one
-assignment with one file reference, and one student billing/payment row totaling
-25,000,000 minor NGN units. The assignment inspection reported no invalid rows.
-Refresh tokens and learner reset tokens were absent. Financial source checks
-passed; external provider evidence and target reconciliation were not performed.
+The fixture retains one attendance row, one assignment submission and one
+student billing/payment row totaling 25,000,000 minor NGN units. Payment
+references are fictional; provider evidence and target reconciliation are
+separate from source inspection.
 
-## Staging media prerequisite
+Verification: restored the synthetic dump into a second disposable PostgreSQL
+database. The aggregate inventory matched the pre-dump output exactly (12
+references or findings). The restore reported schema 32, dirty=false, no refresh
+or revoked tokens, and only nonfunctional credential sentinels. The read-only
+importer found two sessions, one attendance row, one assignment with no invalid
+submission rows, and one capstone. Financial source checks passed; provider
+and target reconciliation were not performed.
 
-The private staging bucket has all four public-access blocks enabled and defaults
-to AES-256 server-side encryption. A create-only 80-byte synthetic S3 probe was
-read back with the operator identity and matched SHA-256
-`2cf09661769b9f5ec9cad522623a8dee6e009a432b14017cc2f017d72274531a`.
-The probe remains at `legacy-imports/staging-acceptance/244-synthetic-20261222.txt`.
-It is not a bound learner download.
+## Fixture inventory and review decisions
 
-The actual staging host's runtime IAM policy does not grant access to that
-prefix; IAM simulation returned implicit deny for the exact object. Request a
-reviewed Terraform change in the infrastructure repository: staging bucket only,
-`s3:GetObject` only, narrow historical prefix, no write or list grant. Then run
-the real Gateway download check with synthetic data and owner/non-owner sessions.
-No IAM, deployment or production changes are performed by this starter.
+The counts below are references or findings, not distinct objects.
+
+| Family | Count | Rehearsal decision |
+|---|---:|---|
+| Assignment file | 2 | Map position 1 to the [local fictional document](rehearsal-media/synthetic-assignment.txt) for the isolated copy exercise. Hold position 2 as intentionally missing; never invent its bytes. |
+| Session / week recording | 3 | One published-session link candidate, one locked session held, one ambiguous week reference held (two sessions on the week). Do not count the repeated URL as another object. |
+| Thread / reply media | 3 | One object candidate, one link candidate, one invalid null element. Keep held until the discussion media policy and ownership are reviewed. |
+| Learner avatar | 1 | Restricted archive only. Do not publish it on an alumni page. |
+| Public profile avatar | 1 | Link review only, no automatic download. |
+| Capstone architecture diagram | 1 | Review the capstone visibility separately; the fixture capstone is pending. |
+| Curriculum material | 1 | Link review only, not an object-copy instruction. |
+
+The report contains no source identifiers, keys or URLs. It intentionally
+classifies explicit fields only; it does not scan prose, discover external URLs
+or validate media bytes. An assignment copy decision still needs the exact
+source row and position, reviewed bucket/ETag, physical length and SHA-256, and
+signed authority per [assignment media copy](assignment-media-copy.md). A
+synthetic source object can be materialized on an isolated rehearsal endpoint;
+the local text file is not evidence of a V1 object.
+
+[MIG-005](https://github.com/Kybern-Nexus/kybern-api/issues/73) records the
+separate live staging verification: owner HTTP 200, another authenticated
+learner HTTP 404, anonymous HTTP 401 on one synthetic private attachment.
+That test did not inspect a V1 bucket or complete an import.
 
 ## Before full rehearsal
 
-Add representative coverage for remaining in-scope families, holds, and edge
-cases. If real V1 distributions are needed, use a separately approved read-only
-source or sanitized export; no raw dump may enter this workspace. Preserve joins
-and financial reconciliation semantics while replacing identities, credentials,
-tokens, contact fields, payment references, private URLs, media keys and free text
-in a restricted environment. Reinspect the sanitized result and have its scope,
-cutoff and fixture-only exceptions reviewed before calling MIG-006 complete.
+Start a fixture-only dry run from this dump on a disposable V2 target. For a
+representative rehearsal, obtain a separately approved offline sanitized export
+and a reviewed media inventory. No raw production dump may enter this workspace.
+Preserve join and financial reconciliation semantics while replacing identities,
+credentials, tokens, contact fields, payment references, private URLs, media keys
+and free text in a restricted environment. Reinspect the result and have its
+coverage, cutoff and exceptions reviewed before calling MIG-006 complete.
 Do not start production cutover; V1 remains authoritative for its cohort.
