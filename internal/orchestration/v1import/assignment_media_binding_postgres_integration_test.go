@@ -30,6 +30,14 @@ import (
 func testAssignmentMediaBindingCLI(t *testing.T, staging AssignmentMediaManifest, binary string, env []string, key ed25519.PrivateKey, target *database.Pool, stagePath, stageSig, endpoint string, contents []byte, corrupt func(bool)) {
 	t.Helper()
 	ctx := t.Context()
+	held := 0
+	filesStatus := "verified"
+	for _, f := range staging.Files {
+		if f.Disposition == "hold" {
+			held++
+			filesStatus = "partially_migrated"
+		}
+	}
 	raw, _ := os.ReadFile(stagePath)
 	sig, _ := os.ReadFile(stageSig)
 	signature, _ := base64.StdEncoding.DecodeString(string(sig))
@@ -106,12 +114,12 @@ func testAssignmentMediaBindingCLI(t *testing.T, staging AssignmentMediaManifest
 		t.Fatal(err)
 	}
 	r := run("bind-assignment-media", true, true)
-	if r.Bound != 1 || !r.TargetWritten || !r.SelectedFilesBound || r.FullMigrationComplete {
+	if r.Bound != 1 || r.Held != held || !r.TargetWritten || r.SelectedFilesBound != (held == 0) || r.FullMigrationComplete {
 		t.Fatalf("binding report: %+v", r)
 	}
 	run("bind-assignment-media", true, false)
 	r = run("reconcile-assignment-media-binding", true, false)
-	if r.Compared != 1 {
+	if r.Compared != 1 || r.Held != held {
 		t.Fatalf("reconcile: %+v", r)
 	}
 	c.ExpiresAt = c.ExpiresAt.Add(time.Hour)
@@ -201,8 +209,16 @@ func testAssignmentMediaBindingCLI(t *testing.T, staging AssignmentMediaManifest
 	var p struct {
 		Data academy.HistoricalAssignmentPage `json:"data"`
 	}
-	if json.Unmarshal(page, &p) != nil || len(p.Data.Items) != 1 || p.Data.Items[0].Result.FilesStatus != "verified" || len(p.Data.Items[0].Result.Files) != 1 || p.Data.Items[0].Result.Files[0].DownloadPath != url || bytes.Contains(page, []byte("legacy-imports/")) || bytes.Contains(page, []byte("private-assignment-file")) {
+	if json.Unmarshal(page, &p) != nil || len(p.Data.Items) != 1 || p.Data.Items[0].Result == nil || p.Data.Items[0].Result.FilesStatus != filesStatus || len(p.Data.Items[0].Result.Files) != 1 || p.Data.Items[0].Result.Files[0].Position != 1 || p.Data.Items[0].Result.Files[0].DownloadPath != url || bytes.Contains(page, []byte("legacy-imports/")) {
 		t.Fatalf("verified file metadata missing/private: %s", page)
+	}
+	for _, f := range staging.Files {
+		if bytes.Contains(page, []byte(f.SourceKey)) {
+			t.Fatal("history leaked a source key")
+		}
+	}
+	if held > 0 {
+		t.Log("fixture binding: one bound file, one held position, partially_migrated; owner 200, other 404, anonymous 401")
 	}
 	corrupt(true)
 	get(url, strings.Repeat("a", 43), 503)

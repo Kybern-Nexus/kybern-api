@@ -31,8 +31,12 @@ type copyFixtureObject struct {
 
 func testAssignmentMediaCopyCLI(t *testing.T, parent AcademyAssignmentHistoryReview, binary string, env []string, key ed25519.PrivateKey, target *database.Pool) {
 	t.Helper()
+	testAssignmentMediaFixture(t, parent, binary, env, key, target, []byte("%PDF-1.7\nSynthetic historical evidence\n%%EOF"), "legacy/private-assignment-file", "history.pdf", "application/pdf", "")
+}
+
+func testAssignmentMediaFixture(t *testing.T, parent AcademyAssignmentHistoryReview, binary string, env []string, key ed25519.PrivateKey, target *database.Pool, body []byte, sourceKey, filename, contentType, missingKey string) {
+	t.Helper()
 	ctx := t.Context()
-	body := []byte("%PDF-1.7\nSynthetic historical evidence\n%%EOF")
 	hash := sha256.Sum256(body)
 	etag := fmt.Sprintf(`"%x"`, hash)
 	c := AssignmentMediaManifest{Config: parent.Config, TargetSchemaVersion: AcademyApplyTargetVersion, ParentRunID: parent.RunID, ReviewedAt: time.Now().UTC().Add(-time.Millisecond), SourceBucket: "legacy-source", SourcePrefix: "legacy/", TargetBucket: "legacy-target", TargetPrefix: "legacy-imports/", ResultSourceIDs: []string{parent.Submissions[0].SourceID}}
@@ -40,10 +44,16 @@ func testAssignmentMediaCopyCLI(t *testing.T, parent AcademyAssignmentHistoryRev
 	c.Scope = AssignmentMediaScope
 	c.RunID = uuid.NewString()
 	c.SourceRows = 1
-	c.Files = []AssignmentMediaDecision{{ResultSourceID: c.ResultSourceIDs[0], Position: 1, SourceKey: "legacy/private-assignment-file", Disposition: "copy", EvidenceRef: "media/document-1", SourceETag: etag, SourceVersionID: "source-v1", SourceContentType: "application/octet-stream", Filename: "history.pdf", ContentType: "application/pdf", SizeBytes: int64(len(body)), SHA256: hex.EncodeToString(hash[:])}}
+	c.Files = []AssignmentMediaDecision{{ResultSourceID: c.ResultSourceIDs[0], Position: 1, SourceKey: sourceKey, Disposition: "copy", EvidenceRef: "fixture/document-1", SourceETag: etag, SourceVersionID: "source-v1", SourceContentType: "application/octet-stream", Filename: filename, ContentType: contentType, SizeBytes: int64(len(body)), SHA256: hex.EncodeToString(hash[:])}}
+	holdCount := 0
+	if missingKey != "" {
+		c.SourceRows++
+		c.Files = append(c.Files, AssignmentMediaDecision{ResultSourceID: c.ResultSourceIDs[0], Position: 2, SourceKey: missingKey, Disposition: "hold", HoldReason: "missing_evidence", EvidenceRef: "fixture/intentionally-missing"})
+		holdCount = 1
+	}
 	var mu sync.Mutex
 	objects := map[string]copyFixtureObject{}
-	sourceGets, sourceWrites, puts := 0, 0, 0
+	sourceGets, sourceWrites, puts, missingRequests := 0, 0, 0, 0
 	failAfterPut, corruptGet := false, false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -53,13 +63,18 @@ func testAssignmentMediaCopyCLI(t *testing.T, parent AcademyAssignmentHistoryRev
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/legacy-source/") {
+			if missingKey != "" && r.URL.Path == "/legacy-source/"+missingKey {
+				missingRequests++
+				http.Error(w, "missing fixture", 404)
+				return
+			}
 			if r.Method != "GET" {
 				sourceWrites++
 				http.Error(w, "read only", 403)
 				return
 			}
 			sourceGets++
-			if r.URL.Path != "/legacy-source/legacy/private-assignment-file" || r.Header.Get("If-Match") != etag || r.URL.Query().Get("versionId") != "source-v1" {
+			if r.URL.Path != "/legacy-source/"+sourceKey || r.Header.Get("If-Match") != etag || r.URL.Query().Get("versionId") != "source-v1" {
 				http.Error(w, "source precondition", 412)
 				return
 			}
@@ -220,7 +235,7 @@ func testAssignmentMediaCopyCLI(t *testing.T, parent AcademyAssignmentHistoryRev
 	c.Files[0].SHA256 = ""
 	write()
 	held := run("validate-assignment-media-copy", true)
-	if held.Held != 1 || held.SelectedObjectsVerified {
+	if held.Held != 1+holdCount || held.SelectedObjectsVerified {
 		t.Fatal("held references claimed verified")
 	}
 	run("copy-assignment-media", false)
@@ -250,7 +265,7 @@ func testAssignmentMediaCopyCLI(t *testing.T, parent AcademyAssignmentHistoryRev
 	}
 	mu.Unlock()
 	r = run("copy-assignment-media", true)
-	if r.Reused != 1 || r.Copied != 0 || !r.SelectedObjectsVerified || !r.SubmissionReferencesVerified || r.LearnerDeliveryEnabled || r.FullMigrationComplete {
+	if r.Reused != 1 || r.Copied != 0 || r.Held != holdCount || r.SelectedObjectsVerified != (holdCount == 0) || !r.SubmissionReferencesVerified || r.LearnerDeliveryEnabled || r.FullMigrationComplete {
 		t.Fatalf("retry failed or overclaimed: %+v", r)
 	}
 	r = run("verify-assignment-media-copy", true)
@@ -300,8 +315,11 @@ func testAssignmentMediaCopyCLI(t *testing.T, parent AcademyAssignmentHistoryRev
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if sourceWrites != 0 || puts != 1 || sourceGets < 2 {
+	if sourceWrites != 0 || puts != 1 || sourceGets < 2 || missingRequests != 0 {
 		t.Fatalf("source mutation/overwrite detected: sourceWrites=%d puts=%d gets=%d", sourceWrites, puts, sourceGets)
+	}
+	if holdCount == 1 {
+		t.Log("fixture media: one object written and byte-verified; held position was never requested")
 	}
 	t.Log("media: compiled CLI + read-only genuine parent PostgreSQL + real S3 SDK HTTP; physical source/target bytes, lost-response retry, corruption, provenance and current authority verified; no learner publication")
 }
