@@ -169,7 +169,7 @@ func ValidateFinancialEvidenceReview(ctx context.Context, v VerifiedFinancialEvi
 	if e != nil {
 		return r, e
 	}
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
 	excluded, reviewed, e := financialReferenceSelection(source, v.referenceReview, v.evidence.Version >= 3)

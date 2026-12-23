@@ -179,7 +179,7 @@ func ArchiveAcademy(ctx context.Context, v VerifiedAcademyArchive, sourceURL, ta
 	if e != nil {
 		return r, e
 	}
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
 	seenWeeks := map[string]bool{}
@@ -194,7 +194,7 @@ func ArchiveAcademy(ctx context.Context, v VerifiedAcademyArchive, sourceURL, ta
 	if e != nil {
 		return r, e
 	}
-	if w.Snapshot.Database != c.SourceDatabase || w.Snapshot.Rows != c.CurriculumRows || w.Snapshot.SHA256 != c.CurriculumSHA256 || w.Cohorts != int(c.SourceRows) {
+	if !w.Snapshot.matchesPin(c) || w.Snapshot.Database != c.SourceDatabase || w.Snapshot.Rows != c.CurriculumRows || w.Snapshot.SHA256 != c.CurriculumSHA256 || w.Cohorts != int(c.SourceRows) {
 		return r, ErrSource
 	}
 	r = archiveReport(c, records)

@@ -49,7 +49,7 @@ func RunAssignmentHistoryImport(ctx context.Context, v VerifiedAcademyAssignment
 	if err != nil {
 		return blocked, err
 	}
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 || len(s.Reasons) != 0 || s.MissingInstructions != 0 || s.MissingDueDates != 0 || s.DueDatesWithoutDefinition != 0 || s.SubmissionTimestampFallbacks != 0 {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 || len(s.Reasons) != 0 || s.MissingInstructions != 0 || s.MissingDueDates != 0 || s.DueDatesWithoutDefinition != 0 || s.SubmissionTimestampFallbacks != 0 {
 		return blocked, ErrSource
 	}
 	rows := make([]assignmentSourceSubmission, 0, len(submissions))

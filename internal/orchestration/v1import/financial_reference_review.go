@@ -167,7 +167,7 @@ func ValidateFinancialReferenceReview(ctx context.Context, v VerifiedFinancialRe
 	if err != nil {
 		return r, err
 	}
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
 	r.SourceSnapshotVerified = true

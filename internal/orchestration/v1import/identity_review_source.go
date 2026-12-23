@@ -55,7 +55,7 @@ func InspectIdentity(ctx context.Context, sourceURL string) (IdentityInspection,
 }
 
 func readIdentityAccounts(ctx context.Context, tx pgx.Tx) (map[SourcePrincipalRef]sourceAccount, IdentityInspection, error) {
-	pinned := sourceManifest()
+	pinned := pinForSource(tx)
 	result := IdentityInspection{Snapshot: Snapshot{Scope: IdentityScope, SourceCommit: pinned.Commit, MigrationTree: pinned.MigrationTree}}
 	rows, err := tx.Query(ctx, `SELECT source_table,source_id,email,password_hash,is_first_login,created_at,role FROM (
 		SELECT 'students'::text AS source_table,id::text AS source_id,email,password_hash,is_first_login,created_at,role FROM public.students

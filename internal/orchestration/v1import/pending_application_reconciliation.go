@@ -55,7 +55,7 @@ func ReconcilePendingApplications(ctx context.Context, v VerifiedPendingApplicat
 	defer source.Close(context.Background())
 	defer stx.Rollback(context.Background())
 	s, snapshot, err := readPendingSource(ctx, stx, name)
-	if err != nil || name != c.SourceDatabase || snapshot.Rows != c.SourceRows || snapshot.SHA256 != c.SourceSHA256 {
+	if err != nil || name != c.SourceDatabase || !snapshot.matchesPin(c) || snapshot.Rows != c.SourceRows || snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
 	r.SourceSnapshotVerified = true

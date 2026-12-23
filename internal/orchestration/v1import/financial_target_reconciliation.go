@@ -401,7 +401,7 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	// Financial and enrollment hashes must describe the same source instant,
 	// including when an operator changes V1 after this snapshot is established.
 	fs, err := readFinancialSource(ctx, sourceTx, sourceName, c.CutoverAt, func(s billing.LegacyFinancialSource) { source = s })
-	r.FinancialDatabaseMatches = err == nil && fs.Snapshot.Database == c.SourceDatabase
+	r.FinancialDatabaseMatches = err == nil && fs.Snapshot.Database == c.SourceDatabase && fs.Snapshot.matchesPin(c)
 	r.FinancialRowCountMatches = err == nil && fs.Snapshot.Rows == c.SourceRows
 	r.FinancialDigestMatches = err == nil && fs.Snapshot.SHA256 == c.SourceSHA256
 	if err != nil || !r.FinancialDatabaseMatches || !r.FinancialRowCountMatches || !r.FinancialDigestMatches {
@@ -485,7 +485,7 @@ func ReconcileFinancialTarget(ctx context.Context, v VerifiedAcademyApplyApprova
 	}
 	students := make(map[string]enrollmentSourceStudent)
 	es, err := readAcademyEnrollmentRows(ctx, sourceTx, sourceName, c.CutoverAt, func(s enrollmentSourceStudent) { students[stringValue(s.ID)] = s })
-	if err != nil || es.Snapshot.Rows != intent.enrollment.config.SourceRows || es.Snapshot.SHA256 != intent.enrollment.config.SourceSHA256 {
+	if err != nil || !es.Snapshot.matchesPin(intent.enrollment.config.Config) || es.Snapshot.Rows != intent.enrollment.config.SourceRows || es.Snapshot.SHA256 != intent.enrollment.config.SourceSHA256 {
 		return r, ErrSource
 	}
 	r.EnrollmentSourceSHA256 = es.Snapshot.SHA256

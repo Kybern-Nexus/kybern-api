@@ -102,6 +102,9 @@ test harness; no live login or AWS deployment is part of this run.
 
 ### Before a representative rehearsal
 
+Use the [offline export intake checklist](representative-rehearsal-intake.md)
+for the data owner handoff and actual media review.
+
 Obtain a separately approved offline sanitized export
 and a reviewed media inventory. No raw production dump may enter this workspace.
 Preserve join and financial reconciliation semantics while replacing identities,

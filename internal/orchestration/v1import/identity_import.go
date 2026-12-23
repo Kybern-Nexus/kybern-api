@@ -40,7 +40,7 @@ func ApplyIdentity(ctx context.Context, verified VerifiedIdentityReview, sourceU
 	if err != nil {
 		return report, err
 	}
-	if snapshot.Rows != c.SourceRows || snapshot.SHA256 != c.SourceSHA256 {
+	if !snapshot.matchesPin(c) || snapshot.Rows != c.SourceRows || snapshot.SHA256 != c.SourceSHA256 {
 		return report, ErrSource
 	}
 	principals := preparePrincipals(c, accounts, &report)

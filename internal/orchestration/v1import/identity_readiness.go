@@ -57,7 +57,7 @@ func AuditIdentityReadiness(ctx context.Context, verified VerifiedIdentityReview
 	if err != nil {
 		return report, err
 	}
-	if snapshot.Rows != c.SourceRows || snapshot.SHA256 != c.SourceSHA256 {
+	if !snapshot.matchesPin(c) || snapshot.Rows != c.SourceRows || snapshot.SHA256 != c.SourceSHA256 {
 		return report, ErrSource
 	}
 	preview := IdentityReviewReport{Reasons: map[string]int64{}}

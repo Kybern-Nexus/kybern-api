@@ -66,7 +66,7 @@ func inspectAcademyCohortRows(ctx context.Context, sourceURL string, cutover tim
 		return AcademyCohortInspection{}, ErrSource
 	}
 	defer rows.Close()
-	pinned := sourceManifest()
+	pinned := pinForSource(tx)
 	report := AcademyCohortInspection{Snapshot: Snapshot{Scope: AcademyCohortScope, SourceCommit: pinned.Commit, MigrationTree: pinned.MigrationTree, Database: name}, CutoverAt: cutover.UTC(), Status: "review_required", Reasons: map[string]int64{}}
 	digest := sha256.New()
 	digest.Write([]byte("kybern-v1/academy-cohorts-snapshot/v1\n"))

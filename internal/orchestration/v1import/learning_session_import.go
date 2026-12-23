@@ -50,7 +50,7 @@ func RunLearningSessions(ctx context.Context, v VerifiedLearningSessions, source
 		return blocked, err
 	}
 	c := v.config
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 || len(c.Sessions) != len(s.Sessions) || len(c.Attendance) != len(s.Attendance) || len(c.WeekRecordings) != learningWeekRecordingCount(s) {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 || len(c.Sessions) != len(s.Sessions) || len(c.Attendance) != len(s.Attendance) || len(c.WeekRecordings) != learningWeekRecordingCount(s) {
 		return blocked, ErrSource
 	}
 	r := LearningSessionReport{Status: "validated", SourceSessions: len(s.Sessions), SourceAttendance: len(s.Attendance), SourceWeekRecordings: len(c.WeekRecordings)}

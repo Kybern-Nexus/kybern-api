@@ -127,7 +127,7 @@ func RunPendingApplications(ctx context.Context, v VerifiedPendingApplications, 
 	if err != nil {
 		return blocked, err
 	}
-	if name != c.SourceDatabase || snapshot.Rows != c.SourceRows || snapshot.SHA256 != c.SourceSHA256 {
+	if name != c.SourceDatabase || !snapshot.matchesPin(c) || snapshot.Rows != c.SourceRows || snapshot.SHA256 != c.SourceSHA256 {
 		return blocked, ErrSource
 	}
 	graphs := map[string]academy.LegacyApplicationGraph{}

@@ -129,7 +129,7 @@ func readPendingSource(ctx context.Context, tx pgx.Tx, name string) (pendingSour
 			s.paidEmails[email] = true
 		}
 	}
-	p := sourceManifest()
+	p := pinForSource(tx)
 	return s, Snapshot{Scope: PendingApplicationScope, SourceCommit: p.Commit, MigrationTree: p.MigrationTree, Database: name, Rows: int64(len(s.rows)), SHA256: hex.EncodeToString(h.Sum(nil))}, nil
 }
 

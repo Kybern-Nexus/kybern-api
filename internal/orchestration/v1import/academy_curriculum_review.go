@@ -138,7 +138,7 @@ func ValidateAcademyCurriculumReview(ctx context.Context, v VerifiedAcademyCurri
 	if err != nil {
 		return r, err
 	}
-	if content.Snapshot.Database != c.Catalogue.SourceDatabase || content.Snapshot.Rows != c.CurriculumRows || content.Snapshot.SHA256 != c.CurriculumSHA256 || content.Cohorts != len(c.Catalogue.Cohorts) || content.InvalidWeeks != 0 || content.EmptyCohorts != 0 || content.NoncontiguousCohorts != 0 {
+	if !content.Snapshot.matchesPin(c.Catalogue) || content.Snapshot.Database != c.Catalogue.SourceDatabase || content.Snapshot.Rows != c.CurriculumRows || content.Snapshot.SHA256 != c.CurriculumSHA256 || content.Cohorts != len(c.Catalogue.Cohorts) || content.InvalidWeeks != 0 || content.EmptyCohorts != 0 || content.NoncontiguousCohorts != 0 {
 		return r, ErrSource
 	}
 	db, err := database.Open(ctx, targetURL)
