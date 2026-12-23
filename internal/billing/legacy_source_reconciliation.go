@@ -40,9 +40,11 @@ type LegacySourceReconciliation struct {
 	Applications        int              `json:"applications"`
 	PaidApplications    int              `json:"paid_applications"`
 	PendingApplications int              `json:"pending_applications"`
+	PartialApplications int              `json:"partial_applications"`
 	PaymentAmountMinor  int64            `json:"payment_amount_minor"`
 	WaitlistAmountMinor int64            `json:"waitlist_amount_minor"`
 	ManualPayments      int              `json:"manual_payment_rows"`
+	ScholarshipCredits  int              `json:"scholarship_credit_rows"`
 	Reasons             map[string]int64 `json:"reasons"`
 	TotalsComplete      bool             `json:"totals_complete"`
 	SourceChecksPassed  bool             `json:"source_checks_passed"`
@@ -146,6 +148,12 @@ func ReconcileLegacyFinancialSourceWithReviewedReferences(source LegacyFinancial
 			case "manual":
 				r.ManualPayments++
 				r.Reasons["manual_payment_evidence_required"]++
+			case "SYSTEM_SCHOLARSHIP":
+				// V1 stores scholarship credits in the payment ledger. Preserve
+				// its observed totals, but don't use a credit as settlement proof.
+				r.ScholarshipCredits++
+				r.Reasons["scholarship_accounting_review_required"]++
+				valid = false
 			default:
 				r.Reasons["payment_gateway_unknown"]++
 				valid = false
@@ -265,6 +273,9 @@ func ReconcileLegacyFinancialSourceWithReviewedReferences(source LegacyFinancial
 			if exists {
 				r.Reasons["pending_application_has_payment"]++
 			}
+		case "Partial":
+			r.PartialApplications++
+			r.Reasons["partial_application_review_required"]++
 		default:
 			r.Reasons["application_payment_status_unknown"]++
 		}

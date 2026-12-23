@@ -92,6 +92,25 @@ func TestLegacyFinancialSourceReconciliation(t *testing.T) {
 	}
 }
 
+func TestLegacyScholarshipAndPartialRemainHeld(t *testing.T) {
+	cutoff := time.Now().UTC()
+	source := legacyFinancialFixture(cutoff)
+	source.Payments[0].Gateway = "SYSTEM_SCHOLARSHIP"
+	partial := source.Applications[0]
+	partial.ID, partial.Reference, partial.Status = uuid.NewString(), "partial-app-ref", "Partial"
+	source.Applications = append(source.Applications, partial)
+	r := ReconcileLegacyFinancialSource(source, cutoff)
+	if r.SourceChecksPassed || !r.TotalsComplete || r.PaymentAmountMinor != 100 ||
+		r.ScholarshipCredits != 1 || r.ManualPayments != 0 ||
+		r.PartialApplications != 1 || r.PendingApplications != 0 ||
+		r.Reasons["scholarship_accounting_review_required"] != 1 ||
+		r.Reasons["partial_application_review_required"] != 1 ||
+		r.Reasons["paid_application_payment_unresolved"] != 1 ||
+		r.Reasons["payment_gateway_unknown"] != 0 || r.Reasons["application_payment_status_unknown"] != 0 {
+		t.Fatalf("recognized legacy labels altered settlement or readiness: %+v", r)
+	}
+}
+
 func TestLegacyFinancialSourceAcceptsReviewedRepeatedReferencesWithoutResolvingApplications(t *testing.T) {
 	cutover := time.Now().UTC().Add(-time.Hour)
 	source := legacyFinancialFixture(cutover)

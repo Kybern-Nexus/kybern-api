@@ -96,6 +96,13 @@ func TestAcademyEnrollmentInspectionCommandAgainstPostgreSQL(t *testing.T) {
 	if drift := run(true); drift.Snapshot.SHA256 == r.Snapshot.SHA256 || drift.UnknownStudentStatus != 1 {
 		t.Fatalf("relationship/status drift omitted %+v", drift)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE public.students SET status='graduated' WHERE id=$1`, student); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(true); got.GraduatedStudents != 1 || got.UnknownStudentStatus != 0 ||
+		got.Reasons["historical_graduation_review_required"] != 1 || got.EnrollmentImportReady || got.TargetWritten {
+		t.Fatalf("graduation should be recognized but not imported or activated: %+v", got)
+	}
 	// The generic fixture deliberately permits a broken foreign key. The real
 	// V1 schema independently prevents this shape, so its behavior is covered
 	// by the real-schema test above without corrupting that source fixture.
