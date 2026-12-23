@@ -226,6 +226,44 @@ func testCapstoneHistoryCLI(t *testing.T, prior VerifiedFinancialWriteIntent, bi
 	if !errors.Is(err, rollback) {
 		t.Fatalf("native capstone graph verification: %v", err)
 	}
+	publication := c.Alumni[0]
+	c.Alumni[0] = CapstoneAlumniDecision{SourceID: publication.SourceID, Disposition: "hold", HoldReason: "publication_withheld"}
+	write()
+	if report := run("validate", true, false); report.HeldAlumni != 2 || report.PublishedSnapshots != 0 {
+		t.Fatalf("graduation review did not preserve publication holds: %+v", report)
+	}
+	err = target.WithinTransaction(ctx, func(tx database.Transaction) error {
+		e, h, course, _, err := academy.LegacyCapstoneContext(ctx, tx, academy.EnrollmentID(enrollmentID))
+		if err != nil {
+			return err
+		}
+		g, _, err := capstoneGraph(c, c.Capstones[0], snapshot.Projects["1"], snapshot.Students[sourceID], CapstoneAlumniDecision{}, snapshot.Alumni, e, h, course)
+		if err != nil {
+			return err
+		}
+		if g.Graduation == nil || g.Alumni != nil {
+			return errors.New("graduation-only graph must not contain an alumni profile")
+		}
+		if err := academy.ImportLegacyCapstone(ctx, tx, g, capstoneReviewerLookup{tx}); err != nil {
+			return err
+		}
+		var completed bool
+		if err := tx.QueryRow(ctx, `SELECT e.status='completed' AND EXISTS(SELECT FROM academy.graduations WHERE enrollment_id=e.id)
+			AND NOT EXISTS(SELECT FROM academy.alumni_profiles WHERE enrollment_id=e.id)
+			FROM academy.enrollments e WHERE e.id=$1::uuid`, enrollmentID).Scan(&completed); err != nil {
+			return err
+		}
+		if !completed {
+			return errors.New("expected completed enrollment and graduation without publication")
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatalf("graduation-only graph verification: %v", err)
+	}
+	t.Log("historical graduation: signed publication hold and native completion without alumni row verified")
+	c.Alumni[0] = publication
+	write()
 	// Independent operator processes must produce one import, then either an
 	// exact replay or an explicit busy response that is safe to retry.
 	type processResult struct {
