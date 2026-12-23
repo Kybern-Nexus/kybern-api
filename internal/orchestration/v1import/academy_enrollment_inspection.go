@@ -26,6 +26,7 @@ type AcademyEnrollmentInspection struct {
 	PaymentHistoryRows     int64            `json:"payment_history_rows"`
 	ActiveStudents         int64            `json:"active_students"`
 	NonActiveStudents      int64            `json:"non_active_students"`
+	GraduatedStudents      int64            `json:"graduated_students"`
 	ManuallyLockedStudents int64            `json:"manually_locked_students"`
 	StudentsWithoutBilling int64            `json:"students_without_billing"`
 	BillingWithoutStudent  int64            `json:"billing_without_student"`
@@ -192,6 +193,9 @@ func inspectEnrollmentStudent(v enrollmentSourceStudent, cohorts map[string]bool
 	status := strings.ToLower(strings.TrimSpace(stringValue(v.Status)))
 	if status == "active" {
 		r.ActiveStudents++
+	} else if status == "graduated" {
+		r.GraduatedStudents++
+		r.Reasons["historical_graduation_review_required"]++
 	} else if status == "suspended" || status == "probation" || status == "disqualified" {
 		r.NonActiveStudents++
 	} else {

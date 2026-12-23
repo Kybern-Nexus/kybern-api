@@ -56,6 +56,13 @@ only processing space; do not keep the sole backup or decryption key there.
 
 ## Review once the bundle is approved
 
+Source inspections identify `graduated` as a historical completion review
+queue, `SYSTEM_SCHOLARSHIP` as a scholarship accounting review queue, and
+`Partial` as a separate historical application review queue. These labels
+do not authorize enrollment completion, alumni publication, settlement
+recognition, or application conversion. In particular, observed ledger
+totals can include scholarship credits and are not provider cash totals.
+
 - Verify the artifact digest and provenance before restoring it into a fresh,
   isolated PostgreSQL database. Compare schema, counts, relationships and
   control totals with the approved manifest. Run inspections with a read-only
