@@ -30,6 +30,23 @@ type Snapshot struct {
 	SHA256        string `json:"source_sha256"`
 }
 
+func (s Snapshot) matchesPin(c interface{ sourcePin() (string, string) }) bool {
+	commit, tree := c.sourcePin()
+	return s.SourceCommit == commit && s.MigrationTree == tree
+}
+
+type pinnedSourceTx struct {
+	pgx.Tx
+	pin manifest
+}
+
+func pinForSource(tx pgx.Tx) manifest {
+	if source, ok := tx.(*pinnedSourceTx); ok {
+		return source.pin
+	}
+	return sourceManifest()
+}
+
 // Inspect only reads the pinned source schema and contacts; it never queries
 // credentials, sessions or recovery secrets. This digest is review evidence,
 // not proof of source authenticity; operators must use a trusted V1 snapshot.
@@ -61,29 +78,36 @@ func openSource(ctx context.Context, sourceURL string) (*pgx.Conn, pgx.Tx, strin
 		conn.Close(context.Background())
 		return nil, nil, "", ErrUnavailable
 	}
-	name, err := validateSource(ctx, tx)
+	name, pin, err := validateSource(ctx, tx)
 	if err != nil {
 		tx.Rollback(context.Background())
 		conn.Close(context.Background())
 		return nil, nil, "", err
 	}
-	return conn, tx, name, nil
+	return conn, &pinnedSourceTx{Tx: tx, pin: pin}, name, nil
 }
 
-func validateSource(ctx context.Context, tx pgx.Tx) (string, error) {
+func validateSource(ctx context.Context, tx pgx.Tx) (string, manifest, error) {
 	var name string
 	var version int
 	var dirty bool
-	if err := tx.QueryRow(ctx, `SELECT current_database(),version,dirty FROM public.schema_migrations`).Scan(&name, &version, &dirty); err != nil {
-		return "", ErrSource
+	if err := tx.QueryRow(ctx, `SELECT current_database(),version,dirty FROM public.schema_migrations
+		WHERE (SELECT count(*) FROM public.schema_migrations)=1`).Scan(&name, &version, &dirty); err != nil {
+		return "", manifest{}, ErrSource
 	}
 	pinned := sourceManifest()
+	if version == 34 {
+		pinned = productionSourceManifest()
+		if !rehearsalDatabase(name) {
+			return "", manifest{}, ErrSource
+		}
+	}
 	if version != pinned.Version || dirty {
-		return "", ErrSource
+		return "", manifest{}, ErrSource
 	}
 	rows, err := tx.Query(ctx, `SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public' AND table_name<>'schema_migrations'`)
 	if err != nil {
-		return "", ErrSource
+		return "", manifest{}, ErrSource
 	}
 	defer rows.Close()
 	expected := make(map[string]bool)
@@ -95,22 +119,34 @@ func validateSource(ctx context.Context, tx pgx.Tx) (string, error) {
 	for rows.Next() {
 		var table, column string
 		if err := rows.Scan(&table, &column); err != nil {
-			return "", ErrSource
+			return "", manifest{}, ErrSource
 		}
 		key := table + "." + column
 		if !expected[key] {
-			return "", ErrSource
+			return "", manifest{}, ErrSource
 		}
 		delete(expected, key)
 	}
 	if rows.Err() != nil || len(expected) != 0 {
-		return "", ErrSource
+		return "", manifest{}, ErrSource
 	}
-	return name, nil
+	if version == 34 {
+		var typesMatch bool
+		err := tx.QueryRow(ctx, `SELECT count(*)=9 AND bool_and(
+		  CASE column_name WHEN 'updated_at' THEN data_type='timestamp with time zone'
+		    ELSE data_type='text' END)
+		  FROM information_schema.columns WHERE table_schema='public' AND (
+		    (table_name='capstone_projects' AND column_name IN ('architecture_diagram_url','live_demo_url','repo_url','student_comment','updated_at'))
+		    OR (table_name IN ('students','alumni_profiles') AND column_name IN ('linkedin_url','github_url')))`).Scan(&typesMatch)
+		if err != nil || !typesMatch {
+			return "", manifest{}, ErrSource
+		}
+	}
+	return name, pinned, nil
 }
 
 func scanContacts(ctx context.Context, tx pgx.Tx, visit func(contact, int64) error) (Snapshot, error) {
-	pinned := sourceManifest()
+	pinned := pinForSource(tx)
 	result := Snapshot{Scope: Scope, SourceCommit: pinned.Commit, MigrationTree: pinned.MigrationTree}
 	// pgx streams rows; the visitor may retain a bounded batch of records.
 	rows, err := tx.Query(ctx, `SELECT id::text,first_name,last_name,email,company,role,message,created_at FROM public.contacts ORDER BY id::text COLLATE "C"`)

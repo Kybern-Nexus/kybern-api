@@ -91,7 +91,7 @@ func readAcademyEnrollmentRows(ctx context.Context, tx pgx.Tx, name string, cuto
 		}
 		total += size
 	}
-	pinned := sourceManifest()
+	pinned := pinForSource(tx)
 	r := AcademyEnrollmentInspection{Snapshot: Snapshot{Scope: AcademyEnrollmentScope, SourceCommit: pinned.Commit, MigrationTree: pinned.MigrationTree, Database: name}, CutoverAt: cutover.UTC(), Status: "review_required", Reasons: map[string]int64{}}
 	digest := sha256.New()
 	digest.Write([]byte("kybern-v1/academy-enrollment-snapshot/v1\n"))

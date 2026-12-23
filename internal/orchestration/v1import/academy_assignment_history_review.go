@@ -121,7 +121,7 @@ func ValidateAcademyAssignmentHistory(ctx context.Context, v VerifiedAcademyAssi
 	if e != nil {
 		return r, e
 	}
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 || len(s.Reasons) != 0 || s.MissingInstructions != 0 || s.MissingDueDates != 0 || s.DueDatesWithoutDefinition != 0 || s.SubmissionTimestampFallbacks != 0 {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 || len(s.Reasons) != 0 || s.MissingInstructions != 0 || s.MissingDueDates != 0 || s.DueDatesWithoutDefinition != 0 || s.SubmissionTimestampFallbacks != 0 {
 		return r, ErrSource
 	}
 	late, e := validateAssignmentHistoryRows(c, weeks, submissions)

@@ -165,7 +165,7 @@ func ValidateAcademyEnrollmentReview(ctx context.Context, v VerifiedAcademyEnrol
 	if e != nil {
 		return r, e
 	}
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
 	for _, decision := range c.Students {

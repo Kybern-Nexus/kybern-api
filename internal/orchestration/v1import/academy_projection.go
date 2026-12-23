@@ -133,7 +133,7 @@ func PreviewAcademyProjection(ctx context.Context, v VerifiedFinancialWriteInten
 	if err != nil {
 		return r, err
 	}
-	if s.Snapshot.Database != v.config.SourceDatabase || s.Snapshot.Rows != v.config.SourceRows || s.Snapshot.SHA256 != v.config.SourceSHA256 {
+	if !s.Snapshot.matchesPin(v.config) || s.Snapshot.Database != v.config.SourceDatabase || s.Snapshot.Rows != v.config.SourceRows || s.Snapshot.SHA256 != v.config.SourceSHA256 {
 		return r, ErrSource
 	}
 	graphs, err := MaterializeAcademyEnrollments(v, source, time.Now().UTC().Truncate(time.Microsecond))

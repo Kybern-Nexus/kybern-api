@@ -69,7 +69,7 @@ func Run(ctx context.Context, verified VerifiedConfig, sourceURL, targetURL stri
 	if err != nil {
 		return report, err
 	}
-	if snapshot.Rows != config.SourceRows || snapshot.SHA256 != config.SourceSHA256 {
+	if !snapshot.matchesPin(config) || snapshot.Rows != config.SourceRows || snapshot.SHA256 != config.SourceSHA256 {
 		return report, ErrSource
 	}
 	if report.Quarantined > 0 {

@@ -70,7 +70,7 @@ func ApplyAcademyCatalogueWithArchive(ctx context.Context, v VerifiedAcademyCurr
 	if err != nil {
 		return r, err
 	}
-	if len(byID) != 0 || si.InvalidCohorts != 0 || si.Snapshot.Database != c.Catalogue.SourceDatabase || si.Snapshot.Rows != c.Catalogue.SourceRows || si.Snapshot.SHA256 != c.Catalogue.SourceSHA256 {
+	if len(byID) != 0 || si.InvalidCohorts != 0 || !si.Snapshot.matchesPin(c.Catalogue) || si.Snapshot.Database != c.Catalogue.SourceDatabase || si.Snapshot.Rows != c.Catalogue.SourceRows || si.Snapshot.SHA256 != c.Catalogue.SourceSHA256 {
 		return r, ErrSource
 	}
 	weeks := map[string][]legacyCurriculumWeek{}
@@ -82,7 +82,7 @@ func ApplyAcademyCatalogueWithArchive(ctx context.Context, v VerifiedAcademyCurr
 	if err != nil {
 		return r, err
 	}
-	if ci.Snapshot.Database != c.Catalogue.SourceDatabase || ci.Snapshot.Rows != c.CurriculumRows || ci.Snapshot.SHA256 != c.CurriculumSHA256 || ci.InvalidWeeks != 0 || ci.EmptyCohorts != 0 || ci.NoncontiguousCohorts != 0 || ci.Cohorts != len(catalogue) {
+	if !ci.Snapshot.matchesPin(c.Catalogue) || ci.Snapshot.Database != c.Catalogue.SourceDatabase || ci.Snapshot.Rows != c.CurriculumRows || ci.Snapshot.SHA256 != c.CurriculumSHA256 || ci.InvalidWeeks != 0 || ci.EmptyCohorts != 0 || ci.NoncontiguousCohorts != 0 || ci.Cohorts != len(catalogue) {
 		return r, ErrSource
 	}
 	r.RoutingArchiveRows = si.RoutingArchiveRows

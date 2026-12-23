@@ -52,7 +52,7 @@ func applyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 	if err != nil {
 		return r, err
 	}
-	if name != c.SourceDatabase || fs.Snapshot.Rows != c.SourceRows || fs.Snapshot.SHA256 != c.SourceSHA256 {
+	if name != c.SourceDatabase || !fs.Snapshot.matchesPin(c) || fs.Snapshot.Rows != c.SourceRows || fs.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
 	students := map[string]enrollmentSourceStudent{}
@@ -61,7 +61,7 @@ func applyAcademyEnrollments(ctx context.Context, v VerifiedAcademyApplyApproval
 		return r, err
 	}
 	enrollment := v.intent.enrollment.config
-	if es.Snapshot.Rows != enrollment.SourceRows || es.Snapshot.SHA256 != enrollment.SourceSHA256 {
+	if !es.Snapshot.matchesPin(enrollment) || es.Snapshot.Rows != enrollment.SourceRows || es.Snapshot.SHA256 != enrollment.SourceSHA256 {
 		return r, ErrSource
 	}
 	for _, d := range enrollment.Students {

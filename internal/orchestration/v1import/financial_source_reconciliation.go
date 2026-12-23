@@ -125,7 +125,7 @@ func readFinancialSource(ctx context.Context, tx pgx.Tx, name string, cutover ti
 		}
 		rows.Close()
 	}
-	pin := sourceManifest()
+	pin := pinForSource(tx)
 	checks := billing.ReconcileLegacyFinancialSource(source, cutover)
 	r := FinancialSourceReport{Snapshot: Snapshot{Scope: FinancialSourceScope, SourceCommit: pin.Commit, MigrationTree: pin.MigrationTree, Database: name, Rows: int64(len(source.Payments) + len(source.WaitlistPayments)), SHA256: hex.EncodeToString(digest.Sum(nil))}, CutoverAt: cutover.UTC(), Status: "source_discrepancies", Currency: billing.CurrencyNGN.String(), LegacySourceReconciliation: checks}
 	if checks.SourceChecksPassed {

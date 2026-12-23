@@ -73,7 +73,7 @@ func inspectAcademyAssignmentRows(ctx context.Context, sourceURL string, cutover
 	if _, e := tx.Exec(ctx, `SET LOCAL TIME ZONE 'UTC'; SET LOCAL statement_timeout='10s'`); e != nil {
 		return AcademyAssignmentInspection{}, ErrSource
 	}
-	pin := sourceManifest()
+	pin := pinForSource(tx)
 	r := AcademyAssignmentInspection{Snapshot: Snapshot{Scope: "academy_assignments", SourceCommit: pin.Commit, MigrationTree: pin.MigrationTree, Database: name}, CutoverAt: cutover.UTC(), Status: "review_required", Reasons: map[string]int64{}}
 	// Projections are fixed code, never user-controlled SQL. Each row is hashed
 	// before interpretation, preserving null/empty values and untrimmed content.
@@ -93,6 +93,12 @@ func inspectAcademyAssignmentRows(ctx context.Context, sourceURL string, cutover
 	}
 	digest := sha256.New()
 	digest.Write([]byte("kybern-v1/academy-assignment-snapshot/v1\n"))
+	// Media stages compare the digest retained by the parent assignment run
+	// without reopening V1. Bind the new pin into that digest; leave existing
+	// schema-32 receipts and signatures reproducible.
+	if pin.Version == 34 {
+		digest.Write([]byte(pin.Commit + "\n" + pin.MigrationTree + "\n"))
+	}
 	cohorts := map[string]bool{}
 	weeks := map[string]assignmentSourceWeek{}
 	students := map[string]assignmentSourceStudent{}

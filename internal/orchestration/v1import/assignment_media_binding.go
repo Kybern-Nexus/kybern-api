@@ -62,7 +62,7 @@ func (v VerifiedAssignmentMediaBinding) validate(now time.Time) error {
 	b := c.Config
 	b.Scope = Scope
 	b.Version = 1
-	if !v.verified || !v.staging.proofOnly || v.staging.validate(now) != nil || p.Version != 2 || b.validate(now) != nil || c.Scope != AssignmentMediaBindingScope || c.Version != 1 && c.Version != 2 || c.BatchSize != 0 || c.TargetSchemaVersion != AcademyApplyTargetVersion || c.StagingIntentSHA256 != hex.EncodeToString(v.staging.digest[:]) || !c.ReviewedAt.After(p.ReviewedAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || c.RunID == p.RunID || c.RunID == p.ParentRunID || c.Namespace != p.Namespace || c.SourceDatabase != p.SourceDatabase || c.TargetDatabase != p.TargetDatabase || c.SourceSHA256 != p.SourceSHA256 || c.SourceRows != p.SourceRows || !c.CutoverAt.Equal(p.CutoverAt) {
+	if !v.verified || !v.staging.proofOnly || v.staging.validate(now) != nil || p.Version != 2 || b.validate(now) != nil || c.Scope != AssignmentMediaBindingScope || c.Version != 1 && c.Version != 2 || c.BatchSize != 0 || c.TargetSchemaVersion != AcademyApplyTargetVersion || c.StagingIntentSHA256 != hex.EncodeToString(v.staging.digest[:]) || !c.ReviewedAt.After(p.ReviewedAt) || c.ReviewedAt.After(now) || !c.ReviewedAt.Before(c.ExpiresAt) || c.RunID == p.RunID || c.RunID == p.ParentRunID || c.SourceCommit != p.SourceCommit || c.MigrationTree != p.MigrationTree || c.Namespace != p.Namespace || c.SourceDatabase != p.SourceDatabase || c.TargetDatabase != p.TargetDatabase || c.SourceSHA256 != p.SourceSHA256 || c.SourceRows != p.SourceRows || !c.CutoverAt.Equal(p.CutoverAt) {
 		return ErrConfig
 	}
 	return nil

@@ -141,7 +141,7 @@ func validateFinancialTuitionReview(ctx context.Context, v VerifiedFinancialTuit
 	if e != nil {
 		return r, e
 	}
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 {
 		return r, ErrSource
 	}
 	students := map[string]enrollmentSourceStudent{}
@@ -153,7 +153,7 @@ func validateFinancialTuitionReview(ctx context.Context, v VerifiedFinancialTuit
 	if e != nil {
 		return r, e
 	}
-	if enrollment.Snapshot.Database != c.SourceDatabase || enrollment.Snapshot.Rows != c.EnrollmentSourceRows || enrollment.Snapshot.SHA256 != c.EnrollmentSourceSHA256 {
+	if !enrollment.Snapshot.matchesPin(c) || enrollment.Snapshot.Database != c.SourceDatabase || enrollment.Snapshot.Rows != c.EnrollmentSourceRows || enrollment.Snapshot.SHA256 != c.EnrollmentSourceSHA256 {
 		return r, ErrSource
 	}
 	var counts billing.LegacyTuitionCounts

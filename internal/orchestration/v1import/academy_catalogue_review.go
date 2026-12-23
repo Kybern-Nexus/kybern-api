@@ -215,7 +215,7 @@ func ValidateAcademyCatalogue(ctx context.Context, v VerifiedAcademyCatalogue, s
 	if err != nil {
 		return report, err
 	}
-	if len(reviews) != 0 || inspection.InvalidCohorts != 0 || inspection.Snapshot.Database != c.SourceDatabase || inspection.Snapshot.Rows != c.SourceRows || inspection.Snapshot.SHA256 != c.SourceSHA256 {
+	if len(reviews) != 0 || inspection.InvalidCohorts != 0 || !inspection.Snapshot.matchesPin(c) || inspection.Snapshot.Database != c.SourceDatabase || inspection.Snapshot.Rows != c.SourceRows || inspection.Snapshot.SHA256 != c.SourceSHA256 {
 		return report, ErrSource
 	}
 	if targetURL == "" {

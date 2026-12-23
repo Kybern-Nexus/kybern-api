@@ -84,7 +84,7 @@ func learningWeekRecordingCount(s learningSessionSource) int {
 
 func readLearningSessions(ctx context.Context, tx pgx.Tx, name string) (learningSessionSource, error) {
 	s := learningSessionSource{Sessions: map[string]learningSessionRow{}, Attendance: map[string]learningAttendanceRow{}, Weeks: map[string]learningWeekRow{}, Students: map[string]learningStudentRow{}}
-	pin := sourceManifest()
+	pin := pinForSource(tx)
 	s.Snapshot = Snapshot{Scope: LearningSessionScope, SourceCommit: pin.Commit, MigrationTree: pin.MigrationTree, Database: name}
 	if _, err := tx.Exec(ctx, `SET LOCAL TIME ZONE 'UTC'; SET LOCAL statement_timeout='10s'`); err != nil {
 		return s, ErrSource

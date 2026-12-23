@@ -13,16 +13,18 @@ import (
 const CapstoneHistoryScope = "academy_capstone_history"
 
 type capstoneSourceRow struct {
-	ID           *string    `json:"id"`
-	StudentID    *string    `json:"student_id"`
-	Title        *string    `json:"project_title"`
-	Description  *string    `json:"description"`
-	Architecture *string    `json:"architecture_diagram_url"`
-	Demo         *string    `json:"live_demo_url"`
-	Repository   *string    `json:"repo_url"`
-	Status       *string    `json:"status"`
-	CreatedAt    *time.Time `json:"created_at"`
-	Feedback     *string    `json:"feedback"`
+	ID              *string    `json:"id"`
+	StudentID       *string    `json:"student_id"`
+	Title           *string    `json:"project_title"`
+	Description     *string    `json:"description"`
+	Architecture    *string    `json:"architecture_diagram_url"`
+	Demo            *string    `json:"live_demo_url"`
+	Repository      *string    `json:"repo_url"`
+	Status          *string    `json:"status"`
+	CreatedAt       *time.Time `json:"created_at"`
+	Feedback        *string    `json:"feedback"`
+	StudentComment  *string    `json:"student_comment,omitempty"`
+	SourceUpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 type capstoneAlumniRow struct {
@@ -56,6 +58,8 @@ type CapstoneInspection struct {
 	Snapshot              Snapshot `json:"snapshot"`
 	Capstones             int      `json:"capstones"`
 	Alumni                int      `json:"alumni"`
+	StudentCommentRows    int      `json:"student_comment_rows,omitempty"`
+	SourceUpdatedRows     int      `json:"source_updated_rows,omitempty"`
 	TargetWritten         bool     `json:"target_written"`
 	FullMigrationComplete bool     `json:"full_migration_complete"`
 }
@@ -73,18 +77,33 @@ func InspectCapstoneHistory(ctx context.Context, sourceURL string) (CapstoneInsp
 	if err != nil {
 		return CapstoneInspection{}, err
 	}
-	return CapstoneInspection{Snapshot: s.Snapshot, Capstones: len(s.Projects), Alumni: len(s.Alumni)}, nil
+	report := CapstoneInspection{Snapshot: s.Snapshot, Capstones: len(s.Projects), Alumni: len(s.Alumni)}
+	for _, row := range s.Projects {
+		if row.StudentComment != nil {
+			report.StudentCommentRows++
+		}
+		if row.SourceUpdatedAt != nil {
+			report.SourceUpdatedRows++
+		}
+	}
+	return report, nil
 }
 
 func readCapstoneSource(ctx context.Context, tx pgx.Tx, name string) (capstoneSource, error) {
 	s := capstoneSource{Projects: map[string]capstoneSourceRow{}, Alumni: map[string]capstoneAlumniRow{}, Students: map[string]capstoneStudentRow{}}
-	pinned := sourceManifest()
+	pinned := pinForSource(tx)
 	s.Snapshot = Snapshot{Scope: CapstoneHistoryScope, SourceCommit: pinned.Commit, MigrationTree: pinned.MigrationTree, Database: name}
 	if _, err := tx.Exec(ctx, `SET LOCAL TIME ZONE 'UTC'; SET LOCAL statement_timeout='10s'`); err != nil {
 		return s, ErrSource
 	}
+	// These values bind schema-34 reviews to the offline evidence. They are
+	// not public alumni fields or proof of when a particular review occurred.
+	fields := "id::text,student_id::text,project_title,description,architecture_diagram_url,live_demo_url,repo_url,status,created_at,feedback"
+	if pinned.Version == 34 {
+		fields += ",student_comment,updated_at"
+	}
 	queries := []string{
-		`SELECT id::text,student_id::text,project_title,description,architecture_diagram_url,live_demo_url,repo_url,status,created_at,feedback FROM public.capstone_projects`,
+		"SELECT " + fields + " FROM public.capstone_projects",
 		`SELECT id::text,student_id::text,slug,cohort_name,linkedin_url,github_url,created_at FROM public.alumni_profiles`,
 		`SELECT id::text,cohort_id::text,first_name,last_name,display_name,linkedin_url,github_url FROM public.students WHERE id IN(SELECT student_id FROM public.capstone_projects UNION SELECT student_id FROM public.alumni_profiles)`,
 	}

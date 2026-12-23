@@ -52,7 +52,7 @@ func RunCapstoneHistory(ctx context.Context, v VerifiedCapstoneHistory, sourceUR
 	if err != nil {
 		return blocked, err
 	}
-	if s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 || len(c.Capstones) != len(s.Projects) || len(c.Alumni) != len(s.Alumni) {
+	if !s.Snapshot.matchesPin(c) || s.Snapshot.Database != c.SourceDatabase || s.Snapshot.Rows != c.SourceRows || s.Snapshot.SHA256 != c.SourceSHA256 || len(c.Capstones) != len(s.Projects) || len(c.Alumni) != len(s.Alumni) {
 		return blocked, ErrSource
 	}
 	projects := map[string]CapstoneDecision{}

@@ -57,7 +57,7 @@ func ValidateIdentity(ctx context.Context, verified VerifiedIdentityReview, sour
 	if err != nil {
 		return report, err
 	}
-	if snapshot.Rows != config.SourceRows || snapshot.SHA256 != config.SourceSHA256 {
+	if !snapshot.matchesPin(config) || snapshot.Rows != config.SourceRows || snapshot.SHA256 != config.SourceSHA256 {
 		return report, ErrSource
 	}
 	// Retain only the bounded prepared principals and their selected hashes.

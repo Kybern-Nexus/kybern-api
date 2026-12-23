@@ -67,7 +67,7 @@ func inspectAcademyCurriculumRows(ctx context.Context, sourceURL string, cutover
 	if err := tx.QueryRow(ctx, `SELECT count(*)<=10000 AND COALESCE(max(octet_length(id::text)),0)<=4096 FROM public.cohorts`).Scan(&bounded); err != nil || !bounded {
 		return AcademyCurriculumInspection{}, ErrSource
 	}
-	pinned := sourceManifest()
+	pinned := pinForSource(tx)
 	r := AcademyCurriculumInspection{Snapshot: Snapshot{Scope: "academy_curriculum", SourceCommit: pinned.Commit, MigrationTree: pinned.MigrationTree, Database: name}, CutoverAt: cutover.UTC(), Status: "review_required", Reasons: map[string]int64{}}
 	digest := sha256.New()
 	digest.Write([]byte("kybern-v1/academy-curriculum-snapshot/v1\n"))
